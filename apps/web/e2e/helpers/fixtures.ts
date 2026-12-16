@@ -35,9 +35,20 @@ export const test = base.extend({
     });
     // Épica #14707: las colas SOAT e Impuestos piden los avisos de retiro del usuario al montar. Un `[]` es
     // una respuesta mal formada y pintaría la línea de error del aviso en todos los specs de esas colas.
-    await page.route(/\/api\/flito\/avisos$/, (route) => {
+    // Épica #15021 (bloque 5, [R6]): las colas piden `?tipo=solicitud_retirada`; la campana, `GET /` sin query.
+    await page.route(/\/api\/flito\/avisos(\?[^/]*)?$/, (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ avisos: [], noVistos: 0 }) });
+    });
+    // Épica #15021 (bloque 5): la campana de la barra sondea el conteo con las funciones de logística, y «Mi ruta»
+    // pregunta la clave del push. Por defecto: nada sin ver y el push apagado en el ambiente (no se pinta la tarjeta).
+    await page.route(/\/api\/flito\/avisos\/conteo$/, (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ noVistos: 0 }) });
+    });
+    await page.route(/\/api\/flito\/avisos\/push\/clave-publica$/, (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ clave: null }) });
     });
     await use(page);
   },

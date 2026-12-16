@@ -286,7 +286,8 @@ describe('POST /recogidas/confirmar', () => {
 
   it.each([
     ['sin nombre', { nombre: '', documento: CEDULA, firma: FIRMA }],
-    ['sin cédula', { nombre: NOMBRE, documento: '', firma: FIRMA }],
+    // Épica #15021 [P3]: la cédula dejó de ser obligatoria; si se escribe, sigue exigiendo al menos 4 dígitos.
+    ['cédula de menos de 4 dígitos', { nombre: NOMBRE, documento: '123', firma: FIRMA }],
     ['sin firma', { nombre: NOMBRE, documento: CEDULA, firma: '' }],
     ['sin firmante', undefined],
   ])('AC3 — firmante incompleto (%s) → 422 sin tocar BD ni almacenamiento', async (_n, firmante) => {
@@ -294,6 +295,21 @@ describe('POST /recogidas/confirmar', () => {
     expect(r.status).toBe(422);
     expect(transactionMock).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sin la clave', { nombre: NOMBRE, firma: FIRMA }],
+    ['vacía', { nombre: NOMBRE, documento: '', firma: FIRMA }],
+    ['en blanco', { nombre: NOMBRE, documento: '   ', firma: FIRMA }],
+  ])('Épica #15021 [P3] — cédula %s → 200: el firmante queda SIN cédula (nada que cifrar) y las actas se crean igual', async (_n, firmante) => {
+    tx({ propias: [{ id: D1 }, { id: D2 }] });
+    const r = await post('/recogidas/confirmar', cuerpo({ firmante }), await mensajero());
+    expect(r.status).toBe(200);
+    const firmantes = inserciones.filter((i) => i.tabla === flitoLogisticaRecogidaFirmantes);
+    expect(firmantes).toHaveLength(1);
+    expect(firmantes[0]!.valores).toMatchObject({ nombre: NOMBRE, documentoCifrado: null, documentoUltimos: null });
+    expect(r.body.actas).toHaveLength(2);
+    expect(uploadMock).toHaveBeenCalledTimes(1);
   });
 
   it('AC7 — firma con MIME falso o contenido que no es imagen → 422 antes de la transacción y del almacenamiento', async () => {

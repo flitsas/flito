@@ -94,6 +94,8 @@ export const flitoSoatMasivoFilas = pgTable('flito_soat_masivo_filas', {
   vigenteChk: check('flito_soat_masivo_filas_vigente_chk', sql`vigente_hasta IS NULL OR motivo_rechazo = 'soat_vigente'`),
   uqFila: uniqueIndex('uq_flito_soat_masivo_filas_lote_fila').on(t.loteId, t.nFila),
   idxLote: index('idx_flito_soat_masivo_filas_lote').on(t.loteId, t.estado),
+  // Épica #14713 (0334): FK NO ACTION a flito_soat; sin índice, borrar un SOAT recorría la tabla.
+  idxSoat: index('idx_flito_soat_masivo_filas_soat').on(t.soatId).where(sql`soat_id IS NOT NULL`),
   estadoChk: check('flito_soat_masivo_filas_estado_chk',
     sql`estado IN ('pendiente','consultando','aceptada','por_validar','rechazada')`),
   motivoChk: check('flito_soat_masivo_filas_motivo_chk',

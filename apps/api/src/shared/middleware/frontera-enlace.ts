@@ -54,6 +54,12 @@ export type AlcanceResuelto =
   | { enlace: 'compania'; companiaId: number | null }
   | { enlace: 'proveedor'; proveedorId: string | null }
   | { enlace: 'organismos_transito'; organismos: string[] }
+  /**
+   * Épica #14682 (ADR-0058): la torre PÚBLICA de un cliente (cabeza de concesión + hijas, o una compañía sola). SOLO
+   * la construye `flito-torre-cliente` a partir del enlace resuelto en el servidor; `alcanceDe(req)` y
+   * `guardiaFrontera` NUNCA la devuelven (lo prueba `frontera-enlace.centinela.test.ts`). Lista vacía → cero filas.
+   */
+  | { enlace: 'publico_companias'; companiaIds: readonly number[] }
   | { enlace: null };
 
 declare module 'express-serve-static-core' {
@@ -134,12 +140,40 @@ export const RUTAS_TRANSVERSALES: readonly RutaTransversal[] = congelar([
     metodo: 'GET', patron: '/api/flito/avisos',
     porque: 'Avisos personales (Épica #14707, ADR-0049 §7; decisión del humano 2026-11-26): quien ENVIÓ una solicitud '
       + 'de SOAT/impuesto que se retiró por un trámite muerto la ve, tenga el enlace que tenga (compañía, proveedor, '
-      + 'organismo). Solo los avisos del PROPIO usuario (`sub` del token, sin `:id` ni query).',
+      + 'organismo). Solo los avisos del PROPIO usuario (`sub` del token, sin `:id`). La query solo admite `tipo`, un '
+      + 'enum de tipos de aviso sin PII (Épica #15021, bloque 5, [R6]).',
   },
   {
     metodo: 'POST', patron: '/api/flito/avisos/visto',
     porque: 'Avisos personales (Épica #14707): marcar vistos SUS avisos (body `{ ids }`; un id ajeno se ignora sin '
       + 'pistas). Mismo alcance que el GET: solo filas con `usuario_id` = `sub` del token.',
+  },
+  {
+    metodo: 'GET', patron: '/api/flito/avisos/historial',
+    porque: 'Bitácora personal de avisos (Épica #15021, ADR-0062 (i) AV1): 90 días de SUS avisos, vistos y no vistos '
+      + '(`sub` del token). La query solo lleva el cursor `antes`, un uuid opaco; uno ajeno devuelve una página vacía.',
+  },
+  // Épica #15021, bloque 5
+  {
+    metodo: 'GET', patron: '/api/flito/avisos/conteo',
+    porque: 'Conteo de avisos personales (Épica #15021, bloque 5, [X1]): el número de SUS avisos no vistos (`sub` del '
+      + 'token), que sondea la campana. Sin lista, sin datos del aviso y sin query.',
+  },
+  {
+    metodo: 'GET', patron: '/api/flito/avisos/push/clave-publica',
+    porque: 'Web push (Épica #15021, ADR-0062 (f) W1): la clave PÚBLICA VAPID del ambiente (`null` = push apagado). '
+      + 'No es secreta ni del usuario; el mensajero de un proveedor (con enlace) la necesita para suscribirse.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/avisos/push/suscripciones',
+    porque: 'Web push (Épica #15021): suscribe el navegador del PROPIO usuario (`sub` del token). El mensajero de un '
+      + 'proveedor tiene enlace y recibe con push `ot_asignada` y `entrega_programada`. Endpoint https con host de un '
+      + 'servicio de push (anti-SSRF) y `pushLimiter`.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/avisos/push/suscripciones/baja',
+    porque: 'Web push (Épica #15021): baja de una suscripción PROPIA (endpoint en el body, nunca en el path), p. ej. al '
+      + 'cerrar sesión en un teléfono compartido. Una ajena o inexistente responde igual, sin pistas.',
   },
 ]);
 

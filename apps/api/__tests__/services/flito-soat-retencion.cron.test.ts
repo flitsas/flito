@@ -1,7 +1,7 @@
 // HU #13409 — programación de la purga por retención del SOAT descartado: `flito-soat-retencion.cron.ts`.
 // AC7 (candado + puerta positiva + hora de Colombia) y AC9 (cabecera RN).
 //
-// TZ=UTC para todo el archivo, como `flito-soat-vigencia.cron.test.ts`: en una máquina en −05 un cron
+// TZ=UTC para todo el archivo, como `flito-adquirido-detector.cron.test.ts`: en una máquina en −05 un cron
 // atado a `getHours()` del proceso coincidiría con Bogotá y pasaría; en UTC difieren 5 h siempre.
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';

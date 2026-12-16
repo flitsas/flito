@@ -24,7 +24,7 @@ import HistorialEstados from '../flit/HistorialEstados';
 import StatusChip from '../flit/StatusChip';
 import ChipSinGestion from '../flit/ChipSinGestion';
 import VisorSoportes from '../flit/VisorSoportes';
-import ModalFacturaVenta, { esNombrePlacaOrganismo, nombreFacturaVenta } from '../flit/ModalFacturaVenta';
+import ModalFacturaVenta from '../flit/ModalFacturaVenta';
 import { documentoConTipo, fechaCorta } from '../flit/columnasComunes';
 import { Fichas } from '../flit/Bloques';
 import { Icono } from '../flit/kit/Icono';
@@ -90,8 +90,8 @@ export default function DetalleImpuesto({
   const [enviando, setEnviando] = useState(false);
   // Visor de los recibos de ESTE impuesto, encima del detalle.
   const [verSoportes, setVerSoportes] = useState(false);
-  // Visor de la factura de venta (modal): blob url + nombre para descargar.
-  const [factura, setFactura] = useState<{ url: string; nombre: string } | null>(null);
+  // Visor de la factura de venta (modal): se carga a sí mismo al abrirse.
+  const [factura, setFactura] = useState(false);
   // Recibo de caja puntual (HU #12592), encima del detalle.
   const [reciboCaja, setReciboCaja] = useState(false);
   // Comprobante por fase (HU #13209), encima del detalle.
@@ -190,18 +190,9 @@ export default function DetalleImpuesto({
   // El nombre lo pone el SERVIDOR desde la HU #11910 (AC5): `PLACA-ORGANISMO.<ext>`, el mismo con el
   // que sale dentro del ZIP, para que las dos descargas se puedan emparejar en la misma carpeta. El
   // cliente valida la forma y cae al respaldo si no encaja.
-  const verFactura = async () => {
-    setError(null);
-    try {
-      const { blob, nombre } = await api.getBlobNamed(
-        `/flito/impuestos/${imp.id}/factura-venta`,
-        nombreFacturaVenta(imp.idFlit),
-        esNombrePlacaOrganismo,
-      );
-      setFactura({ url: URL.createObjectURL(blob), nombre });
-    } catch (e) { setError(errorMessage(e)); }
-  };
-  const cerrarFactura = () => { if (factura) URL.revokeObjectURL(factura.url); setFactura(null); };
+  // Épica #14713, bloque 6: el visor abre al instante y pide el archivo él mismo (sus 4 estados van dentro).
+  const verFactura = () => { setError(null); setFactura(true); };
+  const cerrarFactura = () => setFactura(false);
 
   /**
    * Los dos desenlaces refrescan la cola SIN cerrar el detalle (`onTraspaso`), que se pinta desde
@@ -505,7 +496,7 @@ export default function DetalleImpuesto({
             gestion={tipoEnlace !== 'ninguno' ? undefined : { contexto: 'impuesto', id: imp.id, placa: imp.placa, onCambio: refrescarTodo }} />
         )}
 
-        {factura && <ModalFacturaVenta url={factura.url} nombre={factura.nombre} onCerrar={cerrarFactura} />}
+        {factura && <ModalFacturaVenta ruta={`/flito/impuestos/${imp.id}/factura-venta`} referencia={imp.idFlit} placa={imp.placa} onCerrar={cerrarFactura} />}
 
         {reciboCaja && (
           <ModalReciboCaja imp={imp} restoreFocusRef={verSoporteRef}

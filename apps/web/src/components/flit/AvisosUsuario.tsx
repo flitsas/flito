@@ -9,30 +9,17 @@
 // aviso, también los plegados. Al acertar, el foco va al título de la página; al fallar, toast y el aviso sigue.
 import { useEffect, useId, useState } from 'react';
 import type { AvisoUsuarioDto } from '@operaciones/shared-types';
-import { avisosApi } from '../../lib/api';
+import { avisosApi } from '../../lib/avisosApi';
 import InlineAlert from './InlineAlert';
 import Placa from './Placa';
 import { claseBoton } from './GradientButton';
 import { toastError } from './ToastFlito';
+import { avisoRevocado as revocado, copyRetiros as copy } from './avisosTextos';
 
 const VISIBLES = 5;
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
-const revocado = (a: AvisoUsuarioDto) => a.motivo === 'revocado';
 
 type Fase = { fase: 'cargando' } | { fase: 'error' } | { fase: 'listo'; avisos: AvisoUsuarioDto[] };
-
-function copy(concepto: 'soat' | 'impuesto', usted: boolean, avisos: AvisoUsuarioDto[]) {
-  const n = avisos.length;
-  const nombre = concepto === 'soat' ? 'SOAT' : n === 1 ? 'impuesto' : 'impuestos';
-  const quien = usted ? 'que usted solicitó' : 'que solicitaste';
-  const titulo = n === 1 ? `Se retiró 1 ${nombre} ${quien}` : `Se retiraron ${n} ${nombre} ${quien}`;
-  const donde = usted ? 'esta lista' : 'la cola';
-  const cierre = usted ? 'No tiene que hacer nada más.' : 'No tienes que hacer nada más.';
-  const texto = n === 1
-    ? `Su trámite se ${revocado(avisos[0]) ? 'revocó' : 'anuló'} en FLIT: ya no se tramita y salió de ${donde}. ${cierre}`
-    : `Sus trámites se anularon o se revocaron en FLIT: ya no se tramitan y salieron de ${donde}. ${cierre}`;
-  return { titulo, texto };
-}
 
 /** El foco va al título de la página para no perderse en el vacío que deja el aviso. */
 function focoAlTitulo() {
@@ -57,7 +44,8 @@ export default function AvisosUsuario({ concepto, usted = false, recarga = 0 }: 
 
   useEffect(() => {
     let vivo = true;
-    avisosApi.listar()
+    // [R6] Solo los retiros: la lista de la campana trae también los de logística (Épica #15021).
+    avisosApi.listar('solicitud_retirada')
       .then((r) => { if (vivo) setEstado({ fase: 'listo', avisos: r.avisos.filter((a) => a.concepto === concepto) }); })
       // Al refrescar con un aviso ya pintado, un fallo no lo oculta.
       .catch(() => { if (vivo) setEstado((e) => (e.fase === 'listo' && e.avisos.length > 0 ? e : { fase: 'error' })); });

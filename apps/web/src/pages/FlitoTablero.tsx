@@ -21,7 +21,6 @@ interface TableroResumen {
   revisionesPendientes: { soat?: number; impuestos?: number };
   estancados: { soat?: number; impuestos?: number };
   diferenciasDeValor: number;
-  compuertaHabilitados: number;
   alertas?: Record<AlertaOperativa, number>;
 }
 
@@ -118,11 +117,11 @@ export default function FlitoTablero() {
 
       {data && (
         <>
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {/* Épica #14782: el KPI «Habilitados para entrega» se retiró con la Compuerta (FLIT 2 aplica el lote). */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {kpi('Revisiones pendientes', ...porModulo(data.revisionesPendientes), 'warning', 'flito-revisiones')}
             {kpi('Fuera de ANS', ...porModulo(data.estancados), 'warning', 'flito-jornadas')}
             {kpi('Diferencias de valor', data.diferenciasDeValor, 'Pagados cuyo recibo no cuadra con lo liquidado.', 'warning', 'flito-impuestos')}
-            {kpi('Habilitados para entrega', data.compuertaHabilitados, 'SOAT e impuestos resueltos. Falta ejecutar.', null, 'flito-compuerta')}
           </section>
 
           {/* Alertas operativas: cada tarjeta lleva a Gestión Trámites con su filtro ya aplicado,

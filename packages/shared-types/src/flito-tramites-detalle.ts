@@ -10,6 +10,7 @@
 // motor ni año-modelo porque FLITO no los guarda; `linea` es la línea comercial (`vehicles.model`)
 // y `clase` es el tipo de vehículo (`vehicles.tipo_vehiculo`).
 
+import type { CondicionImpuesto, MotivoCondicionImpuesto } from './impuesto-condicion.js';
 import type { FuenteTramite } from './flito-tramite-fuente.js';
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
 
@@ -46,6 +47,22 @@ export interface TramiteDetalleVehiculo {
   clase: string | null;
   /** Tipo de servicio (`vehicles.tipo_servicio`, p. ej. «Público»; Épica #14707, rediseño). */
   tipoServicio: string | null;
+  // Ficha técnica que manda FLIT (Épica #14713, decisión 12; revierte RN-0044-2). Datos del vehículo, no del
+  // titular: no van a `pii_access_log`. Solo en el JSON del detalle, nunca en una URL.
+  /** Clase que manda FLIT (`vehicles.vehicle_class`), la que decide la regla de ≤125 cc. */
+  claseFlit: string | null;
+  /** Carrocería (`vehicles.carroceria`). */
+  carroceria: string | null;
+  /** Cilindraje tal como se guardó (`vehicles.cilindraje`, texto; p. ej. «124.6»). */
+  cilindraje: string | null;
+  /** Capacidad de pasajeros sentados (`vehicles.pasajeros_sentados`, texto). */
+  capacidad: string | null;
+  /** Año modelo (`vehicles.year`). */
+  anioModelo: number | null;
+  /** Número de motor (`vehicles.num_motor`). */
+  numeroMotor: string | null;
+  /** Número de serie (`vehicles.num_serie`). */
+  numeroSerie: string | null;
 }
 
 /** Un comprador / propietario del trámite. Datos personales: solo en pantalla, nunca en URL ni log. */
@@ -87,6 +104,14 @@ export interface TramiteDetalleConcepto {
   valor: number | null;
   /** Solo impuesto: valor liquidado por el organismo. */
   valorLiquidado: number | null;
+  /**
+   * Solo impuesto con registro (Épica #14713, ADR-0056): condición calculada en lectura, igual que
+   * `TramiteFila.impuesto`. La UI solo la pinta con `estado === 'pendiente'`. Ausente en SOAT y derecho.
+   */
+  condicion?: CondicionImpuesto;
+  motivoCondicion?: MotivoCondicionImpuesto | null;
+  /** Crudo de `vehicles.cilindraje`, para el copy de «Verificar». */
+  cilindraje?: string | null;
 }
 
 export interface TramiteDetalleCostos {

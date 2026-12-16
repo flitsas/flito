@@ -5,12 +5,17 @@
 //                               · 401 sin sesión · 403 sin la función
 //   PUT /flit1/parametros-lectura  `tramites.sincronizacion.configurar` → 200 ParametrosLecturaFlit1
 //                               · 400 datos_invalidos (con `campos`) · 401 · 403   (HU #13628)
-//   GET /interruptores, GET /flit1/parametros-lectura y GET /flit1/estado-lectura: montados desde
+//   PUT /detector-adquirido/interruptor y /hora, POST /detector-adquirido/reintento, PUT /vigencia-soat/interruptor
+//                               y /hora: montados desde
+//                               `flito-sync-procesos-automaticos.routes.ts` (Épica #14596, bloque 6/D7)
+//   GET /interruptores, GET /flit1/parametros-lectura, GET /flit1/estado-lectura, GET /detector-adquirido y
+//                               GET /vigencia-soat:
+//                               montados desde
 //                               `flito-sync-interruptores-lectura.routes.ts`
 //
-// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con DOS guardas de la
-// misma función: los dos PUT. Los GET reutilizan el código en un fichero fuera de la lista (como
-// `flit2-probar.routes.ts`).
+// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`, módulo `tramites`):
+// `tramites.sincronizacion.configurar` guarda los dos PUT de FLIT 1/2. Los GET reutilizan el código en un fichero
+// fuera de la lista (como `flit2-probar.routes.ts`).
 // `flito-sync.routes.ts` conserva sus dos guardas. Nada de credenciales de FLIT 2 en la respuesta.
 // Cada PUT se audita, también al mismo valor, con fuente y par anterior → nuevo, sin PII (AC10).
 // Los parámetros de FLIT 1 (HU #13628) se auditan con los cuatro pares anterior → nuevo, sin PII (AC7);
@@ -25,13 +30,13 @@ import { audit } from '../../shared/middleware/audit.js';
 import {
   detalleAuditoriaInterruptor, esFuenteSincronizacion, guardarInterruptor,
 } from './flito-sync-interruptor.service.js';
-import {
-  LIMITES_PARAMETROS_LECTURA_FLIT1, type ParametrosLecturaFlit1Input,
-} from '@operaciones/shared-types';
+import { LIMITES_PARAMETROS_LECTURA_FLIT1, type ParametrosLecturaFlit1Input } from '@operaciones/shared-types';
 import {
   detalleAuditoriaParametrosFlit1, guardarParametrosLecturaFlit1, mensajeRango, problemasParametrosFlit1,
 } from './flito-sync-flit1-parametros.service.js';
 import { hoyColombia } from '../../shared/utils/fecha-rango.js';
+import { datosInvalidos, interruptorSchema } from './flito-sync-interruptores.comun.js';
+import procesosAutomaticosRouter from './flito-sync-procesos-automaticos.routes.js';
 import lecturaRouter from './flito-sync-interruptores-lectura.routes.js';
 
 const router = Router();
@@ -39,17 +44,6 @@ const router = Router();
 router.use(authMiddleware);
 
 const FUENTE_INVALIDA = 'La fuente debe ser flit1 o flit2.';
-const ENCENDIDO_INVALIDO = 'El campo encendido debe ser true o false.';
-
-/** `.strict()`: una clave de más es un error de dedo, no un campo que se ignora en silencio. */
-const interruptorSchema = z.object({
-  encendido: z.boolean({ error: mensajesDeTipo({ requerido: ENCENDIDO_INVALIDO, tipo: ENCENDIDO_INVALIDO }) }),
-}).strict();
-
-/** 400 con los mensajes de las reglas, nunca con lo recibido (calco de `flit2.routes.ts`). */
-function datosInvalidos(res: Response, faltantes: string[]): void {
-  res.status(400).json({ error: 'Datos inválidos', codigo: 'datos_invalidos', faltantes: [...new Set(faltantes)] });
-}
 
 router.put('/interruptores/:fuente', exigirFuncion('tramites.sincronizacion.configurar'), async (req: Request, res: Response, next: NextFunction) => {
   const faltantes: string[] = [];
@@ -130,7 +124,12 @@ router.put('/flit1/parametros-lectura', exigirFuncion('tramites.sincronizacion.c
   }
 });
 
-// GET /interruptores y los GET de FLIT 1 — ver la cabecera de `flito-sync-interruptores-lectura.routes.ts`.
+// Épica #14596, bloque 6 (D7): los cinco PUT/POST del detector y de la vigencia, mismos paths, en su fichero
+// (módulo `procesos_automaticos` del inventario de guardas). Ver la cabecera de `flito-sync-procesos-automaticos.routes.ts`.
+router.use(procesosAutomaticosRouter);
+
+// GET /interruptores, los GET de FLIT 1, el del detector y el de la vigencia — ver la cabecera de
+// `flito-sync-interruptores-lectura.routes.ts`.
 router.use(lecturaRouter);
 
 export default router;

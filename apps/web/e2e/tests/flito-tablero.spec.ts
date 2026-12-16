@@ -10,7 +10,6 @@ const RESUMEN = {
   revisionesPendientes: { soat: 2, impuestos: 1 },
   estancados: { soat: 0, impuestos: 2 },
   diferenciasDeValor: 1,
-  compuertaHabilitados: 4,
   alertas: { borrador_5d: 12, sin_aprobar_ans: 7, soat_sin_gestion: 3, impuesto_sin_gestion: 0 },
 };
 
@@ -74,7 +73,7 @@ test.describe('FLITO — Tablero', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 50 }) });
     });
     await page.route(/\/api\/flito\/tramites\/facetas/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ estados: [], tramites: [], ciudades: [], transitos: [] }) }));
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ estados: [], tramites: [], ciudades: [], transitos: [], concesiones: [] }) }));
 
     await page.goto('/flito/tablero');
     await page.getByRole('link', { name: /Más de 5 días en borrador/ }).click();
@@ -90,7 +89,7 @@ test.describe('FLITO — Tablero', () => {
     await page.route(/\/api\/flito\/tramites\?/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 50 }) }));
     await page.route(/\/api\/flito\/tramites\/facetas/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ estados: [], tramites: [], ciudades: [], transitos: [] }) }));
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ estados: [], tramites: [], ciudades: [], transitos: [], concesiones: [] }) }));
 
     // Entrada directa por URL, sin pasar por el tablero (AC4).
     await page.goto('/flito/tramites?alerta=soat_sin_gestion');

@@ -193,7 +193,11 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   test('HU #13769 AC4 — flito_logistica_ruta cita sus capturas NN-<paso>.png con alt y ≤ 200 KB', () => {
     const md = leer('apps/web/src/content/ayuda/flito_logistica_ruta.md');
     const imgs = [...md.matchAll(/!\[([^\]]+)\]\(\.\/flito_logistica_ruta\/(\d{2}-[a-z0-9-]+\.png)\)/g)];
-    expect(imgs.map((m) => m[2])).toEqual(['04-entregar.png', '05-sin-conexion.png']); // 01-03 dejaron de citarse con la HU #14111
+    // 01-03 dejaron de citarse con la HU #14111; con las paradas (Épica #15021, bloque 2) se citan las cinco, y B4-UI suma
+    // «Dónde entregar» (06) dentro del paso de la entrega, antes de la del formulario.
+    expect(imgs.map((m) => m[2])).toEqual([
+      '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png',
+    ]);
     for (const [, alt, archivo] of imgs) {
       expect(alt.trim().length, archivo).toBeGreaterThan(10);
       expect(statSync(resolve(raiz, 'apps/web/public/ayuda/flito_logistica_ruta', archivo)).size, archivo).toBeLessThanOrEqual(200 * 1024);
@@ -241,13 +245,15 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     flito_bolsas: { version: '2.0', fecha: '2026-12-01', diagrama: 'ciclo-periodo.svg', capturas: [
       '01-cabecera-y-kpi.png', '02-companias.png', '03-crear-bolsa.png', '04-detalle-compania.png', '05-documentos.png'] },
     // Épica #13763: modo Proveedores (lo que cada proveedor cobra a FLITO) y selector «Ver tarifas de» (v2.0).
-    flito_tarifas: { version: '2.5', fecha: '2026-11-25', diagrama: 'vigencias.svg', capturas: [
+    // Épica #15021 — B3U-a: tercera tarifa de logística; 2.6. 2.7: aviso FLIT→cliente apunta a En FLIT / Programar entrega.
+    flito_tarifas: { version: '2.7', fecha: '2026-12-15', diagrama: 'vigencias.svg', capturas: [
       '01-elegir-compania.png', '02-fijar-valor.png', '03-historial.png'] },
     // Citadas en el orden de los pasos de la ficha (la 01 ilustra el paso 5, «Por tarifar»).
     flito_servicios_adicionales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-tipo.svg', capturas: [
       '02-editar.png', '03-nuevo-tipo.png', '04-dados-de-baja.png', '01-catalogo.png'] },
     // Épica #13763: rediseño (Columnas, Más filtros, chips, acción + menú ⋮) y costo de proveedor (v2.0).
-    finanzas_reporte_costos: { version: '2.9', fecha: '2026-12-01', diagrama: 'tres-verbos.svg', capturas: [
+    // Épica #15021 — B3U-c: panel «Viajes» por viaje con «Aplicar tarifa» (v3.2). Sin captura nueva: ninguna muestra el panel.
+    finanzas_reporte_costos: { version: '3.3', fecha: '2026-12-15', diagrama: 'tres-verbos.svg', capturas: [
       '01-filtros-y-periodo.png', '02-mas-filtros.png', '03-tabla.png', '04-columnas.png',
       '05-costo-de-proveedor.png', '06-acciones-de-fila.png', '07-consolidado.png'] },
     finanzas_gastos_diarios: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: [
@@ -300,12 +306,22 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13968: SOAT sin trámite por proveedor (soat y clients cambiaron de nuevo).
     // Épica #14560: pastillas de estado con ícono y la primaria junto a Exportar a Excel (1.17; 1.16 venía del merge).
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
-    soat: { version: '1.24', fecha: '2026-12-01', diagrama: 'ciclo-soat.svg', capturas: [
+    // Épica #14596, bloque 6 (D7): la vigencia apunta a Administración › Procesos automáticos (1.26; capturas sin cambio).
+    soat: { version: '1.26', fecha: '2026-12-03', diagrama: 'ciclo-soat.svg', capturas: [
       '01-cola.png', '02-enviar-al-gestor.png', '03-detalle.png', '04-solicitar-soat.png'] },
     // Bug #14532: Liquidación y Pagado en la ventana del ZIP (04-documentos-del-zip regenerada).
     // Épica #14560: columna Propietario, panel Columnas (03-columnas) y detalle en ventana (04-detalle); selección y ZIP pasan a 05 y 06.
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
-    flito_tramites: { version: '2.4', fecha: '2026-12-02', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14713, bloque 6: ficha técnica, descarga individual y visor de factura a pantalla completa (v2.8).
+    // Épica #14596, bloque 5: estado de la corrida del detector RUNT, conteos y «Reintentar ahora» (v2.9).
+    // Épica #14713 (corrección de evidencias DEV): «Solicitar Impuestos» no cuenta No aplica / Verificar / Sin factura (v3.0; las capturas no cambian).
+    // Épica #14713 (arranque por modalidad): chip «Impuestos autogestionado» del organismo y «Solicitar Impuestos» solo con impuesto solicitable (v3.1).
+    // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
+    // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.6, con el paso 6 del Bug #14908).
+    // Épica #14782 PR3: la generación de lotes pasa al módulo «Entregas a FLIT 2» (v4.0).
+    // Épica #14782: un lote cerrado no muestra el texto ni «Copiar para FLIT 2», sino un aviso (v4.2; capturas sin
+    // cambio: ninguna muestra el detalle de un lote).
+    flito_tramites: { version: '4.2', fecha: '2026-12-11', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
@@ -321,9 +337,16 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13961: Proveedores con Estado, filtro y ⋮ para desactivar y activar (03-proveedores regenerada).
     // HU #14336/#14337: proveedores con varios servicios (ficha 3.0 y 03-proveedores regenerada).
     // Épica #14821: bloque «Concesión» de la ficha del cliente (3.8; capturas sin cambio, el demo es independiente).
-    clients: { version: '3.8', fecha: '2026-12-02', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): resumen del retiro/arranque al guardar y avance al reabrir (v3.9).
+    // Épica #14682: pestaña «Torre de control» (B1, v3.10) y su «Excel de la torre» (B3, v3.11).
+    // Épica #14712: pestaña «Envío de soportes» con los correos de la compañía (v3.12; capturas sin cambio:
+    // la pestaña solo sale con «Ver la configuración de envíos», que el usuario demo de las capturas no tiene).
+    // Épica #14911: «Ver Cliente 360» en el ⋮ de la fila (v3.13; capturas sin cambio: el ⋮ queda fuera del encuadre).
+    clients: { version: '3.13', fecha: '2026-12-11', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
-    flito_tablero: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
+    // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
+    // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).
+    flito_tablero: { version: '1.9', fecha: '2026-12-09', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(SOAT_13771)) {
@@ -376,7 +399,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #14665: «Certificar sin trámite» al patrón unificado (cabecera, embudo, búsqueda, columnas) — 1.18,
     // sin capturas nuevas: la ficha no cita capturas de esa pestaña.
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
-    flito_impuestos: { version: '1.25', fecha: '2026-12-02', diagrama: 'ciclo-impuesto.svg', capturas: [
+    flito_impuestos: { version: '1.26', fecha: '2026-12-02', diagrama: 'ciclo-impuesto.svg', capturas: [
       '01-cola.png', '02-seleccion.png', '03-carga-masiva.png', '04-validacion-runt.png', '05-detalle.png'] },
     flito_derechos: { version: '1.6', fecha: '2026-11-25', diagrama: 'canastas-de-carga.svg', capturas: [
       '01-resultado-de-la-carga.png', '02-drive.png', '03-registrados.png'] },
@@ -423,12 +446,37 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #14116 — pestaña Viajes a cliente y paso de entrega; version 2.0 (cambio de fondo).
   // HU #14120 — pestaña Motivos de llegada; version 2.1.
   // HU #14121 — estado En FLIT en el filtro de Trámites y en Mis recogidas; 2.2 y 2.1.
+  // Bug #15022 — escáner de Mi ruta: cómo apuntar, aviso de código ajeno y número que empieza por LT; ruta 2.10.
+  // Épica #15021 — bloque 1a: «Sin recogida», «Lo gestiona el cliente» y el cierre en la línea de tiempo; 3.6.
+  // Épica #15021 — bloque 1b: pestaña Hoy (la recogida del día) primero, con sus tres capturas; 3.7.
+  // Épica #15021 — pieza N1: tramo FLIT→cliente con tarifa Entrega de FLIT a cliente; 3.8. 3.20: sin «Enviar a cliente» en En camino. 3.21: casilla «Despachar ahora» en Programar entrega.
+  // Épica #15021 — bloque 2: Mi ruta por paradas (marcar, cerrar con firma, sin señal, cambios que no se guardaron); ruta 2.11.
+  // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
+  // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
+  // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.10.
+  // Épica #15021 — pieza B4-UI: el selector de dirección (15 nueva, 14 regenerada) y la libreta de direcciones (16);
+  // Mi ruta: «Dónde entregar», «Recoger en FLIT y entregar», «Desde FLIT» y el viaje a FLIT sin firma (06 nueva, 04
+  // regenerada); 3.11 y ruta 2.13.
+  // Épica #15021 — bloque 5: consola por etapas, Configuración (con «Direcciones de entrega», 16 regenerada), Historial
+  // por placa y campana de avisos (3.12); «Activar avisos» en Mi ruta (ruta 2.14).
+  // Épica #15055 — B4: dirección de entrega en el acta (ruta 2.15). B1a: «Configuración › Documentos que se recogen»
+  // (3.14; capturas sin cambio: los nombres del catálogo de los fixtures son los de antes).
+  // Épica #15055 B1b (3.15): «Documentos de cada trámite» en «Mandar a recoger» (captura 17, en el paso 3) y Parámetros
+  // sin «Tipos de trámite que también llevan placa».
+  // Épica #15055 B2 (3.16): etapa «Cuenta» (captura 18, paso 28). 3.17: «Hoy» ya no da por encendida la logística de lo
+  // bloqueado (captura 10) y los viajes adicionales de un trámite agregado.
+  // Épica #15055 B3 (3.18): «Registrar viaje adicional» con el motivo del catálogo y quién lo hizo (capturas 02 y 03),
+  // «Motivos de viaje» (07) y «Ver viajes adicionales» en la etapa «Cuenta» (18).
+  // Épica #15021 (3.20): quitar «Enviar a cliente» de Recogido sin viaje; salida al cliente solo desde En FLIT.
+  // Épica #15021 (3.21): casilla «Despachar ahora» (default desmarcada) en Programar entrega.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.5', fecha: '2026-11-25', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.21', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
+      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '17-hoy-documentos-de-cada-tramite.png', '12-en-camino.png', '13-en-flit.png',
+      '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
-      '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
-    flito_logistica_ruta: { version: '2.9', fecha: '2026-11-25', diagrama: 'recorrido-mensajero.svg', capturas: [
-      '04-entregar.png', '05-sin-conexion.png'] },
+      '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '16-direcciones-de-entrega.png', '18-cuenta.png'] },
+    flito_logistica_ruta: { version: '2.15', fecha: '2026-12-14', diagrama: 'recorrido-mensajero.svg', capturas: [
+      '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(LOGISTICA_13773)) {
@@ -478,15 +526,19 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #13951: Roles y permisos sube a 1.2 (funciones exclusivas del Administrador); sus capturas no cambian.
   // Épica #14560 (S5): Privacidad y Log de accesos PII suben a 1.1 al regenerar sus capturas con el UI Kit 2026; el texto no cambia.
   // Épica #14560 (S4): Google Drive sube a 1.1 al regenerar sus 3 capturas con el UI Kit 2026; el texto no cambia.
+  // Épica #14782: Usuarios (1.9) y Roles y permisos (1.6) suben al regenerar sus capturas (barra de áreas, Dr. Flit, «Fuera de áreas»); el texto no cambia.
   const ADMIN_13774: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     privacy_log_pii: { version: '1.2', fecha: '2026-11-17', diagrama: null, capturas: ['01-resumen.png', '02-filtros.png'] },
-    users: { version: '1.8', fecha: '2026-11-17', diagrama: 'ciclo-usuario.svg', capturas: ['01-usuarios.png', '02-nuevo-usuario.png', '03-historial.png'] },
-    roles_permisos: { version: '1.5', fecha: '2026-11-25', diagrama: 'reparto-de-permisos.svg', capturas: [
+    users: { version: '1.9', fecha: '2026-12-09', diagrama: 'ciclo-usuario.svg', capturas: ['01-usuarios.png', '02-nuevo-usuario.png', '03-historial.png'] },
+    roles_permisos: { version: '1.6', fecha: '2026-12-09', diagrama: 'reparto-de-permisos.svg', capturas: [
       '01-roles.png', '02-arbol.png', '03-sin-guardar.png', '04-nuevo-rol.png'] },
     drive: { version: '1.2', fecha: '2026-11-17', diagrama: 'procesar-cuentas.svg', capturas: ['01-carpeta-raiz.png', '02-carpeta.png', '03-resultado.png'] },
     privacy: { version: '1.2', fecha: '2026-11-17', diagrama: 'derecho-al-olvido.svg', capturas: ['01-documento.png', '02-registros-afectados.png'] },
     siigo_credenciales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-credencial.svg', capturas: [
       '01-ambientes.png', '02-registrar.png', '03-probar-conexion.png', '04-historial.png'] },
+    // Épica #14596, bloque 6 (D7): ficha nueva; recoge el detector RUNT que estaba en Trámites y la vigencia SOAT.
+    procesos_automaticos: { version: '1.1', fecha: '2026-12-03', diagrama: null, capturas: [
+      '01-procesos-automaticos.png', '02-encender-vigencia.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(ADMIN_13774)) {
@@ -535,7 +587,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   const TRANSITO_13775: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     // Rediseño UI Kit 2026 (Épica #14560, S6): banner de Inicio con las cifras y esqueletos al cargar.
     dashboard: { version: '1.3', fecha: '2026-11-25', diagrama: 'que-ve-al-entrar.svg', capturas: ['01-estado-operativo.png', '02-atencion-y-atajos.png'] },
-    transito_organismos: { version: '1.2', fecha: '2026-11-25', diagrama: 'cambio-de-modalidad.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): aviso del retiro y del arranque por lotes bajo «Cambiar modalidad» (v1.3).
+    transito_organismos: { version: '1.3', fecha: '2026-12-03', diagrama: 'cambio-de-modalidad.svg', capturas: [
       '01-organismos.png', '02-general.png', '03-autogestion.png', '04-plantilla.png'] },
   };
 

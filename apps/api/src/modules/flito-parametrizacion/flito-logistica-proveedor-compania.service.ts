@@ -3,19 +3,21 @@
 //
 // Reglas:
 //   · RN-PLOGC-1 — logística ENCENDIDA (`logistica_autogestionable = false`) EXIGE proveedor → 422
-//       (`ProveedorLogisticaRequeridoError`). APAGADA (autogestionable): se guarda y la compañía NUNCA tiene viajes;
-//       el proveedor que tuviera se conserva (no se borra en silencio).
+//       (`ProveedorLogisticaRequeridoError`). APAGADA (autogestionable): el proveedor es opcional y se puede asignar o
+//       cambiar; el que tuviera se conserva (no se borra en silencio). Atiende SOLO los trámites agregados a la cuenta
+//       (ADR-0064, excepción de logística viva), que sí tienen recogida y viajes; los demás no los gestiona FLITO.
 //   · RN-PLOGC-2 — el proveedor elegido debe existir y estar ACTIVO (`FOR SHARE` dentro de la transacción del UPDATE,
 //       gemelo de `exigirProveedorSoatUsable`) → 422 (`ProveedorLogisticaNoUsableError`).
 //   · RN-PLOGC-3 — no se inactiva un proveedor asignado a compañías VIGENTES → 409 (`ProveedorLogisticaAsignadoError`),
 //       con los nombres de las compañías (nombre empresarial, sin datos de contacto).
 //   · RN-PLOGC-4 — `proveedorDeCompania` es el resolvedor único que consumirá el Feature de viajes a cliente.
 //   · Las compañías con la logística encendida al migrar quedan SIN proveedor (no hay proveedor por defecto).
-import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { clients, flitoLogisticaDocumentos, flitoProveedores, flitoProveedoresLogistica } from '../../db/schema.js';
+import { clients, flitoLogisticaDocumentos, flitoProveedores, flitoProveedoresLogistica, flitoTramites } from '../../db/schema.js';
 import { clienteVigente } from '../clients/cliente-operable.js';
-import { sinActaAbierta } from '../flito-logistica/flito-logistica.base.js';
+import { sinActaAbierta, sinOtViva } from '../flito-logistica/flito-logistica.base.js';
+import { excepcionLogisticaVivaSql } from '../flito-logistica/flito-logistica.gestion.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** La conexión o una transacción abierta. */
@@ -48,8 +50,8 @@ function nombresResumidos(nombres: readonly string[]): string {
 
 /**
  * RESOLVEDOR ÚNICO (ADR-0030 §6): el id del proveedor de logística de la compañía, o `null` si no tiene.
- * Solo lee `clients.flito_proveedor_logistica_id`; NO mira `logistica_autogestionable` (quien registre viajes ya
- * descarta las autogestionables antes de llamarlo) ni `estrategia` (siempre mensajería propia).
+ * Solo lee `clients.flito_proveedor_logistica_id`; NO mira `logistica_autogestionable` (qué trámites gestiona FLITO lo
+ * decide `flito-logistica.gestion.ts`) ni `estrategia` (siempre mensajería propia).
  */
 export async function proveedorDeCompania(exec: EjecutorLogistica, companiaId: number): Promise<string | null> {
   const [fila] = await exec.select({ proveedorId: clients.flitoProveedorLogisticaId }).from(clients)
@@ -79,25 +81,49 @@ export async function exigirProveedorLogisticaUsable(tx: Tx, id: string): Promis
 
 /**
  * HU #14346 (ADR-0039 §6.3, R16). En la transacción del PATCH, antes del UPDATE de `clients`: toma la compañía
- * `FOR UPDATE` y pasa al proveedor recibido sus LT no entregadas y sin acta abierta. Devuelve cuántas pasó. Si el proveedor
- * cambia, va después de `exigirProveedorLogisticaUsable`: padre → perfil → cliente → licencias. Nadie toma el padre o el perfil después
- * del cliente: el escaneo y el registro de viaje, con el cliente `FOR SHARE`, solo piden `FOR KEY SHARE` por el FK, y
- * quien toma el perfil `FOR UPDATE` (inactivar, retirar el servicio, eliminar) lee `clients` sin bloqueo.
+ * `FOR UPDATE` y pasa al proveedor recibido sus documentos pendientes. Devuelve cuántos pasó.
+ *
+ * Qué pasa (David, 2026-12-15, Épica #15055): los documentos de CUALQUIER tipo, no solo la licencia de tránsito, que estén
+ * sin entregar, sin acta abierta y fuera de una OT viva. Una OT viva cuenta como un acta abierta (`sinOtViva`): el mensajero
+ * del proveedor anterior los tiene en la ruta y a él se le cierran. Eso vale también para la licencia, que antes sí pasaba.
+ * Lo que espera llega al proveedor nuevo solo, con `pasarAlProveedorVigente`: al cerrarse el acta, lo no entregado; al
+ * devolver el documento o liberar la OT; y al cerrar la OT, lo que no estaba.
  *
  * El UPDATE toca todo dueño distinto del recibido, no solo el anterior o NULL (§6.3): con A → sin proveedor → B, el
- * anterior es NULL y la LT de A quedaría con A para siempre, sin poder entrar a ningún viaje. También corre al reenviar
- * el mismo proveedor: es el procedimiento de reavance tras una reversa de imagen (§5.5). Con datos consistentes pasa 0.
+ * anterior es NULL y el documento de A quedaría con A para siempre, sin poder entrar a ningún viaje. También corre al
+ * reenviar el mismo proveedor: es el procedimiento de reavance tras una reversa de imagen (§5.5). Con datos consistentes
+ * pasa 0.
+ *
+ * `soloAgregados` (ADR-0064): la compañía QUEDA con la logística apagada, así que pasan solo los documentos de los trámites
+ * agregados a la cuenta. Se mira la excepción viva y no `tramiteGestionadoSql`, que lee `clients.logistica_autogestionable`:
+ * esto va antes del UPDATE de `clients`, y si el mismo PATCH la apaga, la fila aún dice encendida y pasarían todos. La
+ * excepción no cambia mientras tanto: agregar y revocar esperan el bloqueo de la compañía.
+ *
+ * Bloqueos: cliente → documentos por id. «Mandar a recoger» toma el mismo cliente `FOR SHARE` antes que los documentos: o
+ * espera y ve el proveedor nuevo, o ya dejó los documentos en su OT y aquí se ven en ella. Quien marca un documento o agrega
+ * un extra con la OT en curso no toma el cliente, solo el documento: por eso se bloquean primero, y el UPDATE, otra consulta,
+ * vuelve a mirar las condiciones. El padre y el perfil del proveedor (`exigirProveedorLogisticaUsable`, si cambia) se toman
+ * `FOR SHARE` con el cliente ya bloqueado, igual que en el viaje adicional (ADR-0065); no cierra ciclo porque quien los toma
+ * `FOR UPDATE` (inactivar, retirar el servicio, eliminar) lee `clients` sin bloqueo.
  */
-export async function reasignarLicenciasDeCompania(tx: Tx, companiaId: number, nuevoId: string): Promise<number> {
+export async function reasignarDocumentosDeCompania(
+  tx: Tx, companiaId: number, nuevoId: string, o: { soloAgregados?: boolean } = {},
+): Promise<number> {
   const [c] = await tx.select({ id: clients.id }).from(clients)
     .where(and(eq(clients.id, companiaId), clienteVigente())).for('update');
   if (!c) return 0;
   const D = flitoLogisticaDocumentos;
-  const pasadas = await tx.update(D).set({ proveedorLogisticaId: nuevoId, updatedAt: new Date() }).where(and(
-    eq(D.companiaId, companiaId), eq(D.tipo, 'licencia_transito'), ne(D.estado, 'entregado'), sinActaAbierta,
-    or(isNull(D.proveedorLogisticaId), ne(D.proveedorLogisticaId, nuevoId)),
+  const deOtroDueno = and(
+    eq(D.companiaId, companiaId), ne(D.estado, 'entregado'), or(isNull(D.proveedorLogisticaId), ne(D.proveedorLogisticaId, nuevoId)),
+  );
+  await tx.select({ id: D.id }).from(D).where(deOtroDueno).orderBy(D.id).for('update');
+  const pasados = await tx.update(D).set({ proveedorLogisticaId: nuevoId, updatedAt: new Date() }).where(and(
+    deOtroDueno, sinActaAbierta, sinOtViva,
+    o.soloAgregados
+      ? sql`EXISTS (SELECT 1 FROM ${flitoTramites} WHERE ${flitoTramites.id} = ${D.tramiteId} AND ${excepcionLogisticaVivaSql()})`
+      : undefined,
   )).returning({ id: D.id });
-  return pasadas.length;
+  return pasados.length;
 }
 
 /** RN-PLOGC-3. Nombres de las compañías VIGENTES que tienen a este proveedor asignado (vacío = se puede inactivar). */

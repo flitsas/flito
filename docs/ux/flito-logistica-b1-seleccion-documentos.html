@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLITO · Mandar a recoger con selección de documentos (maqueta descartable, Épica #15055 B1)</title>
+<!--
+  Maqueta DESCARTABLE (adiris). No es código de producción: fija jerarquía, orden, controles y copy.
+  Estados por hash: #normal (caso normal, sección plegada) · #abierto (sección abierta, placa sumada en 2 trámites
+  y un trámite sin documentos). Tema: ?tema=oscuro.
+  Tokens: espejo de apps/web/src/styles/kit/kit-variables.css y tokens.css (el código manda). El chip es el patrón
+  del kit `.filtro-si` (kit-propuesta.css + override de kit-ui.css): una casilla nativa dentro de una pastilla.
+-->
+<style>
+:root{
+  --kit-azul:#557eff; --kit-azul-relleno:#557eff; --kit-azul-hover:#4669e0; --kit-tinta:#162744; --kit-tinta-fija:#162744;
+  --kit-verde:#8cc63f; --kit-naranja:#ff4e00; --kit-rojo:#c10000; --kit-gris:#546b7d; --kit-linea:#a9c9fc;
+  --kit-fondo:#e6f0ff; --kit-hover:#e1ebfb; --kit-velo:#557eff80; --kit-sombra:3px 3px 3px #557eff4d;
+  --color-action:#557eff; --color-heading:#557eff; --color-surface:#e6f0ff; --color-surface-elevated:#ffffff;
+  --color-text-primary:#162744; --color-text-secondary:#162744; --color-text-tertiary:#546b7d;
+  --color-border:#a9c9fc; --color-border-control:#a9c9fc; --color-divider:#a9c9fc; --color-accent-soft:#557eff1a;
+  --motion-fast:120ms;
+}
+[data-theme="dark"]{
+  --kit-azul:#8fb0ff; --kit-hover:#22385e; --kit-linea:#3a5688; --kit-fondo:#0d1a30; --kit-velo:#0d1a30a6; --kit-gris:#a9b8d4;
+  --color-action:#8fb0ff; --color-heading:#a9c9fc; --color-surface:#0d1a30; --color-surface-elevated:#162744;
+  --color-text-primary:#e6f0ff; --color-text-secondary:#e6f0ff; --color-text-tertiary:#a9b8d4;
+  --color-border:#3a5688; --color-border-control:#3a5688; --color-divider:#2c4470; --color-accent-soft:#557eff33;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--color-surface);color:var(--color-text-primary)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* Fondo: la pantalla Hoy, solo para dar contexto */
+.fondo{padding:24px 32px}
+.fondo .cab{background:var(--color-surface-elevated);border:1px solid var(--color-border);border-radius:9px;padding:16px 20px}
+.fondo h1{margin:0;font-size:1.5rem;color:var(--color-heading)}
+.fondo p{margin:4px 0 0;font-size:.875rem;color:var(--color-text-tertiary)}
+.fondo .fila{height:44px;margin-top:8px;background:var(--color-surface-elevated);border:1px solid var(--color-border);border-radius:9px}
+
+/* Modal del kit (FlitModal wide = max-w-2xl) */
+.velo{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--kit-velo);backdrop-filter:blur(5px);overflow-y:auto}
+.modal{position:relative;width:100%;max-width:42rem;max-height:min(90vh,calc(100dvh - 2rem));overflow-y:auto;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface-elevated);color:var(--color-text-primary);display:flex;flex-direction:column}
+.modal__cabeza{display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px 56px 4px;text-align:center}
+.modal__ico{width:52px;height:52px;border-radius:50%;background:var(--kit-hover);display:grid;place-items:center;color:var(--color-action)}
+.modal__ante{color:var(--kit-gris);font-size:.8125rem}
+.modal__titulo{margin:0;color:var(--color-heading);font-size:1.375rem;font-weight:700;line-height:1.2}
+.modal__cerrar{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;border-radius:9px;background:transparent;color:var(--color-text-primary);cursor:pointer;font-size:20px;transition:background-color var(--motion-fast)}
+.modal__cerrar:hover{background:var(--kit-hover)}
+.modal__cuerpo{padding:16px 24px 0}
+.t2{color:var(--color-text-secondary)} .t3{color:var(--color-text-tertiary)}
+.intro{margin:0;font-size:.875rem}
+
+/* Acordeón del kit (FlitAcordeon nivel 3) */
+.acordeon{margin-top:16px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface-elevated);overflow:clip}
+.acordeon__fila{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 16px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color var(--motion-fast)}
+.acordeon__fila:hover,.acordeon[data-abierto="true"] .acordeon__fila{background:var(--kit-hover)}
+.acordeon__flecha{flex:none;width:18px;color:var(--color-text-tertiary);transition:transform var(--motion-fast)}
+.acordeon[data-abierto="true"] .acordeon__flecha{transform:rotate(90deg);color:var(--color-action)}
+.acordeon__titulo{display:block;font-size:1rem;font-weight:600}
+.acordeon__cuenta{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-left:8px;padding:0 6px;border-radius:9px;background:var(--kit-hover);color:var(--kit-azul);font-size:.75rem;font-weight:700;font-variant-numeric:tabular-nums}
+.acordeon__resumen{display:block;margin-top:2px;font-weight:400;font-size:.8125rem;color:var(--color-text-tertiary)}
+.acordeon__panel{border-top:1px solid var(--color-divider);padding:16px 20px}
+.acordeon[data-abierto="false"] .acordeon__panel{display:none}
+
+/* Chip con casilla: patrón del kit .filtro-si */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.chip{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px 0 10px;border-radius:9999px;border:1px solid var(--color-border-control);background:var(--color-surface-elevated);color:var(--color-text-secondary);font-size:.875rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:background-color var(--motion-fast)}
+.chip:hover{background:var(--kit-hover)}
+.chip input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.chip:has(input:focus-visible){outline:2px solid var(--color-action);outline-offset:2px}
+.chip:has(input:checked){border-color:var(--kit-azul);background:var(--kit-hover);color:var(--color-action)}
+.chip[data-mixto="true"]{border-color:var(--kit-azul);border-style:dashed;color:var(--color-action)}
+.chip .i{width:14px;height:14px;flex:none}
+.chip .i-si,.chip .i-mixto{display:none}
+.chip:has(input:checked) .i-si{display:block} .chip:has(input:checked) .i-no{display:none}
+.chip[data-mixto="true"] .i-mixto{display:block} .chip[data-mixto="true"] .i-no{display:none}
+.chip small{font-weight:400;font-variant-numeric:tabular-nums;color:var(--color-text-tertiary)}
+
+.todos{padding-bottom:14px;margin-bottom:6px;border-bottom:1px solid var(--color-divider)}
+.rotulo{display:block;margin:0 0 6px;font-size:.8125rem;font-weight:600;color:var(--color-text-primary)}
+.grupo{margin-top:14px}
+.grupo h4{margin:0;font-size:.875rem;font-weight:600}
+.grupo h4 span{font-weight:400;color:var(--color-text-tertiary)}
+.tramites{list-style:none;margin:6px 0 0;padding:0}
+.tramite{display:flex;flex-direction:column;gap:8px;padding:10px 0;border-bottom:1px solid var(--color-divider)}
+.tramite:last-child{border-bottom:0}
+.tramite__id{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.tramite__id span:not(.placa){font-size:.8125rem;color:var(--color-text-secondary)}
+.tramite[data-vacio="true"] .tramite__id{opacity:.6}
+.tramite__nota{margin:0;font-size:.75rem;color:var(--color-text-secondary)}
+.placa{display:inline-flex;align-items:center;height:24px;padding:0 8px;border:1.5px solid #111;border-radius:4px;background:#ffd200;color:#111;font:700 .8125rem/1 ui-monospace,Menlo,monospace;letter-spacing:.06em}
+
+/* Campos y avisos */
+.campo{margin-top:16px;max-width:26rem}
+select{width:100%;height:40px;padding:0 12px;border:1px solid var(--color-border-control);border-radius:9px;background:var(--color-surface-elevated);color:var(--color-text-primary);font:inherit;font-size:.875rem}
+select:focus-visible,button:focus-visible{outline:2px solid var(--color-action);outline-offset:2px}
+.ayuda{margin:4px 0 0;font-size:.75rem;color:var(--color-text-secondary)}
+.alerta{--c:var(--kit-azul);display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:12px 16px;border-radius:9px;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 10%,var(--color-surface-elevated));font-size:.875rem}
+.alerta[data-tono="ok"]{--c:var(--kit-verde)} .alerta[data-tono="warn"]{--c:var(--kit-naranja)}
+.alerta p{margin:0}
+.alerta svg{flex:none;color:var(--c)}
+
+/* Pie fijo */
+.pie{position:sticky;bottom:0;z-index:2;margin-top:16px;padding:12px 24px 16px;border-top:1px solid var(--color-border);background:var(--color-surface-elevated)}
+.pie p{margin:0;min-height:20px;font-size:.875rem}
+.pie p.motivo{font-weight:600;color:var(--color-text-primary)}
+.acciones{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 24px;border:0;border-radius:9999px;color:#fff;font:inherit;font-size:.875rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:filter var(--motion-fast)}
+.btn:hover:not(:disabled){filter:brightness(.92)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn--pri{background:var(--kit-azul-relleno)} .btn--sec{background:var(--kit-tinta-fija)}
+
+@media (max-width:640px){
+  .fondo{padding:12px}
+  .velo{padding:12px}
+  .modal__cabeza{padding:20px 48px 4px}
+  .modal__cuerpo{padding:16px 16px 0}
+  .pie{padding:12px 16px}
+  .acordeon__panel{padding:12px}
+  .chip{min-height:44px}
+  .acciones{flex-direction:column-reverse}
+  .acciones .btn{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="fondo" aria-hidden="true">
+  <div class="cab"><h1>Hoy</h1><p>Pendientes de recoger · 10 marcados</p></div>
+  <div class="fila"></div><div class="fila"></div><div class="fila"></div><div class="fila"></div>
+</div>
+
+<div class="velo">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo">
+    <div class="modal__cabeza">
+      <div class="modal__ico" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+      </div>
+      <small class="modal__ante">Hoy · martes 15 de diciembre</small>
+      <h2 class="modal__titulo" id="titulo">Mandar a recoger</h2>
+      <button class="modal__cerrar" type="button" aria-label="Cerrar">×</button>
+    </div>
+
+    <div class="modal__cuerpo">
+      <p class="intro t2" id="intro"></p>
+
+      <section class="acordeon" id="acDocs" data-abierto="false">
+        <h3 style="margin:0">
+          <button type="button" class="acordeon__fila" id="acDocsBtn" aria-expanded="false" aria-controls="acDocsPanel">
+            <svg class="acordeon__flecha" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            <span style="min-width:0;flex:1">
+              <span class="acordeon__titulo">Documentos de cada trámite<span class="acordeon__cuenta" id="acDocsCuenta"></span></span>
+              <span class="acordeon__resumen" id="acDocsResumen"></span>
+            </span>
+          </button>
+        </h3>
+        <div class="acordeon__panel" id="acDocsPanel">
+          <fieldset class="todos" id="todos" style="border:0;margin:0;padding:0 0 14px;min-width:0">
+            <legend class="rotulo">Para todos los trámites</legend>
+            <div class="chips" id="chipsTodos"></div>
+          </fieldset>
+          <div id="grupos"></div>
+        </div>
+      </section>
+
+      <div class="campo">
+        <label class="rotulo" for="principal">Mensajero para toda la recogida</label>
+        <select id="principal" aria-describedby="principal-ayuda"><option>Carlos Ruiz · Mensajería Andes</option><option>Elena Gómez · Mensajería Andes</option></select>
+        <p class="ayuda" id="principal-ayuda">Es el último que usó.</p>
+      </div>
+      <div class="alerta" data-tono="ok">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+        <p id="okTexto"></p>
+      </div>
+
+      <section class="acordeon" data-abierto="false">
+        <h3 style="margin:0">
+          <button type="button" class="acordeon__fila" aria-expanded="false">
+            <svg class="acordeon__flecha" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            <span style="min-width:0;flex:1">
+              <span class="acordeon__titulo">OT de Mensajería Andes<span class="acordeon__cuenta" id="otCuenta"></span></span>
+              <span class="acordeon__resumen" id="otResumen"></span>
+            </span>
+          </button>
+        </h3>
+      </section>
+    </div>
+
+    <div class="pie">
+      <p id="pie" aria-live="polite"></p>
+      <div class="acciones">
+        <button type="button" class="btn btn--sec">Cancelar</button>
+        <button type="button" class="btn btn--pri" id="mandar" aria-describedby="pie"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const CATALOGO = [
+  { c: 'lt', n: 'Licencia de tránsito' },
+  { c: 'placa', n: 'Placa' },
+  { c: 'top', n: 'Tarjeta de operación' },
+];
+const OTS = [
+  { org: 'Tránsito de Envigado', prov: 'Mensajería Andes' },
+  { org: 'Tránsito de Sabaneta', prov: 'Mensajería Andes' },
+  { org: 'Tránsito de Itagüí', prov: 'Mensajería Andes' },
+];
+const BASE = [
+  { id: 'F-10234', placa: 'ZZA 101', tipo: 'Traspaso', ot: 0 },
+  { id: 'F-10240', placa: 'KLM 22F', tipo: 'Matrícula inicial', ot: 0 },
+  { id: 'F-10251', placa: 'HJT 456', tipo: 'Traspaso', ot: 0 },
+  { id: 'F-10301', placa: 'ABC 123', tipo: 'Cambio de color', ot: 1 },
+  { id: 'F-10307', placa: 'DFG 789', tipo: 'Traspaso', ot: 1 },
+  { id: 'F-10312', placa: 'GHI 35E', tipo: 'Matrícula inicial', ot: 1 },
+  { id: 'F-10320', placa: 'JKL 012', tipo: 'Traspaso', ot: 2 },
+  { id: 'F-10329', placa: 'MNO 345', tipo: 'Radicación de cuenta', ot: 2 },
+];
+const abierto = location.hash === '#abierto';
+if (new URLSearchParams(location.search).get('tema') === 'oscuro') document.documentElement.dataset.theme = 'dark';
+// Por defecto: solo la LT. En #abierto: placa sumada a 2 trámites y uno sin documentos.
+const sel = new Map(BASE.map((t) => [t.id, new Set(['lt'])]));
+if (abierto) {
+  sel.get('F-10234').add('placa');
+  sel.get('F-10329').add('placa');
+  sel.set('F-10312', new Set());
+}
+document.getElementById('acDocs').dataset.abierto = String(abierto);
+document.getElementById('acDocsBtn').setAttribute('aria-expanded', String(abierto));
+
+const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+const ICONOS = '<svg class="i i-no" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+  + '<svg class="i i-si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>'
+  + '<svg class="i i-mixto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M6 12h12"/></svg>';
+
+function chip(texto, marcado, onCambio, extra = '') {
+  const l = document.createElement('label');
+  l.className = 'chip';
+  l.innerHTML = `<input type="checkbox">${ICONOS}<span>${texto}</span>${extra}`;
+  const i = l.querySelector('input');
+  i.checked = marcado;
+  i.addEventListener('change', () => onCambio(i.checked));
+  return l;
+}
+
+function render() {
+  const total = BASE.length;
+  const conDocs = BASE.filter((t) => sel.get(t.id).size > 0);
+  const docs = conDocs.reduce((n, t) => n + sel.get(t.id).size, 0);
+  const ots = new Set(conDocs.map((t) => t.ot)).size;
+  const vacios = total - conDocs.length;
+
+  document.getElementById('intro').textContent =
+    `Van ${plural(docs, 'documento', 'documentos')} de ${plural(ots, 'OT', 'OT')}. Lo que no está marcado sigue pendiente para la siguiente recogida.`;
+
+  document.getElementById('acDocsCuenta').textContent = total;
+  const partes = CATALOGO.map((c) => [c, BASE.filter((t) => sel.get(t.id).has(c.c)).length]).filter(([, k]) => k > 0)
+    .map(([c, k]) => (k === total ? `${c.n} en los ${total}` : `${c.n} en ${k}`));
+  if (vacios) partes.push(`${plural(vacios, 'trámite sin documentos', 'trámites sin documentos')}`);
+  document.getElementById('acDocsResumen').textContent = partes.join(' · ') + '. Puede sumar o quitar documentos en cada trámite.';
+
+  // Para todos: casilla de tres estados por documento.
+  const todos = document.getElementById('chipsTodos');
+  todos.replaceChildren();
+  for (const c of CATALOGO) {
+    const k = BASE.filter((t) => sel.get(t.id).has(c.c)).length;
+    const l = chip(c.n, k === total, (si) => { for (const t of BASE) { if (si) sel.get(t.id).add(c.c); else sel.get(t.id).delete(c.c); } render(); },
+      ` <small>${k} de ${total}</small>`);
+    const i = l.querySelector('input');
+    i.indeterminate = k > 0 && k < total;
+    l.dataset.mixto = String(i.indeterminate);
+    i.setAttribute('aria-label', `${c.n} en todos los trámites (${k} de ${total})`);
+    todos.append(l);
+  }
+
+  const grupos = document.getElementById('grupos');
+  grupos.replaceChildren();
+  OTS.forEach((ot, idx) => {
+    const ts = BASE.filter((t) => t.ot === idx);
+    const g = document.createElement('section');
+    g.className = 'grupo';
+    g.setAttribute('aria-labelledby', `g${idx}`);
+    g.innerHTML = `<h4 id="g${idx}">${ot.org} · ${ot.prov} <span>· ${plural(ts.length, 'trámite', 'trámites')}</span></h4><ul class="tramites"></ul>`;
+    const ul = g.querySelector('ul');
+    for (const t of ts) {
+      const s = sel.get(t.id);
+      const li = document.createElement('li');
+      li.className = 'tramite';
+      li.dataset.vacio = String(s.size === 0);
+      li.innerHTML = `<div class="tramite__id"><span class="placa">${t.placa}</span><span>${t.tipo} · ${t.id}</span></div>`;
+      const fs = document.createElement('fieldset');
+      fs.className = 'chips';
+      fs.innerHTML = `<legend class="sr-only">Documentos de ${t.placa}, ${t.tipo} ${t.id}</legend>`;
+      for (const c of CATALOGO) fs.append(chip(c.n, s.has(c.c), (si) => { if (si) s.add(c.c); else s.delete(c.c); render(); }));
+      li.append(fs);
+      if (s.size === 0) {
+        const p = document.createElement('p');
+        p.className = 'tramite__nota';
+        p.textContent = 'Sin documentos: no va en esta recogida y sigue en pendientes.';
+        li.append(p);
+      }
+      ul.append(li);
+    }
+    grupos.append(g);
+  });
+
+  document.getElementById('okTexto').textContent = docs === 0 ? ''
+    : `Carlos Ruiz (Mensajería Andes) puede recoger ${docs === 1 ? 'el documento' : `los ${docs} documentos`}: ${docs === 1 ? 'es de una compañía que trabaja' : 'todos son de compañías que trabajan'} con Mensajería Andes.`;
+  document.getElementById('otCuenta').textContent = ots;
+  document.getElementById('otResumen').textContent = `Las ${ots} van con Carlos Ruiz. Puede cambiar el mensajero de una OT como excepción.`;
+
+  const pie = document.getElementById('pie');
+  const btn = document.getElementById('mandar');
+  if (docs === 0) {
+    pie.className = 'motivo';
+    pie.textContent = 'No queda nada marcado: marque al menos un documento.';
+    btn.disabled = true;
+  } else {
+    pie.className = 't2';
+    pie.textContent = `Sale Carlos Ruiz con ${plural(docs, 'documento', 'documentos')}.`;
+    btn.disabled = false;
+  }
+  btn.textContent = `Mandar a recoger (${docs})`;
+}
+
+document.getElementById('acDocsBtn').addEventListener('click', () => {
+  const ac = document.getElementById('acDocs');
+  const sig = ac.dataset.abierto !== 'true';
+  ac.dataset.abierto = String(sig);
+  document.getElementById('acDocsBtn').setAttribute('aria-expanded', String(sig));
+});
+render();
+</script>
+</body>
+</html>

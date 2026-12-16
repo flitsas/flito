@@ -1,15 +1,21 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirConfiguracion, RUTA_CONSOLA } from '../helpers/consolaLogistica';
+import type { MotivoLlegadaDto } from '@operaciones/shared-types';
 
-// HU #14120 — Motivos de llegada: pestaña gated, GET al entrar, CRUD sin DELETE, 4 estados, 409 en línea.
+// HU #14120 — el catálogo «Motivos de viaje» (antes «Motivos de llegada»): gated, GET al entrar, CRUD sin DELETE, 4 estados,
+// 409 en línea. Épica #15021 (bloque 5): es una entrada del menú «Configuración». Épica #15055, B3: dónde se usa cada motivo.
 
 const FUNCION = 'logistica.motivos.gestionar';
 const SIN_FUNCION = funcionesDe(OPERACIONES_USER).filter((f) => f !== FUNCION);
 
+const motivo = (id: string, nombre: string, orden: number, parte: Partial<MotivoLlegadaDto> = {}): MotivoLlegadaDto => ({
+  id, nombre, activo: true, orden, usaEnLlegada: true, usaEnViajeAdicional: false, exigeDetalle: false, ...parte,
+});
 const SEED = [
-  { id: '11111111-1111-4111-8111-111111111111', nombre: 'Sin dirección de entrega al recoger', activo: true, orden: 10 },
-  { id: '22222222-2222-4222-8222-222222222222', nombre: 'Destino lejano (transportadora externa)', activo: true, orden: 20 },
-  { id: '33333333-3333-4333-8333-333333333333', nombre: 'Otro', activo: true, orden: 30 },
+  motivo('11111111-1111-4111-8111-111111111111', 'Sin dirección de entrega al recoger', 10),
+  motivo('22222222-2222-4222-8222-222222222222', 'Destino lejano (transportadora externa)', 20, { usaEnLlegada: false, usaEnViajeAdicional: true }),
+  motivo('33333333-3333-4333-8333-333333333333', 'Otro', 30, { usaEnViajeAdicional: true, exigeDetalle: true }),
 ];
 
 const FACETAS = {
@@ -64,12 +70,9 @@ async function mockMotivos(
       if (st.lista.some((m) => m.nombre.toLowerCase() === nombre.toLowerCase())) {
         return route.fulfill(json({ error: `Ya existe un motivo de llegada llamado "${nombre}".` }, 409));
       }
-      const creado = {
-        id: '44444444-4444-4444-8444-444444444444',
-        nombre,
-        activo: true,
-        orden: Number(body.orden ?? 0),
-      };
+      const creado = motivo('44444444-4444-4444-8444-444444444444', nombre, Number(body.orden ?? 0), {
+        usaEnLlegada: Boolean(body.usaEnLlegada), usaEnViajeAdicional: Boolean(body.usaEnViajeAdicional),
+      });
       st.lista.push(creado);
       return route.fulfill(json(creado, 201));
     }
@@ -92,6 +95,8 @@ async function mockMotivos(
         fila.nombre = nombre;
       }
       if (typeof body.orden === 'number') fila.orden = body.orden;
+      if (typeof body.usaEnLlegada === 'boolean') fila.usaEnLlegada = body.usaEnLlegada;
+      if (typeof body.usaEnViajeAdicional === 'boolean') fila.usaEnViajeAdicional = body.usaEnViajeAdicional;
       return route.fulfill(json(fila));
     }
     return route.fallback();
@@ -99,39 +104,56 @@ async function mockMotivos(
   return st;
 }
 
+// Recarga la consola (los `loginAs` de un mismo test cambian los mocks) y entra por el menú «Configuración».
 async function entrarAMotivos(page: import('@playwright/test').Page) {
-  await page.goto('/flito/logistica');
-  await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+  await page.goto(RUTA_CONSOLA);
+  await abrirConfiguracion(page, 'motivos');
 }
 
-test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
-  test('AC4: sin la función no hay pestaña ni GET', async ({ page }) => {
+const menuConfiguracion = (page: import('@playwright/test').Page) =>
+  page.getByRole('menu', { name: 'Configuración de Logística' });
+
+test.describe('FLITO — Logística · Motivos de viaje (HU #14120)', () => {
+  test('AC4: sin la función no hay entrada en Configuración ni GET', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER, { funciones: SIN_FUNCION });
     await mockConsola(page);
     const st = await mockMotivos(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /Trámites/ })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Motivos de llegada' })).toHaveCount(0);
+    await page.goto(RUTA_CONSOLA);
+    await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
+    // Operaciones conserva «Viajes adicionales»: el menú existe, sin la entrada de motivos.
+    await page.getByTestId('configuracion-logistica').click();
+    await expect(menuConfiguracion(page).getByRole('menuitem', { name: 'Viajes adicionales', exact: true })).toBeVisible();
+    await expect(menuConfiguracion(page).getByRole('menuitem', { name: 'Motivos de viaje', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Nuevo motivo' })).toHaveCount(0);
     expect(st.gets).toBe(0);
   });
 
-  test('AC4/AC1: pestaña al final, GET al entrar y no antes, sin soloActivos', async ({ page }) => {
+  test('AC4/AC1: entrada de Configuración, GET al entrar y no antes, sin soloActivos', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     const st = await mockMotivos(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /Trámites/ })).toBeVisible();
+    await page.goto(RUTA_CONSOLA);
+    await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
     expect(st.gets).toBe(0);
-    const tabs = page.getByRole('tablist', { name: 'Secciones de Logística' }).getByRole('tab');
-    await expect(tabs.last()).toHaveText('Motivos de llegada');
-    await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+    await page.getByTestId('configuracion-logistica').click();
+    const entrada = menuConfiguracion(page).getByRole('menuitem', { name: 'Motivos de viaje', exact: true });
+    await expect(entrada).toBeVisible();
+    expect(st.gets).toBe(0);
+    await entrada.click();
+    await expect(page).toHaveURL(/\/flito\/logistica\/configuracion\/motivos$/);
     await expect.poll(() => st.gets).toBeGreaterThanOrEqual(1);
     expect(st.getUrls.every((u) => !u.includes('soloActivos'))).toBe(true);
-    await expect(page.getByRole('heading', { name: 'Motivos de llegada' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Motivos de viaje' })).toHaveCount(1);
+    await expect(page.getByText('Por qué un documento pasa por FLIT y por qué se cobra un viaje adicional. Se ofrecen en el orden de esta lista.')).toBeVisible();
     await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
     await expect(page.getByText(SEED[0].id)).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Orden' })).toHaveCount(0);
+    // Dónde se usa cada uno, y lo que «Otro» pide en los viajes adicionales.
+    const filas = page.getByRole('table', { name: 'Motivos de viaje' }).getByRole('row');
+    await expect(filas.nth(1)).toContainText('Al pasar por FLIT');
+    await expect(filas.nth(2)).toContainText('En viajes adicionales');
+    await expect(filas.nth(3)).toContainText('En los dos');
+    await expect(filas.nth(3)).toContainText('En viajes adicionales pide escribir cuál fue.');
     await expect(page.getByRole('button', { name: /Eliminar/ })).toHaveCount(0);
     await expect(page.getByPlaceholder(/buscar/i)).toHaveCount(0);
   });
@@ -144,7 +166,7 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     const hold = new Promise<void>((r) => { release = r; });
     const stHold = await mockMotivos(page, SEED, { holdGet: hold });
     await entrarAMotivos(page);
-    await expect(page.getByRole('status', { name: 'Cargando motivos de llegada…' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Cargando motivos de viaje…' })).toBeVisible();
     release();
     await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
     expect(stHold.gets).toBeGreaterThan(0);
@@ -161,25 +183,26 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
       return route.fulfill(json(SEED));
     });
     await entrarAMotivos(page);
-    const alerta = page.getByRole('alert').filter({ hasText: 'No pudimos cargar los motivos de llegada.' });
+    const alerta = page.getByRole('alert').filter({ hasText: 'No pudimos cargar los motivos de viaje.' });
     await expect(alerta).toBeVisible();
     await expect(alerta.getByRole('button', { name: 'Reintentar' })).toBeVisible();
     siguiente = 200;
     await alerta.getByRole('button', { name: 'Reintentar' }).click();
-    await expect(page.getByText('Otro')).toBeVisible();
+    await expect(page.getByText('Otro', { exact: true })).toBeVisible();
 
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockMotivos(page, SEED, { getStatus: 403 });
     await entrarAMotivos(page);
-    await expect(page.getByRole('alert').filter({ hasText: 'No tiene permiso para gestionar los motivos de llegada.' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'No tiene permiso para gestionar los motivos de viaje.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
 
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockMotivos(page, []);
     await entrarAMotivos(page);
-    await expect(page.getByText('No hay motivos de llegada. Cree el primero con «Nuevo motivo».')).toBeVisible();
+    await expect(page.getByText('No hay motivos de viaje.')).toBeVisible();
+    await expect(page.getByText('Cree el primero con «Nuevo motivo».')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nuevo motivo' })).toBeVisible();
   });
 
@@ -191,8 +214,9 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     await page.getByRole('button', { name: 'Nuevo motivo' }).click();
     const modal = page.getByRole('dialog');
     await modal.getByLabel(/Nombre/).fill('otro');
+    await modal.getByRole('checkbox', { name: 'En viajes adicionales' }).check();
     await modal.getByRole('button', { name: 'Crear motivo' }).click();
-    await expect(modal.getByText('Ya existe un motivo de llegada con ese nombre. Cambie el nombre o edite el que ya está en la lista.')).toBeVisible();
+    await expect(modal.getByText('Ya existe un motivo de viaje con ese nombre. Cambie el nombre o edite el que ya está en la lista.')).toBeVisible();
     await expect(modal).toBeVisible();
     await expect(modal.getByLabel(/Nombre/)).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByText(/Ya existe un motivo de llegada llamado/)).toHaveCount(0);
@@ -207,9 +231,16 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     await page.getByRole('button', { name: 'Nuevo motivo' }).click();
     const crear = page.getByRole('dialog');
     await crear.getByLabel(/Nombre/).fill('Documentos incompletos en el organismo');
+    // Un motivo nuevo entra sin casillas marcadas: hay que decir dónde se usa.
+    await expect(crear.getByRole('checkbox', { name: 'Al pasar por FLIT' })).not.toBeChecked();
+    await crear.getByRole('button', { name: 'Crear motivo' }).click();
+    await expect(crear.getByText('Marque al menos un lugar.')).toBeVisible();
+    expect(st.posts).toHaveLength(0);
+    await crear.getByRole('checkbox', { name: 'En viajes adicionales' }).check();
+    await expect(crear.getByText('Marque al menos un lugar.')).toHaveCount(0);
     await crear.getByRole('button', { name: 'Crear motivo' }).click();
     await expect.poll(() => st.posts.length).toBe(1);
-    expect(st.posts[0]).toMatchObject({ nombre: 'Documentos incompletos en el organismo', orden: 40 });
+    expect(st.posts[0]).toEqual({ nombre: 'Documentos incompletos en el organismo', orden: 40, usaEnLlegada: false, usaEnViajeAdicional: true });
     await expect(page.getByText('Motivo creado.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cerrar aviso' })).toBeVisible();
     const filas = page.getByRole('row');
@@ -225,6 +256,7 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
 
     await page.getByRole('button', { name: 'Editar Destino lejano (transportadora externa)' }).click();
     const editar = page.getByRole('dialog');
+    await expect(editar.getByRole('checkbox', { name: 'En viajes adicionales' })).toBeChecked();
     await editar.getByLabel(/Nombre/).fill('Destino lejano');
     await editar.getByRole('button', { name: 'Guardar cambios' }).click();
     await expect(page.getByText('Cambios guardados.')).toBeVisible();
@@ -232,9 +264,9 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     await page.getByRole('button', { name: 'Acciones de Otro' }).click();
     await page.getByRole('menuitem', { name: 'Desactivar' }).click();
     const desact = page.getByRole('dialog');
-    await expect(desact.getByText(/Si desactiva «Otro», no aparecerá al registrar un viaje a FLIT/)).toBeVisible();
+    await expect(desact.getByText('Si desactiva «Otro», no se podrá elegir en ninguno de los dos. Lo ya registrado lo conserva.')).toBeVisible();
     await desact.getByRole('button', { name: 'Desactivar' }).click();
-    await expect(page.getByText('Motivo desactivado. No aparecerá al registrar un viaje a FLIT.')).toBeVisible();
+    await expect(page.getByText('Motivo desactivado.')).toBeVisible();
 
     await page.getByRole('button', { name: 'Activos', exact: true }).click();
     await expect(page.getByText('Otro', { exact: true })).toHaveCount(0);
@@ -242,6 +274,7 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     await expect(page.getByText('Otro', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Acciones de Otro' }).click();
     await page.getByRole('menuitem', { name: 'Activar' }).click();
+    await expect(page.getByRole('dialog').getByText('«Otro» se podrá elegir de nuevo al pasar por FLIT y en viajes adicionales.')).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Activar' }).click();
     await expect(page.getByText('Motivo activado.')).toBeVisible();
   });
@@ -279,11 +312,11 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     const ID_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const ID_Y = 'yyyyyyyy-yyyy-4yyy-8yyy-yyyyyyyyyyyy';
     const SEMILLA = [
-      { id: ID_Z, nombre: 'Zeta lejano', activo: false, orden: 5 },
-      { id: ID_A, nombre: 'Alfa recoger', activo: true, orden: 10 },
-      { id: ID_B, nombre: 'Beta intermedio', activo: false, orden: 20 },
-      { id: ID_C, nombre: 'Charlie entrega', activo: true, orden: 30 },
-      { id: ID_Y, nombre: 'Yankee extra', activo: false, orden: 40 },
+      motivo(ID_Z, 'Zeta lejano', 5, { activo: false }),
+      motivo(ID_A, 'Alfa recoger', 10),
+      motivo(ID_B, 'Beta intermedio', 20, { activo: false }),
+      motivo(ID_C, 'Charlie entrega', 30),
+      motivo(ID_Y, 'Yankee extra', 40, { activo: false }),
     ];
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
@@ -306,6 +339,21 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     expect(st.patches.some((p) => p.url.includes(ID_C))).toBe(false);
   });
 
+  test('editar dónde se usa: quitar los dos lo marca el servidor también (422 MOTIVO_SIN_USO)', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    await mockMotivos(page);
+    await page.route(/\/api\/flito\/logistica\/motivos-llegada\/22222222-2222-4222-8222-222222222222$/, (route) => (
+      route.request().method() === 'PATCH' ? route.fulfill(json({ error: 'crudo', codigo: 'MOTIVO_SIN_USO' }, 422)) : route.fallback()));
+    await entrarAMotivos(page);
+    await page.getByRole('button', { name: 'Editar Destino lejano (transportadora externa)' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(modal.getByText('Marque al menos un lugar.')).toBeVisible();
+    await expect(modal.getByRole('group', { name: 'Dónde se usa' })).toBeFocused();
+    await expect(modal).not.toContainText('crudo');
+  });
+
   test('AC5: Nombre vacío en línea; label asociado y foco', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
@@ -317,5 +365,65 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     await modal.getByRole('button', { name: 'Crear motivo' }).click();
     await expect(modal.getByText('Escriba el nombre del motivo.')).toBeVisible();
     await expect(modal.getByLabel(/Nombre/)).toBeFocused();
+  });
+});
+
+// Épica #15021 (bloque 2, G6, spec UX §5.5): los motivos del sistema (`esSistema`) los pone FLITO solo. Van al final, sin
+// flechas, «Editar» ni menú, con el chip «Del sistema» y la línea que lo explica. Si el servidor responde 409
+// `MOTIVO_LLEGADA_DEL_SISTEMA` (otra pestaña con la lista vieja), se avisa con un toast y se recarga.
+test.describe('FLITO — Logística · Motivos de viaje: los del sistema (Épica #15021, bloque 2, G6)', () => {
+  const SISTEMA = [
+    motivo('55555555-5555-4555-8555-555555555555', 'Ruta por FLIT', 1, { esSistema: true }),
+    motivo('66666666-6666-4666-8666-666666666666', 'Llega por correo / externo', 2, { esSistema: true }),
+  ];
+  const CON_SISTEMA = [...SISTEMA, ...SEED.map((m) => ({ ...m, esSistema: false }))];
+
+  test('van al final, sin flechas ni editar, con su chip y la explicación', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    await mockMotivos(page, CON_SISTEMA);
+    await entrarAMotivos(page);
+    await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
+    const filas = page.getByRole('row');
+    await expect(filas).toHaveCount(6); // encabezado + 3 propios + 2 del sistema
+    await expect(filas.nth(1)).toContainText('Sin dirección de entrega al recoger');
+    await expect(filas.nth(3)).toContainText('Otro');
+    await expect(filas.nth(4)).toContainText('Ruta por FLIT');
+    await expect(filas.nth(5)).toContainText('Llega por correo / externo');
+
+    const ruta = filas.nth(4);
+    await expect(ruta).toContainText('Del sistema');
+    await expect(ruta).toContainText('FLITO lo pone solo cuando una compañía va a FLIT al cerrar la OT. No se puede renombrar ni desactivar.');
+    await expect(ruta).toContainText('Protegido');
+    await expect(ruta.getByRole('button')).toHaveCount(0);
+    await expect(filas.nth(5)).toContainText('FLITO lo pone solo: nadie lo elige a mano. No se puede renombrar ni desactivar.');
+    await expect(filas.nth(5).getByRole('button')).toHaveCount(0);
+    // El último propio no baja: los del sistema no se ordenan.
+    await expect(page.getByRole('button', { name: 'Bajar Otro' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Subir Sin dirección de entrega al recoger' })).toBeDisabled();
+  });
+
+  test('un 409 «del sistema» avisa con un toast cerrable, cierra el diálogo y recarga la lista', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    const st = await mockMotivos(page, SEED);
+    await page.route(/\/api\/flito\/logistica\/motivos-llegada\/33333333-3333-4333-8333-333333333333$/, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      return route.fulfill(json({ error: 'detalle interno de prueba', codigo: 'MOTIVO_LLEGADA_DEL_SISTEMA' }, 409));
+    });
+    await entrarAMotivos(page);
+    await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
+    const lecturas = st.gets;
+
+    await page.getByRole('button', { name: 'Editar Otro' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByLabel(/Nombre/).fill('Otro motivo');
+    await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(page.getByText('Ese motivo es del sistema: no se puede cambiar.')).toBeVisible();
+    await expect(modal).toBeHidden();
+    await expect.poll(() => st.gets).toBeGreaterThan(lecturas);
+    await expect(page.getByText('detalle interno de prueba')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cerrar aviso' }).click();
+    await expect(page.getByText('Ese motivo es del sistema: no se puede cambiar.')).toHaveCount(0);
   });
 });

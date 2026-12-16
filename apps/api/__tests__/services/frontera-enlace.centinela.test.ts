@@ -42,7 +42,8 @@ vi.mock('../../src/shared/redis.js', () => ({
 }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 
-const { conAlcance } = await import('../../src/shared/middleware/frontera-enlace.js');
+const { conAlcance, alcanceDe, alcanceDeUsuario } = await import('../../src/shared/middleware/frontera-enlace.js');
+const { TIPOS_ENLACE } = await import('@operaciones/shared-types');
 const { authMiddleware } = await import('../../src/shared/middleware/auth.js');
 const { catalogoCompleto } = await import('../../src/modules/permisos/catalogo.js');
 
@@ -55,6 +56,8 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 const PUBLICOS = [
   '/api/rum', '/api/files', '/api/webhooks/firma', '/api/validacion-identidad/completar', '/api/tramite-portal',
   '/api/public/tramite-verificar', '/api/public/drive', '/api/rndc/public/manifiestos', '/api/auth/login',
+  // Épica #14682 (ADR-0058): torre del cliente sin login; la autenticación es el token del enlace (en el body).
+  '/api/public/torre-cliente',
 ];
 
 type Capa = {
@@ -79,6 +82,7 @@ let app: express.Express;
 let capas: Capa[];
 let auth: string;
 
+// Importar la app entera en frío (todos los routers) ya supera los 10 s por defecto del hook.
 beforeAll(async () => {
   const { createApp } = await import('../../src/app.js');
   app = createApp();
@@ -88,7 +92,7 @@ beforeAll(async () => {
   await registrarUsuarioDePrueba(77001, {
     rol: 'aseguradora_x', tipoEnlace: 'compania', funcionesDelRol: catalogoCompleto().map((f) => f.codigo), excepciones: [],
   });
-});
+}, 60_000);
 
 const montajes = () => capas
   .filter((c) => !c.route)
@@ -150,6 +154,11 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/tramites', modulo: 'tramites' },
       { prefijo: '/api/flito/tablero', modulo: 'tablero' },
       { prefijo: '/api/flito/logistica/motivos-llegada', modulo: 'logistica' }, // HU #14351
+      { prefijo: '/api/flito/logistica/documentos-recogida', modulo: 'logistica' }, // Épica #15055, B1a (ADR-0063)
+      { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
+      { prefijo: '/api/flito/logistica/direcciones', modulo: 'logistica' }, // Épica #15021 (B4)
+      { prefijo: '/api/flito/logistica/historial', modulo: 'logistica' }, // Épica #15021, bloque 5
+      { prefijo: '/api/flito/logistica/flit', modulo: 'logistica' }, // Épica #15021 (N2)
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/bolsas', modulo: 'bolsas' },
@@ -227,6 +236,33 @@ describe('§6.3 — `conAlcance` restaura la marca: dos montajes sobre el mismo 
   });
 });
 
+describe('Épica #14682 (ADR-0058 C1) — `publico_companias` solo lo construye la torre del cliente', () => {
+  const archivosTs = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+    const p = path.join(dir, n);
+    return statSync(p).isDirectory() ? archivosTs(p) : p.endsWith('.ts') ? [p] : [];
+  });
+
+  it('`alcanceDe(req)` y `alcanceDeUsuario` nunca devuelven `publico_companias` (ningún enlace de usuario, ni sin sesión)', async () => {
+    for (const enlace of [...TIPOS_ENLACE, null]) {
+      const a = await alcanceDeUsuario(77001, enlace);
+      expect(a.enlace, String(enlace)).not.toBe('publico_companias');
+    }
+    expect((await alcanceDe({ headers: {} } as never)).enlace).toBeNull();
+    const conSesion = await alcanceDe({ headers: {}, user: { sub: 77001, role: 'cliente' } } as never);
+    expect(conSesion.enlace).not.toBe('publico_companias');
+  });
+
+  it('en `apps/api/src`, la variante solo se escribe en su tipo, en la condición y en `flito-torre-cliente`', () => {
+    const raiz = path.resolve(aqui, '../../src');
+    const PERMITIDOS = new Set(['shared/middleware/frontera-enlace.ts', 'shared/alcance-filas.ts']);
+    const conVariante = archivosTs(raiz)
+      .map((p) => path.relative(raiz, p).split(path.sep).join('/'))
+      .filter((rel) => readFileSync(path.join(raiz, rel), 'utf8').includes("'publico_companias'"))
+      .filter((rel) => !PERMITIDOS.has(rel) && !rel.startsWith('modules/flito-torre-cliente/'));
+    expect(conVariante).toEqual([]);
+  });
+});
+
 describe('TC-06d — el tipo interno/externo retirado no tiene lectores ni escritores en el código', () => {
   /** Excepciones NOMBRADAS: la columna (expand/contract) y el reporte de transición (AC9), cuyo «antes» ES ese tipo. */
   const PERMITIDOS = new Set([
@@ -284,10 +320,15 @@ type CapaPila = {
     path: string; methods: Record<string, boolean>;
     stack: { handle: { fronteraSoloSinEnlace?: boolean; fronteraSoloSinEnlaceOProveedor?: boolean; fronteraCerradaAlProveedor?: boolean } }[];
   };
+  regexp: RegExp;
   handle: { stack?: CapaPila[] };
 };
-/** Rutas de una pila de Express, entrando en los sub-routers (`router.use(subRouter)`). */
-function rutasDePila(pila: CapaPila[]): { verbo: string; path: string; cerrada: boolean; decision: Decision }[] {
+/**
+ * Rutas de una pila de Express, entrando en los sub-routers (`router.use(subRouter)`). Épica #14713: un sub-router
+ * montado CON prefijo (`router.use('/clases-bajo-cilindraje', sub)`) antepone ese prefijo a sus rutas; sin él, sus
+ * `GET /` y `DELETE /:id` se confundirían con los de la raíz del módulo.
+ */
+function rutasDePila(pila: CapaPila[], base = ''): { verbo: string; path: string; cerrada: boolean; decision: Decision }[] {
   return pila.flatMap((c) => {
     if (c.route) {
       const lleva = (m: 'fronteraSoloSinEnlace' | 'fronteraSoloSinEnlaceOProveedor' | 'fronteraCerradaAlProveedor') => c.route!.stack.some((l) => l.handle[m] === true);
@@ -295,9 +336,10 @@ function rutasDePila(pila: CapaPila[]): { verbo: string; path: string; cerrada: 
       const decision: Decision = cerrada ? 'soloSinEnlace'
         : lleva('fronteraSoloSinEnlaceOProveedor') ? 'soloSinEnlaceOProveedor'
           : lleva('fronteraCerradaAlProveedor') ? 'cerradaAlProveedor' : 'filtra';
-      return Object.keys(c.route.methods).map((v) => ({ verbo: v.toUpperCase(), path: c.route!.path, cerrada, decision }));
+      const ruta = c.route.path === '/' && base ? base : `${base}${c.route.path}`;
+      return Object.keys(c.route.methods).map((v) => ({ verbo: v.toUpperCase(), path: ruta, cerrada, decision }));
     }
-    return c.handle.stack ? rutasDePila(c.handle.stack) : [];
+    return c.handle.stack ? rutasDePila(c.handle.stack, `${base}${prefijoDe(c.regexp) ?? ''}`) : [];
   });
 }
 function rutasAbiertas(): { ruta: string; cerrada: boolean; decision: Decision }[] {
@@ -338,6 +380,11 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/impuestos/:id/recibos',                                    'filtra'],
   ['POST /api/flito/impuestos/:id/recibos/reemplazar-pago',                    'filtra'],
   ['POST /api/flito/impuestos/:id/soportes/pdf',                               'filtra'], // Bug #14532: misma frontera que el ZIP
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Leerla es de quien ve la cola (regla global,
+  // sin datos del titular); editarla, de nadie con enlace.
+  ['GET /api/flito/impuestos/clases-bajo-cilindraje',                          'filtra'],
+  ['POST /api/flito/impuestos/clases-bajo-cilindraje',                         'soloSinEnlace'],
+  ['DELETE /api/flito/impuestos/clases-bajo-cilindraje/:id',                   'soloSinEnlace'],
   ['GET /api/flito/impuestos/:id/factura-venta',                               'filtra'],
   ['POST /api/flito/impuestos/soportes/zip',                                   'filtra'],
   ['GET /api/flito/impuestos',                                                 'filtra'],
@@ -375,13 +422,13 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/tramites/:id/historial',                                    'filtra'],
   ['GET /api/flito/tramites/:id/detalle',                                      'filtra'], // Épica #14560 (ADR-0046): alcance por compañía en el WHERE
   ['GET /api/flito/tramites/:id/soportes',                                     'filtra'],
+  ['GET /api/flito/tramites/:id/factura-venta',                               'filtra'], // Épica #14713: misma frontera que sus soportes
   ['POST /api/flito/tramites/soportes/zip',                                    'filtra'],
   ['POST /api/flito/tramites/crear-empresa',                                   'soloSinEnlace'],
   ['POST /api/flito/tramites/demo',                                            'soloSinEnlace'],
   ['POST /api/flito/tramites/solicitar-soat',                                  'filtra'],
   ['POST /api/flito/tramites/solicitar-impuestos',                             'filtra'],
   ['POST /api/flito/tramites/solicitar-ambos',                                 'filtra'],
-  ['POST /api/flito/tramites/entregar',                                        'filtra'],
   ['POST /api/flito/tramites/:id/desbloquear-autogestion',                     'filtra'],
   ['POST /api/flito/tramites/:id/revocar-autogestion',                         'filtra'],
   ['GET /api/flito/tablero',                                                   'filtra'],
@@ -390,6 +437,65 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/logistica/motivos-llegada',                                'soloSinEnlace'],
   ['PATCH /api/flito/logistica/motivos-llegada/:id/estado',                    'soloSinEnlace'],
   ['PATCH /api/flito/logistica/motivos-llegada/:id',                           'soloSinEnlace'],
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen. Solo sin enlace, todas las rutas.
+  ['GET /api/flito/logistica/documentos-recogida',                              'soloSinEnlace'],
+  ['POST /api/flito/logistica/documentos-recogida',                             'soloSinEnlace'],
+  ['PATCH /api/flito/logistica/documentos-recogida/:id/estado',                 'soloSinEnlace'],
+  ['PATCH /api/flito/logistica/documentos-recogida/:id',                        'soloSinEnlace'],
+  // Épica #15021 (ADR-0062 §8): la recogida del día, montada con `conAlcance` antes del router general. La compañía,
+  // fuera; el proveedor entra a las lecturas y al cambio de mensajero (solo lo suyo, en el servicio). Sin PII en la query.
+  ['GET /api/flito/logistica/recogida/hoy',                                    'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/hoy/buscar',                            'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/documentos/acciones',                   'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/proveedores/:proveedorId/mensajeros',    'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/envios',                                'soloSinEnlace'],
+  ['PUT /api/flito/logistica/recogida/ots/:otId/mensajero',                    'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/devoluciones',                          'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/liberar',                     'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/parametros',                             'soloSinEnlaceOProveedor'],
+  ['PUT /api/flito/logistica/recogida/parametros',                             'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/festivos',                               'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/festivos',                              'soloSinEnlace'],
+  ['DELETE /api/flito/logistica/recogida/festivos/:fecha',                     'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/organismos',                             'soloSinEnlaceOProveedor'], // lectura de «Organismos en ruta»
+  ['PUT /api/flito/logistica/recogida/organismos/:codigo/en-ruta',             'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/cierres-historicos/:tramiteId/reabrir', 'soloSinEnlace'],
+  // Épica #15021, bloque 2 (la ruta del mensajero): el proveedor marca, agrega extras y cierra SUS OT y lee novedades y
+  // avance de lo suyo (alcance en el servicio); resolver una novedad es solo de Operaciones. Ids opacos en el path.
+  ['POST /api/flito/logistica/recogida/items/:itemId/marcar',                  'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/extras',                      'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/cerrar',                      'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/recogida/novedades',                              'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/novedades/:id/resolver',                'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/ots/:otId/items',                        'soloSinEnlaceOProveedor'],
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta cruza compañías, así que ni el proveedor lo lee. Placa en el body.
+  ['POST /api/flito/logistica/recogida/muro/buscar',                           'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/muro/agregar',                          'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/muro/quitar',                           'soloSinEnlace'],
+  // Épica #15021 (B4, diseño §8): la libreta de direcciones de entrega, montada con `conAlcance` antes del router general.
+  // La compañía, fuera; el proveedor entra a todo, pero solo a las compañías cuya logística presta (en el servicio).
+  // Sin PII en la URL: solo ids.
+  ['GET /api/flito/logistica/direcciones/companias',                           'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/direcciones/companias/:companiaId',               'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/direcciones/companias/:companiaId',              'soloSinEnlaceOProveedor'],
+  ['PATCH /api/flito/logistica/direcciones/:id',                               'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/direcciones/:id/predeterminada',                 'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/direcciones/:id/desactivar',                     'soloSinEnlaceOProveedor'],
+  // Épica #15021, bloque 5: el historial por placa, montado con `conAlcance` antes del router general. [P-B5-5] La
+  // compañía, fuera; el proveedor entra, solo a lo suyo (en el servicio). La placa va en el body, nunca en la URL.
+  ['POST /api/flito/logistica/historial/buscar',                               'soloSinEnlaceOProveedor'],
+  // Épica #15021 (N2, delta §3): la API de FLIT, montada con `conAlcance` antes del router general. La compañía, fuera.
+  // El proveedor lee «En camino», «En FLIT» y los mensajeros, y programa (solo lo suyo, en el servicio); lo demás es
+  // del personal de FLIT. Sin PII en la URL: solo uuid o el id entero interno de la compañía.
+  ['GET /api/flito/logistica/flit/en-camino',                                  'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/flit/en-flit',                                    'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/flit/companias/:companiaId/mensajeros',           'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/flit/recepciones',                               'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/recepciones/correo',                        'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/entregas-programadas',                      'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/flit/salidas-externas',                          'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/lineas/aplicar-tarifa',                     'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/traslados/:id/entregado-transportadora',    'soloSinEnlace'],
   ['GET /api/flito/logistica',                                                 'filtra'],
   ['POST /api/flito/logistica/buscar',                                         'filtra'], // HU #14351
   ['GET /api/flito/logistica/facetas',                                         'filtra'],
@@ -426,6 +532,8 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/logistica/recogidas/:firmanteId/documento',                'soloSinEnlace'], // H5 (§9.5): cerrada al proveedor por security-agent
   ['GET /api/flito/logistica/tramites/:tramiteId/viajes',                      'cerradaAlProveedor'], // D3
   ['POST /api/flito/logistica/tramites/:tramiteId/viajes',                     'cerradaAlProveedor'], // D3
+  ['GET /api/flito/logistica/viajes/opciones',                                 'soloSinEnlace'], // ADR-0065: la lista de proveedores no sale a ningún enlace
+  ['POST /api/flito/logistica/viajes/mes/buscar',                              'soloSinEnlace'], // ADR-0065 PR2: el mes del proveedor no sale a ningún enlace
   ['POST /api/flito/logistica/viajes/masivo',                                  'cerradaAlProveedor'], // D3
   ['DELETE /api/flito/logistica/tramites/:tramiteId/viajes/:viajeId',          'cerradaAlProveedor'], // D3
   ['GET /api/flito/bolsas/consolidado',                                        'filtra'],
@@ -441,6 +549,8 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/bolsas/bolsa/:bolsaId/inactivar',                          'soloSinEnlace'],
   ['POST /api/flito/bolsas/bolsa/:bolsaId/reactivar',                          'soloSinEnlace'],
   ['GET /api/flito/bolsas/bolsa/:bolsaId/movimientos',                         'soloSinEnlace'],
+  ['POST /api/flito/bolsas/bolsa/:bolsaId/recuperar/preview',                  'soloSinEnlace'],
+  ['POST /api/flito/bolsas/bolsa/:bolsaId/recuperar/aplicar',                  'soloSinEnlace'],
   ['POST /api/flito/bolsas/bolsa/:bolsaId/recargas',                           'soloSinEnlace'],
   ['GET /api/flito/bolsas/bolsa/:bolsaId/cierres',                             'soloSinEnlace'],
   ['POST /api/flito/bolsas/bolsa/:bolsaId/cierres',                            'soloSinEnlace'],
@@ -454,6 +564,8 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/bolsas/bolsa/:bolsaId/inactivar',                          'filtra'],
   ['POST /api/flito/bolsas/bolsa/:bolsaId/reactivar',                          'filtra'],
   ['GET /api/flito/bolsas/bolsa/:bolsaId/movimientos',                         'filtra'],
+  ['POST /api/flito/bolsas/bolsa/:bolsaId/recuperar/preview',                  'filtra'],
+  ['POST /api/flito/bolsas/bolsa/:bolsaId/recuperar/aplicar',                  'filtra'],
   ['POST /api/flito/bolsas/bolsa/:bolsaId/recargas',                           'filtra'],
   ['GET /api/flito/bolsas/bolsa/:bolsaId/cierres',                             'filtra'],
   ['POST /api/flito/bolsas/bolsa/:bolsaId/cierres',                            'filtra'],
@@ -478,11 +590,17 @@ const RUTAS_13426: [string, Decision][] = [
   // HU #13893 (ADR-0028 §5 E6): estado del lote para el chip del listado, solo personal FLIT.
   ['POST /api/flito/bolsas-documentos/estado-lote',                            'soloSinEnlace'],
   ['POST /api/flito/comprobantes',                                             'soloSinEnlace'],
+  ['POST /api/flito/comprobantes/buscar',                                      'filtra'],
   ['GET /api/flito/comprobantes',                                              'filtra'],
   ['POST /api/flito/comprobantes/tramites/buscar',                             'soloSinEnlace'],
   ['GET /api/flito/comprobantes/:id',                                          'filtra'],
   ['GET /api/flito/comprobantes/:id/archivo',                                  'filtra'],
+  ['GET /api/flito/comprobantes/movimientos-bolsa/:movimientoId/archivo',      'filtra'],
   ['POST /api/flito/comprobantes/:id/releer',                                  'soloSinEnlace'],
+  ['POST /api/flito/comprobantes/aplicar-masivo',                              'soloSinEnlace'],
+  ['POST /api/flito/comprobantes/descartar-masivo',                            'soloSinEnlace'],
+  ['POST /api/flito/comprobantes/reclasificar-preview',                        'soloSinEnlace'],
+  ['POST /api/flito/comprobantes/reclasificar',                                'soloSinEnlace'],
   ['POST /api/flito/comprobantes/:id/aplicar',                                 'soloSinEnlace'],
   ['POST /api/flito/comprobantes/:id/descartar',                               'soloSinEnlace'],
   ['POST /api/flito/comprobantes/:id/diferencia/aceptar',                      'soloSinEnlace'],

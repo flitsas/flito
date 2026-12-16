@@ -46,7 +46,7 @@ const docPendiente = (over: Record<string, unknown> = {}) => ({
   id: DOC, estado: 'recogido', vehiculoId: 7, organismoCodigo: '11001', tramiteId: null, firmanteId: FIRMANTE, ...over,
 });
 const tramiteOk = (over: Record<string, unknown> = {}) => ({
-  id: TRAM, vehiculoId: 7, organismoCodigo: '11001', companiaId: 5, companiaNit: '900', aprobado: true, autogestionable: false, ...over,
+  id: TRAM, vehiculoId: 7, organismoCodigo: '11001', companiaId: 5, companiaNit: '900', aprobado: true, gestionado: true, ...over,
 });
 
 type Insercion = { tabla: unknown; valores: Record<string, unknown> };
@@ -243,7 +243,7 @@ describe('AC4 — candidato no válido: se rechaza y la LT sigue pendiente', () 
     ['trámite no aprobado', { aprobado: false }],
     ['trámite sin compañía', { companiaId: null }],
     ['trámite de otro organismo', { organismoCodigo: '05001' }],
-    ['compañía autogestionada', { autogestionable: true }],
+    ['compañía autogestionada, sin agregarlo a la cuenta (ADR-0064)', { gestionado: false }],
   ])('%s → 422 TRAMITE_NO_CANDIDATO', async (_n, over) => {
     tx({ tramite: tramiteOk(over) });
     const r = await llamar('post', RUTA, await operador(), { tramiteId: TRAM });

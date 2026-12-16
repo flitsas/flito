@@ -1,0 +1,113 @@
+// MAQUETA DESCARTABLE — Épica #14782, PR3: capturas de `pages/MaquetaEntregasFlit2.tsx` dentro del shell real.
+// Corre a mano: AYUDA_CAPTURAS=1 PW_PORT=5197 npx playwright test --project=capturas --grep maqueta-entregas
+// Todo `/api/**` responde un fixture (ninguna petición sale a la red). PNG en `docs/ux/mockups/`.
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect, type Page } from '@playwright/test';
+import type { ListadoLotes, LoteResumen, RespuestaVistasColumnas, TablaVistasId } from '@operaciones/shared-types';
+import { ADMIN_USER, loginAs } from '../helpers/auth';
+import { interceptarApiDemo } from '../helpers/datos-demo';
+
+const DIR = resolve(fileURLToPath(import.meta.url), '../../../../../docs/ux/mockups');
+const DIA = 86_400_000;
+const hace = (d: number, h = 0) => new Date(Date.now() - d * DIA - h * 3_600_000).toISOString();
+const en = (d: number) => new Date(Date.now() + d * DIA).toISOString();
+
+function lote(numero: number, estado: LoteResumen['estado'], nItems: number, nAplicados: number, creado: number, nCompanias: number): LoteResumen {
+  const abierto = estado === 'generado' || estado === 'parcial';
+  return {
+    id: `00000000-0000-4000-8000-00000000000${numero}`, numero, codigo: `LT-${String(numero).padStart(4, '0')}`, estado, abierto,
+    destino: 'entregado', modoSeleccion: 'ids', nSeleccionados: nItems, nItems, nAplicados,
+    nPendientes: estado === 'anulado' ? 0 : nItems - nAplicados, nCompanias, creadoPor: 'Admin Demo',
+    creadoEn: hace(creado, 2), venceEn: abierto ? en(15 - creado) : hace(creado - 15), cerradoEn: abierto ? null : hace(1),
+    anuladoPor: estado === 'anulado' ? 'Admin Demo' : null,
+  } as LoteResumen;
+}
+
+const LOTES: ListadoLotes = {
+  items: [
+    lote(8, 'generado', 12, 0, 0, 2), lote(7, 'parcial', 20, 18, 1, 3), lote(6, 'aplicado', 15, 15, 8, 1),
+    lote(5, 'expirado', 10, 7, 24, 2), lote(4, 'anulado', 6, 0, 30, 1),
+  ],
+  total: 5, page: 1, pageSize: 20,
+};
+
+const COLUMNAS: Record<string, Array<[string, string]>> = {
+  'flito-lotes': [['lote', 'Lote'], ['creado', 'Creado'], ['creado_por', 'Creado por'], ['tramites', 'Trámites'], ['companias', 'Compañías'], ['avance', 'Avance'], ['vence', 'Vence'], ['estado', 'Estado']],
+  'flito-tramites': [['tramite', 'Trámite'], ['vehiculo', 'Vehículo'], ['empresa_gestora', 'Empresa gestora']],
+};
+const POR_DEFECTO: Record<string, string[]> = { 'flito-lotes': ['lote', 'creado', 'avance', 'estado'], 'flito-tramites': ['tramite', 'vehiculo', 'empresa_gestora'] };
+
+function vistas(tablaId: string): RespuestaVistasColumnas {
+  const cols = COLUMNAS[tablaId] ?? COLUMNAS['flito-tramites'];
+  const def = POR_DEFECTO[tablaId] ?? POR_DEFECTO['flito-tramites'];
+  return {
+    tablaId: tablaId as TablaVistasId,
+    columnasDisponibles: cols.map(([clave, etiqueta], i) => ({ clave, etiqueta, fija: i === 0 })),
+    vistaActiva: { id: null, origen: 'sistema', columnas: def } as RespuestaVistasColumnas['vistaActiva'],
+    sistema: { columnas: def }, vistas: [], limites: { columnasPorVista: 30, vistasPersonales: 20 },
+  };
+}
+
+async function abrir(page: Page, vista: string, tema: 'light' | 'dark', ancho: number, alto: number) {
+  await page.setViewportSize({ width: ancho, height: alto });
+  await interceptarApiDemo(page, [
+    [/\/api\/flito\/lotes$/, () => ({ body: LOTES })],
+    [/\/api\/flito\/vistas-columnas\/[^/]+$/, (route) => ({ body: vistas(new URL(route.request().url()).pathname.split('/').pop() ?? '') })],
+  ]);
+  await page.addInitScript((t) => localStorage.setItem('aura-theme', t), tema);
+  await loginAs(page, { ...ADMIN_USER, username: 'admin_demo', name: 'Admin Demo' });
+  await page.goto(`/flito/maqueta-entregas?vista=${vista}`);
+  await expect(page.getByRole('heading', { name: vista === 'bandeja' ? 'Gestión Trámites' : 'Entregas a FLIT 2' }).first()).toBeVisible();
+  if (vista !== 'bandeja') await expect(page.getByTestId('tabla-lotes-enviados').getByText('LT-0007')).toBeVisible();
+  if (vista.startsWith('modal')) await expect(page.getByTestId('lote-k-de-n')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
+const nombre = (vista: string, ancho: number, tema: 'light' | 'dark') =>
+  resolve(DIR, `epica-14782-entregas-${vista}-${ancho}-${tema === 'light' ? 'claro' : 'oscuro'}.png`);
+
+const CASOS: Array<{ vista: string; tema: 'light' | 'dark'; ancho: number; alto: number; full?: boolean; scroll?: boolean; menu?: boolean }> = [
+  { vista: 'lleno', tema: 'light', ancho: 1366, alto: 768, menu: true },
+  ...['lleno', 'seleccion', 'cargando', 'error', 'vacio', 'vacio-filtro', 'modal-filtro', 'modal-ids', 'bandeja'].map((vista) => ({
+    vista, tema: 'light' as const, ancho: 1366, alto: 768, full: vista === 'lleno' || vista === 'seleccion',
+  })),
+  { vista: 'seleccion', tema: 'light', ancho: 1366, alto: 768, scroll: true },
+  ...['lleno', 'seleccion', 'modal-ids', 'bandeja'].map((vista) => ({ vista, tema: 'dark' as const, ancho: 1366, alto: 768 })),
+  { vista: 'seleccion', tema: 'dark', ancho: 1366, alto: 768, scroll: true },
+  { vista: 'lleno', tema: 'light', ancho: 375, alto: 812, full: true },
+  { vista: 'seleccion', tema: 'light', ancho: 375, alto: 812, full: true },
+  { vista: 'seleccion', tema: 'light', ancho: 375, alto: 812, scroll: true },
+];
+
+test.describe('maqueta-entregas @capturas', () => {
+  for (const c of CASOS) {
+    const id = `${c.vista}${c.scroll ? '-scroll' : ''}${c.menu ? '-menu' : ''}`;
+    test(`maqueta-entregas ${id} ${c.ancho} ${c.tema}`, async ({ page }) => {
+      await abrir(page, c.vista, c.tema, c.ancho, c.alto);
+      if (c.scroll) {
+        await page.getByRole('checkbox', { name: 'Marcar el trámite FL2-48316' }).scrollIntoViewIfNeeded();
+        await page.mouse.wheel(0, 300);
+        await page.waitForTimeout(200);
+      }
+      if (c.menu) {
+        await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: /Operaciones/ }).click();
+        await expect(page.getByRole('link', { name: 'Entregas a FLIT 2' }).first()).toBeVisible();
+        await page.mouse.move(0, 0);
+      }
+      // En página completa la barra flotante (fija) caería a media tabla: se oculta solo en esa captura.
+      if (c.full) await page.locator('nav[aria-label="Navegación principal"]').evaluateAll((els) => els.forEach((el) => { (el as HTMLElement).style.visibility = 'hidden'; }));
+      const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(ancho, 'sin overflow horizontal de la página').toBeLessThanOrEqual(c.ancho);
+      // En móvil la página completa mide ~16 000 px (la tabla del kit pasa a tarjetas): se recorta a las primeras filas.
+      const clip = c.full && c.ancho < 768 ? { x: 0, y: 0, width: c.ancho, height: 2100 } : undefined;
+      await page.screenshot({ path: nombre(id, c.ancho, c.tema), fullPage: !!c.full, clip, animations: 'disabled', caret: 'hide' });
+      if (c.ancho < 768 && c.vista === 'lleno') {
+        await page.getByTestId('tabla-lotes-enviados').evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -76); });
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: nombre('lotes-enviados', c.ancho, c.tema), animations: 'disabled', caret: 'hide' });
+      }
+    });
+  }
+});

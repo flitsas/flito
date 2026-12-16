@@ -277,14 +277,14 @@ describe('GET /api/auth/me', () => {
     expect(r.body.id).toBe(1);
     expect(Array.isArray(r.body.allowedPages)).toBe(true);
     // Lo que viaja son SLUGS, resueltos por el mismo resolutor que decide en el servidor.
-    // HU #12873 (P-10): la Compuerta la abre «Entregar trámites», que el admin tiene de partida.
     // HU #13428 (P-11): el Tablero FLITO lo abre «Ver el tablero» de General, que el admin tiene de partida.
     // HU #13429: el admin de prueba tiene su partida ENTERA (páginas y `menu.*`, como tras la 0239), así que viajan
     // todas sus páginas efectivas; entre ellas, las dos que abren sus acciones y no son ítem.
     const esperado = [...expandir(conCadena([...operacionesDePartida('admin'), 'pagina.dashboard']))]
       .filter((c) => c.startsWith('pagina.')).map((c) => c.slice('pagina.'.length)).sort();
     expect([...r.body.allowedPages].sort()).toEqual(esperado);
-    for (const s of ['dashboard', 'flito_tablero', 'flito_compuerta']) expect(r.body.allowedPages).toContain(s);
+    for (const s of ['dashboard', 'flito_tablero']) expect(r.body.allowedPages).toContain(s);
+    expect(r.body.allowedPages).not.toContain('flito_compuerta'); // Épica #14782: la compuerta se retiró con «Entregar»
     expect(r.body.puedeSolicitarSoat).toBe(false);
     expect(selectMock).toHaveBeenCalledTimes(3); // usuario + puente + compañías con el canal (AC8)
   });

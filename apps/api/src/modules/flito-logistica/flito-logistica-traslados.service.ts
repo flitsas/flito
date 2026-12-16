@@ -1,28 +1,29 @@
 // HU #14114 (Feature C2 #14092, Épica #13758, ADR-0030 C3a) — registrar traslado.
 // HU #14122: destino `flit` (motivo activo + precio `logistica_flit`) y salida de FLIT
 // (`destino: cliente` + `origen: flit`). El ciclo vive en `flito-logistica-traslados-ciclo.service.ts`.
+// Épica #15021 (N1): el tramo nace en `crearTramo` (núcleo); FLIT → cliente cobra `logistica_flit_cliente`
+// (ya no $0 en los viajes nuevos) y el cobro va una vez por trámite.
 //
-// En una transacción: bloquea las LT (`ORDER BY id FOR UPDATE`), exige trámite resuelto (C1.8),
-// congela precio+vigencia, estampa el proveedor de la compañía, crea traslado + líneas + acta
-// y mueve las LT a `en_acta` con evento `destino_registrado`.
+// En una transacción: bloquea el cliente (`FOR SHARE`) y las LT (`ORDER BY id FOR UPDATE`), exige trámite
+// resuelto (C1.8) y valida lo propio del registro manual; el núcleo congela el precio, estampa el proveedor,
+// crea traslado + líneas + acta y mueve las LT a `en_acta` con evento `destino_registrado`.
 
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { EstadoActaLogistica, EstadoDocumentoLogistica } from '@operaciones/shared-types';
+import { EstadoDocumentoLogistica, type MedioTramo } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import {
-  clients, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos,
-  flitoLogisticaEventos, flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
-} from '../../db/schema.js';
-import { exigirTramiteResuelto, insertarEvento, log, transicionar, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
-import { listarMotivosActivos } from './flito-logistica-motivos.service.js';
-import { conceptoPrecioDe, precioTrasladoDe, type DestinoTraslado } from './flito-logistica-precios.js';
+import { clients, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaTrasladoLts, flitoTramites } from '../../db/schema.js';
+import { exigirTramiteResuelto, log, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
+import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
+import type { DestinoTraslado } from './flito-logistica-precios.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
+import { direccionPredeterminadaDe } from './flito-logistica.direccion-entrega.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
+import { crearTramo, exigirDocumentosGestionados } from './flito-logistica-traslados.nucleo.js';
+import { companiaConLogisticaSql, tramiteGestionadoSql } from './flito-logistica.gestion.js';
 import {
   CompaniaNoEncontradaTrasladoError, DatosInvalidosTrasladoError, LogisticaAutogestionadaTrasladoError,
-  LtAjenaTrasladoError, LtDeOtroProveedorError, LtEstadoNoAdmisibleError, LtNoEnFlitError, LtNoEncontradaTrasladoError, LtYaEnTrasladoError,
-  MotivoLlegadaRequeridoError, PrecioTrasladoNoConfiguradoError, ProveedorLogisticaRequeridoError,
-  TrasladoCompaniaMixtaError, TrasladoOrigenMixtoError,
+  LtAjenaTrasladoError, LtEstadoNoAdmisibleError, LtNoEnFlitError, LtNoEncontradaTrasladoError, LtYaEnTrasladoError,
+  MotivoLlegadaRequeridoError, TrasladoCompaniaMixtaError, TrasladoOrigenMixtoError,
 } from './flito-logistica-traslados.errors.js';
 import { COLUMNAS_TRAMITE_DE_DOCUMENTO, exigirDocumentosVivos } from '../../shared/tramite-vigente.js';
 
@@ -37,6 +38,11 @@ export interface RegistrarTrasladoInput {
   /** Fallback de cada LT cuando el destino es FLIT. En un viaje a cliente se ignora. */
   motivoLlegadaId?: string;
   mensajeroId?: number;
+  /** Épica #15021 (§5.3). Omitido = `mensajero`. Correo y paquetería exigen transportadora y costo (y guía). */
+  medio?: MedioTramo;
+  transportadora?: string | null;
+  guia?: string | null;
+  costo?: number | null;
 }
 
 export interface TrasladoLtDto {
@@ -76,10 +82,6 @@ function origenDe(estado: string): 'organismo' | 'flit' {
 
 function admiteDestinoCliente(estado: string): boolean {
   return estado === EstadoDocumentoLogistica.CLASIFICADO || estado === 'en_flit';
-}
-
-function aNumeric(n: number): string {
-  return (Math.round(n * 100) / 100).toFixed(2);
 }
 
 /**
@@ -133,7 +135,7 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
         id: clients.id,
         nombre: clients.name,
         autogestionable: clients.logisticaAutogestionable,
-        direccion: clients.address,
+        direccion: clients.address, // solo para el acta hacia FLIT
         contactoDoc: clients.document,
         proveedorId: clients.flitoProveedorLogisticaId,
       }).from(clients).where(eq(clients.id, input.companiaId)).limit(1).for('share');
@@ -144,6 +146,8 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
         companiaId: flitoLogisticaDocumentos.companiaId,
         actaOrganismoPendiente: flitoLogisticaDocumentos.actaOrganismoPendiente,
         proveedorId: flitoLogisticaDocumentos.proveedorLogisticaId,
+        tipo: flitoLogisticaDocumentos.tipo, // Épica #15021: orden del cobro (LT antes que placa)
+        tramiteId: flitoLogisticaDocumentos.tramiteId, // Épica #15021: cobro una vez por trámite
         ...COLUMNAS_TRAMITE_DE_DOCUMENTO, // Épica #14707
       }).from(flitoLogisticaDocumentos)
         .where(inArray(flitoLogisticaDocumentos.id, ids))
@@ -185,7 +189,7 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
       }
 
       if (!compania) throw new CompaniaNoEncontradaTrasladoError();
-      if (compania.autogestionable) throw new LogisticaAutogestionadaTrasladoError();
+      await exigirDocumentosGestionados(tx, compania, ids); // ADR-0064: por trámite, no por compañía
 
       if (destino === 'cliente') {
         const vivos = await lineasVivas(tx, ids, destino);
@@ -194,7 +198,8 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
 
       const motivos = new Map<string, { id: string; nota: string | null }>();
       if (destino === 'flit') {
-        const activos = new Set((await listarMotivosActivos()).map((m) => m.id));
+        // [P7] Épica #15021 (G3): el motivo del sistema no se elige a mano.
+        const activos = new Set((await listarMotivosElegibles()).map((m) => m.id));
         for (const id of ids) {
           const entrada = porEntrada.get(id);
           const motivoId = entrada?.motivoLlegadaId ?? input.motivoLlegadaId;
@@ -204,74 +209,39 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
         }
       }
 
-      // Regla de cobro: si la LT ya llegó a FLIT (se cobró la tarifa de FLIT), el tramo FLIT→cliente
-      // no cobra. La línea queda con precio 0 (cuenta como línea que cobra, suma 0).
-      const salidaDeFlit = destino === 'cliente' && origen === 'flit';
-      const precio = salidaDeFlit
-        ? { valor: 0, vigenciaId: null }
-        : await precioTrasladoDe(input.companiaId, destino, ahora);
-      if (precio == null) throw new PrecioTrasladoNoConfiguradoError(destino, ctx.alcance?.enlace === 'proveedor');
-
-      const proveedorId = compania.proveedorId;
-      if (proveedorId == null) throw new ProveedorLogisticaRequeridoError();
-      const deOtro = docs.filter((d) => d.proveedorId !== proveedorId).map((d) => d.id);
-      if (deOtro.length) throw new LtDeOtroProveedorError(deOtro);
-
-      // HU #14347: solo el elegido. Sin elegir, el viaje queda a nombre de quien lo registra y se asigna al despachar.
-      if (input.mensajeroId !== undefined) await exigirMensajeroAsignable(tx, input.mensajeroId, ctx.alcance, proveedorId);
-      const mensajeroId = input.mensajeroId ?? ctx.userId;
-      const punto = destino === 'flit' ? 'flit' : 'cliente';
-      const [traslado] = await tx.insert(flitoLogisticaTraslados).values({
-        companiaId: input.companiaId, destino, origen, estado: 'registrado',
-        mensajeroId, registradoPorId: ctx.userId, registradoEn: ahora,
-      }).returning({ id: flitoLogisticaTraslados.id });
-
-      const concepto = conceptoPrecioDe(destino);
-      const lineas = await tx.insert(flitoLogisticaTrasladoLts).values(docs.map((d) => {
-        const motivo = motivos.get(d.id);
-        return {
-          trasladoId: traslado.id, destino, documentoId: d.id, estado: 'registrado',
-          conceptoPrecio: concepto, precio: aNumeric(precio.valor), tarifaVigenciaId: precio.vigenciaId,
-          ...(motivo ? {
-            motivoLlegadaId: motivo.id, motivoPorId: ctx.userId, motivoEn: ahora, motivoNota: motivo.nota,
-          } : {}),
-        };
-      })).returning({ id: flitoLogisticaTrasladoLts.id, documentoId: flitoLogisticaTrasladoLts.documentoId });
-
-      const [acta] = await tx.insert(flitoLogisticaActas).values({
-        companiaId: input.companiaId, punto, estado: EstadoActaLogistica.GENERADA,
-        permiteParcial: true, proveedorLogisticaId: proveedorId, trasladoId: traslado.id,
-        mensajeroId, direccionEntrega: compania.direccion, contactoNombre: compania.nombre,
-        contactoDocumento: compania.contactoDoc,
-      }).returning({ id: flitoLogisticaActas.id });
-
-      await tx.insert(flitoLogisticaActaLineas).values(lineas.map((l) => ({
-        actaId: acta.id, documentoId: l.documentoId, punto,
-        trasladoLtId: l.id, companiaId: input.companiaId,
-      })));
-
-      const tipoActa = destino === 'flit' ? 'acta_flit' : 'acta_cliente';
-      const payloadRegistro = { trasladoId: traslado.id, actaId: acta.id, destino };
-      // El acta de cliente conserva el payload de #14114. FLIT usa el mismo literal en los dos eventos.
-      const payloadActa = destino === 'flit' ? payloadRegistro : { actaId: acta.id, trasladoId: traslado.id, destino };
-      for (const d of docs) {
-        await transicionar(tx, d, EstadoDocumentoLogistica.EN_ACTA, ctx, {
-          tipo: 'destino_registrado', trasladoId: traslado.id, actaId: acta.id, destino, payload: payloadRegistro,
-        });
-        // Evento sin cambio de estado (calco de acta_organismo); mismo tx que destino_registrado.
-        await insertarEvento(tx, { id: d.id, estado: EstadoDocumentoLogistica.EN_ACTA }, EstadoDocumentoLogistica.EN_ACTA, ctx, {
-          tipo: tipoActa, trasladoId: traslado.id, actaId: acta.id, destino, payload: payloadActa,
-        });
+      // HU #14347 (R14): solo el elegido es asignación, y la valida el camino que ELIGE mensajero, no el núcleo.
+      // Sin proveedor vigente no se mira: el núcleo responde PROVEEDOR_LOGISTICA_REQUERIDO.
+      if (input.mensajeroId !== undefined && compania.proveedorId != null) {
+        await exigirMensajeroAsignable(tx, input.mensajeroId, ctx.alcance, compania.proveedorId);
       }
+      // ADR-0065 (R40): hacia el cliente, el acta copia la predeterminada activa de la libreta, como el cierre de la ruta; si no
+      // hay, sale sin dirección y nunca cae a la de la ficha. Hacia FLIT sigue la de la ficha.
+      const direccionEntrega = destino === 'cliente' ? await direccionPredeterminadaDe(tx, input.companiaId) : null;
+      // Épica #15021: el núcleo congela el precio (FLIT → cliente cobra `logistica_flit_cliente`; sin vigencia,
+      // 422 en el manual), estampa el proveedor vigente (validando el dueño de cada LT) y crea el tramo.
+      const tramo = await crearTramo(tx, {
+        companiaId: input.companiaId,
+        compania: { nombre: compania.nombre, documento: compania.contactoDoc, proveedorId: compania.proveedorId },
+        origen, destino, medio: input.medio ?? 'mensajero',
+        documentos: docs.map((d) => ({ id: d.id, estado: d.estado, tipo: d.tipo, tramiteId: d.tramiteId, proveedorId: d.proveedorId })),
+        // Sin elegir, el viaje queda a nombre de quien lo registra (se asigna al despachar).
+        mensajeroId: input.mensajeroId ?? null, aNombreDeId: ctx.userId,
+        evento: { origen: 'manual', ref: null },
+        motivos, direccion: destino === 'cliente' ? null : compania.direccion,
+        ...(direccionEntrega ? { direccionEntrega } : {}),
+        costo: input.costo ?? null, transportadora: input.transportadora ?? null, guia: input.guia ?? null,
+        estadoInicial: 'registrado', ahora,
+      }, ctx);
 
-      log.info({ trasladoId: traslado.id, actaId: acta.id, documentos: docs.length, destino }, 'traslado registrado');
+      const lineaDe = new Map(tramo.lineas.map((l) => [l.documentoId, l]));
       return {
-        id: traslado.id, companiaId: input.companiaId, destino, origen, estado: 'registrado',
-        mensajeroId, actaId: acta.id, documentos: docs.length,
+        id: tramo.trasladoId, companiaId: input.companiaId, destino, origen, estado: 'registrado',
+        mensajeroId: tramo.mensajeroId, actaId: tramo.actaId, documentos: docs.length,
         lts: docs.map((d) => {
           const motivo = motivos.get(d.id);
+          const linea = lineaDe.get(d.id);
           return {
-            documentoId: d.id, precio: precio.valor, tarifaVigenciaId: precio.vigenciaId,
+            documentoId: d.id, precio: linea?.precio ?? 0, tarifaVigenciaId: linea?.tarifaVigenciaId ?? null,
             actaOrganismoPendiente: d.actaOrganismoPendiente,
             motivoLlegadaId: motivo?.id ?? null,
             motivoPorId: motivo ? ctx.userId : null,
@@ -291,23 +261,30 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
 
 /**
  * Adaptador de `POST /cerrar-lote` (ADR-0030 §3): equivale a registrar un viaje a cliente con
- * todas las LT `clasificado` de la compañía. Se deprecia: la web nueva usa `POST /traslados`.
+ * todas las LT `clasificado` de la compañía (si autogestiona, solo las de trámites agregados a la cuenta, ADR-0064: el
+ * lote omite las demás). Se deprecia: la web nueva usa `POST /traslados`.
  */
 export async function idsClasificadosDe(companiaId: number): Promise<string[]> {
   const filas = await db.select({ id: flitoLogisticaDocumentos.id }).from(flitoLogisticaDocumentos)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, flitoLogisticaDocumentos.tramiteId))
+    .leftJoin(clients, eq(clients.id, flitoLogisticaDocumentos.companiaId))
     .where(and(
       eq(flitoLogisticaDocumentos.companiaId, companiaId),
       eq(flitoLogisticaDocumentos.estado, EstadoDocumentoLogistica.CLASIFICADO),
+      tramiteGestionadoSql(),
       // Épica #14707 (TL): el lote omite las LT de un trámite muerto, sin 409.
       sql`NOT EXISTS (SELECT 1 FROM flito_tramites t WHERE t.id = ${flitoLogisticaDocumentos.tramiteId} AND t.estado = 'anulado')`,
     ));
   return filas.map((f) => f.id);
 }
 
+/** La compañía existe y tiene logística que gestionar: encendida, o con trámites agregados a la cuenta y logística pendiente (ADR-0064). */
 export async function exigirCompaniaRegistrable(companiaId: number): Promise<void> {
   const [c] = await db.select({
     id: clients.id, autogestionable: clients.logisticaAutogestionable,
   }).from(clients).where(eq(clients.id, companiaId)).limit(1);
   if (!c) throw new CompaniaNoEncontradaTrasladoError();
-  if (c.autogestionable) throw new LogisticaAutogestionadaTrasladoError();
+  if (!c.autogestionable) return;
+  const [conAgregados] = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, companiaId), companiaConLogisticaSql())).limit(1);
+  if (!conAgregados) throw new LogisticaAutogestionadaTrasladoError();
 }

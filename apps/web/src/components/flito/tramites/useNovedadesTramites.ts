@@ -21,6 +21,8 @@ export interface FiltrosTramites {
   creado: { desde: string; hasta: string }; aprobado: { desde: string; hasta: string };
   /** Épica 14821: ids de concesiones (solo padres) y el token «Sin concesión». */
   concesiones?: string[];
+  /** Épica #14782: entrada a «Asignado» (rango), antigüedad en Asignado («min-max» en días), lote y la vista «Listos para entregar». */
+  asignado?: { desde: string; hasta: string }; asignadoDias?: string; lote?: string; listosLote?: boolean;
 }
 
 /**
@@ -47,6 +49,15 @@ export function queryTramites(f: FiltrosTramites, page: number, pageSize: number
   if (f.creado.hasta) q.set('creadoHasta', f.creado.hasta);
   if (f.aprobado.desde) q.set('aprobadoDesde', f.aprobado.desde);
   if (f.aprobado.hasta) q.set('aprobadoHasta', f.aprobado.hasta);
+  if (f.asignado?.desde) q.set('asignadoDesde', f.asignado.desde);
+  if (f.asignado?.hasta) q.set('asignadoHasta', f.asignado.hasta);
+  if (f.asignadoDias) {
+    const [min, max] = f.asignadoDias.split('-');
+    if (min) q.set('asignadoDiasMin', min);
+    if (max) q.set('asignadoDiasMax', max);
+  }
+  if (f.lote) q.set('lote', f.lote);
+  if (f.listosLote) q.set('listosLote', '1');
   q.set('page', String(page)); q.set('pageSize', String(pageSize));
   return q;
 }

@@ -67,6 +67,7 @@ import {
 } from '../../src/shared/permisos-efectivos.js';
 import { ROLES_NUEVOS_TORRE } from '../../src/modules/permisos/arbol/sql-torre.js';
 import { OPERACIONES_TORRE } from '../../src/modules/permisos/arbol/acciones-torre.js';
+import { OPERACIONES_IA_CONSUMO } from '../../src/modules/permisos/arbol/acciones-ia-consumo.js'; // Épica #14548 (ADR-0051)
 
 const ROLES = [...USER_ROLES] as string[];
 /** Un `sub` por rol, fijo: el resolutor cachea por usuario y aquí cada rol es un usuario. */
@@ -175,6 +176,25 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /documentos/:documentoId/retirar',
       // HU #13893 (ADR-0028 §5 E6): el estado del lote reutiliza `bolsas.documentos.ver`, sin reparto de partida.
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /estado-lote',
+      // Épica #14596, bloque 6 (D7): `procesos_automaticos.corridas.configurar` nace en el árbol (0336;
+      // `accion.procesos_automaticos.configurar`, a `admin` y calcada a quien tiene `tramites.sincronizacion.configurar`); no se siembra.
+      'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /detector-adquirido/interruptor',
+      'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /detector-adquirido/hora',
+      'flito-sync/flito-sync-procesos-automaticos.routes.ts POST /detector-adquirido/reintento',
+      'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/interruptor',
+      'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/hora',
+      // Épica #14782: la 0341 retiró la compuerta y su «Entregar» (ADR-0057); el lote entregado que la reemplaza
+      // nace en el árbol (0340; `tramites.lotes.generar` y `tramites.lotes.ver`, con sus acciones); no se siembra.
+      'flito-lotes/flito-lotes.routes.ts POST /previsualizar',
+      'flito-lotes/flito-lotes.routes.ts POST /',
+      'flito-lotes/flito-lotes.routes.ts POST /:loteId/anular',
+      'flito-lotes/flito-lotes.routes.ts GET /',
+      'flito-lotes/flito-lotes.routes.ts GET /:loteId',
+      'flito-lotes/flito-lotes.routes.ts POST /:loteId/items/buscar',
+      // Épica #14713 (ADR-0056): `impuestos.clases_bajo_cilindraje.editar` nace en el árbol (0330;
+      // `accion.impuestos.editar_clases_bajo_cilindraje`, solo `admin`); no se siembra.
+      'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts POST /',
+      'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts DELETE /:id',
       'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts POST /:id/recibos/reemplazar-pago',
       // Épica #14163: `impuestos.certificacion_directa.gestionar` nace en el árbol (0274; `accion.impuestos.certificar_sin_tramite`, solo `admin`); no se siembra.
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts GET /certificacion-directa/catalogo',
@@ -261,6 +281,74 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-torre/flito-torre.tableros.routes.ts POST /financiera/bolsas',
       'flito-torre/flito-torre.tableros.routes.ts POST /financiera/facturacion/exportar',
       'flito-torre/flito-torre.tableros.routes.ts POST /financiera/bolsas/exportar',
+      // Épica #14548 (ADR-0051): el visor de consumo de IA nace en el árbol (0321) y no tiene reparto de partida.
+      'ia-consumo/ia-consumo.routes.ts GET /catalogos',
+      'ia-consumo/ia-consumo.routes.ts POST /registros/buscar',
+      'ia-consumo/ia-consumo.routes.ts GET /registros/:id',
+      // Bloque B: la exportación y el contenido, también sin reparto de partida.
+      'ia-consumo/ia-consumo.routes.ts POST /registros/exportar',
+      'ia-consumo/ia-consumo.routes.ts POST /registros/:id/contenido',
+      // Épica #14682 (ADR-0058, B1): `clients.torre_cliente.gestionar` nace en el árbol (0342;
+      // `accion.clientes.torre_cliente`, exclusiva de `admin`); no se siembra.
+      'flito-torre-cliente/flito-torre-cliente.routes.ts GET /companias/:clienteId/enlace',
+      'flito-torre-cliente/flito-torre-cliente.routes.ts PUT /companias/:clienteId/enlace',
+      'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
+      // B3: el Excel de la torre del cliente desde la ficha (misma función).
+      'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
+      // exclusiva de `admin`); no se siembra.
+      // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
+      // `accion.envios_config.configurar`, a `admin`); no se siembran.
+      // Épica #14712 (0372): `envio_soportes.ajustes.gestionar` nace en el árbol (`accion.envios_config.ajustes`, exclusiva de admin).
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /probar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /enviar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /avisos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /avisos/:id/reconocer',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /ajustes',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /ajustes',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/companias',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/usuarios-prueba',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /config/:companiaId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /config/:companiaId/estado',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId/historial',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /companias/:companiaId/correos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /companias/:companiaId/correos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /bandeja/buscar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /tramites/:tramiteId/envios',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /reenviar',
+      // Épica #14911 (ADR-0061): las tres de la ficha «Cliente 360» nacen en el árbol (0351, `accion.clientes_360.*`, a
+      // `admin`); no se siembran.
+      'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes',
+      'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/ficha',
+      'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/detalle',
+      // Épica #14911 (ADR-0061, PR b): la rutina de la ficha (0355) y las once de informes (0354) nacen en el árbol; no se
+      // siembran.
+      'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes/:clienteId/rutina',
+      'flito-clientes-360/flito-clientes-360.routes.ts PUT /clientes/:clienteId/rutina',
+      'flito-clientes-360/flito-clientes-360.routes.ts DELETE /clientes/:clienteId/rutina/:filaId',
+      'flito-informes/flito-informes.routes.ts GET /clientes',
+      'flito-informes/flito-informes.routes.ts GET /modelos',
+      'flito-informes/flito-informes.routes.ts POST /modelos',
+      'flito-informes/flito-informes.routes.ts PUT /modelos/:id',
+      'flito-informes/flito-informes.routes.ts DELETE /modelos/:id',
+      'flito-informes/flito-informes.routes.ts POST /informes/buscar',
+      'flito-informes/flito-informes.routes.ts POST /informes',
+      'flito-informes/flito-informes.routes.ts GET /informes/:id',
+      'flito-informes/flito-informes.routes.ts GET /informes/:id/pdf',
+      'flito-informes/flito-informes.routes.ts PUT /informes/:id/hallazgos',
+      'flito-informes/flito-informes.routes.ts POST /informes/:id/confirmar',
+      // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357) nacen en el árbol; no se siembran.
+      'flito-informes/flito-informes.routes.ts GET /informes/:id/envio',
+      'flito-informes/flito-informes.routes.ts POST /informes/:id/enviar',
+      'flito-informes/flito-informes.routes.ts POST /programaciones/buscar',
+      'flito-informes/flito-informes.routes.ts GET /programaciones/:id',
+      'flito-informes/flito-informes.routes.ts POST /programaciones',
+      'flito-informes/flito-informes.routes.ts PUT /programaciones/:id',
+      'flito-informes/flito-informes.routes.ts DELETE /programaciones/:id',
+      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
+      // exclusiva de `admin`); no se siembra.
+      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
+      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
     ]);
   });
 });
@@ -310,5 +398,6 @@ describe.skipIf(!URL_BASE)('AC7 — la misma matriz, leyendo permisos_rol_funcio
   // Épica #14590: la Torre no tiene «antes» (la foto la registra sin rol: nació en el árbol con la 0303), así que la
   // paridad con el `requireRole` no se puede medir; su reparto rol a rol (`REPARTO_TORRE`) lo fija
   // `flito-torre/flito-torre-permisos.test.ts` contra el SQL de la 0303.
-  matriz('base real', () => repartoDeLaBase, undefined, new Set(OPERACIONES_TORRE));
+  // Épica #14548 (ADR-0051): el visor de consumo de IA nace en el árbol (0321) y tampoco tiene «antes» con `requireRole`.
+  matriz('base real', () => repartoDeLaBase, undefined, new Set([...OPERACIONES_TORRE, ...OPERACIONES_IA_CONSUMO]));
 });

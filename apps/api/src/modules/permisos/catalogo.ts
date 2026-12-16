@@ -92,6 +92,11 @@ export const PAGINAS_NACIDAS_EN_EL_ARBOL: readonly PageSlug[] = [
   'torre_detalle', // ADR-0047: su propia migración
   'torre_productos', // B3: su propia migración (0308)
   'torre_logistica', // B4: su propia migración (0309)
+  'ia_consumo', // Épica #14548 (ADR-0051): su propia migración (0321), después del árbol de áreas (0315).
+  'procesos_automaticos', // Épica #14596, bloque 6 (D7): su propia migración (0336).
+  'flito_envios', 'flito_envios_config', // Épica #14712 (ADR-0060): su propia migración (0346).
+  'flito_clientes_360', // Épica #14911 (ADR-0061): su propia migración (0351).
+  'flito_informes', 'flito_informes_modelos', // Épica #14911 (ADR-0061, PR b): su propia migración (0354).
 ];
 
 /**
@@ -368,8 +373,13 @@ const REPARTO_POSTERIOR_AL_ARBOL: ReadonlyArray<readonly [string, readonly strin
     'logistica.actas.descargar', 'logistica.actas.despachar', 'logistica.actas.operar_ajenas',
     'logistica.recogida.confirmar', 'logistica.traslado.registrar', 'logistica.traslado.anular',
   ]],
+  // Épica #15055 B3 PR 2 (0374, ADR-0065): Financiera ve la página de Logística solo para el mes del proveedor.
+  ['financiera', ['pagina.flito_logistica']],
   // Épica #14590 (0303): la Torre de Control a financiera, auditor y las dos gerencias (`acciones-torre.ts`).
   ...REPARTO_TORRE,
+  // Épica #14782 (0340, R7): «Ver lotes para FLIT 2» es de lectura y la recibe el auditor; «Generar», solo quien
+  // podía «Entregar» (en el código, `admin`, que ya las tiene todas).
+  ['auditor', ['accion.tramites.ver_lotes_entrega']],
 ];
 
 /**

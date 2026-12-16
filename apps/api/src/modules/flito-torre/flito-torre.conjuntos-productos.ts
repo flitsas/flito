@@ -8,6 +8,9 @@
 // RN-TOR-P6: `impuestos_pagados_periodo` y `derechos_pagados_periodo` son las métricas `impuestos_pagados` /
 //   `derechos_pagados` del Explorador: mismo `desde`, misma fecha y misma condición de pago.
 // RN-TOR-P7: por vencer = SOAT pagado con `vence_el` entre hoy y hoy + `dias_soat_por_vencer` (Bogotá, ambos inclusive).
+// Épica #14682 B2 (torre del cliente): `soat_vigencia_runt` = SOAT pagados cortables por `vigencia` (`estado_vigencia`);
+//   `derechos_con_soporte` + `derechos_sin_soporte_periodo` = `derechos_pagados_periodo` (misma base y fecha, la condición
+//   de soporte es `DERECHO_SIN_SOPORTE` y su negación). `soat_por_vencer` se corta por `semana` sobre `vence_el`.
 // Solo importa TIPOS de `flito-torre.conjuntos.ts` (que importa este archivo como valor): sin ciclo al cargar.
 import { sql, type SQL } from 'drizzle-orm';
 import { conjuntoTorre, type ConjuntoTorreId } from '@operaciones/shared-types';
@@ -33,7 +36,9 @@ const D = flitoDerechosTramite;
 export type ConjuntoProductoId =
   | 'soat_por_estado' | 'soat_por_vencer' | 'soat_vigencia_no_verificada' | 'soat_pagados_periodo' | 'soat_incompletas_abiertas'
   | 'impuestos_por_estado' | 'impuestos_rechazados_periodo' | 'impuestos_con_diferencia' | 'impuestos_direccion_pendiente'
-  | 'impuestos_pagados_periodo' | 'derechos_pagados_periodo' | 'derechos_sin_soporte' | 'derechos_pendientes_sin_resolver';
+  | 'impuestos_pagados_periodo' | 'derechos_pagados_periodo' | 'derechos_sin_soporte' | 'derechos_pendientes_sin_resolver'
+  // Épica #14682 B2 (torre del cliente)
+  | 'soat_vigencia_runt' | 'derechos_con_soporte' | 'derechos_sin_soporte_periodo';
 
 /** RN-TOR-P5: base con las dimensiones del producto, sin los filtros que el conjunto declara ignorados. */
 const baseDe = (id: ConjuntoTorreId, dims: DimensionesBase, fecha?: FechaBase) =>
@@ -60,18 +65,25 @@ const DERECHO: Pieza = {
 
 function conjunto(
   id: ConjuntoProductoId, p: Pieza, grupo: string, propia: ConjuntoSql['propia'],
-  extra: { fecha?: FechaBase; campoFecha: string; dimensiones?: ConjuntoSql['dimensiones']; critico?: ConjuntoSql['critico'] },
+  extra: {
+    fecha?: FechaBase; campoFecha: string; dimensiones?: ConjuntoSql['dimensiones']; critico?: ConjuntoSql['critico'];
+    fechaCorte?: FechaBase;
+  },
 ): ConjuntoSql {
   return {
     grupo, entidad: p.entidad, tabla: p.tabla, desde: p.desde, base: baseDe(id, p.dims, extra.fecha), propia, dims: p.dims,
     fecha: extra.fecha, campoFecha: extra.campoFecha, id: p.id, tramiteId: p.tramiteId, cols: p.cols,
     ...(extra.dimensiones ? { dimensiones: extra.dimensiones } : {}),
     ...(extra.critico ? { critico: extra.critico } : {}),
+    ...(extra.fechaCorte ? { fechaCorte: extra.fechaCorte } : {}),
   };
 }
 
 const ESTADO_SOAT = { estado: sql`${S.estado}::text` };
 const ESTADO_IMPUESTO = { estado: sql`${I.estado}::text` };
+
+/** Épica #14682 B2: la pieza de derechos con la columna pública `con_soporte` (Sí/No). */
+const DERECHO_CON_COLUMNA_SOPORTE: Pieza = { ...DERECHO, cols: { ...DERECHO.cols, con_soporte: sql`(NOT ${DERECHO_SIN_SOPORTE})` } };
 
 export const CONJUNTOS_PRODUCTOS_SQL: Record<ConjuntoProductoId, ConjuntoSql> = {
   // ── SOAT ──
@@ -83,6 +95,8 @@ export const CONJUNTOS_PRODUCTOS_SQL: Record<ConjuntoProductoId, ConjuntoSql> = 
     sql`${S.venceEl} BETWEEN ${HOY_BOGOTA} AND ${HOY_BOGOTA} + ${u.dias_soat_por_vencer}::int`], {
     // B6 (UX B6.2): «crítico» = vence en 7 días o menos (fijo, no es el doble del umbral).
     campoFecha: 'vence_el', critico: () => sql`${S.venceEl} <= ${HOY_BOGOTA} + ${DIAS_SOAT_CRITICO}::int`,
+    // Épica #14682 B2: «vencen por semana» = corte `semana` sobre `vence_el` (es `date`).
+    fechaCorte: { expr: S.venceEl, esDate: true },
   }),
   soat_vigencia_no_verificada: conjunto('soat_vigencia_no_verificada', SOAT, 'soat_foto',
     () => [SOAT_PAGADO, sql`${S.estadoVigencia} = 'no_verificado'`], { campoFecha: 'estado_vigencia' }),
@@ -112,12 +126,22 @@ export const CONJUNTOS_PRODUCTOS_SQL: Record<ConjuntoProductoId, ConjuntoSql> = 
     fecha: FECHA_IMPUESTO_PAGO, campoFecha: 'pagado_en',
   }),
   // ── Derechos ──
-  derechos_pagados_periodo: conjunto('derechos_pagados_periodo', DERECHO, 'derecho_pago', () => [sql`${D.fechaPago} IS NOT NULL`], {
+  // Épica #14682 B2: con la columna `con_soporte` disponible (solo se proyecta si se pide; el catálogo interno no la pide).
+  derechos_pagados_periodo: conjunto('derechos_pagados_periodo', DERECHO_CON_COLUMNA_SOPORTE, 'derecho_pago', () => [sql`${D.fechaPago} IS NOT NULL`], {
     fecha: FECHA_DERECHO_PAGO, campoFecha: 'fecha_pago',
   }),
   derechos_sin_soporte: conjunto('derechos_sin_soporte', DERECHO, 'derecho_foto', () => [DERECHO_SIN_SOPORTE], {
     campoFecha: 'estado actual',
   }),
+  // Épica #14682 B2 (torre del cliente). La columna `con_soporte` es la negación de la misma condición de
+  // `derechos_sin_soporte`, así que con + sin = pagados del periodo.
+  soat_vigencia_runt: conjunto('soat_vigencia_runt', SOAT, 'soat_foto', () => [SOAT_PAGADO], {
+    campoFecha: 'estado_vigencia', dimensiones: { vigencia: sql`${S.estadoVigencia}::text` },
+  }),
+  derechos_con_soporte: conjunto('derechos_con_soporte', DERECHO_CON_COLUMNA_SOPORTE, 'derecho_pago',
+    () => [sql`${D.fechaPago} IS NOT NULL`, sql`NOT ${DERECHO_SIN_SOPORTE}`], { fecha: FECHA_DERECHO_PAGO, campoFecha: 'fecha_pago' }),
+  derechos_sin_soporte_periodo: conjunto('derechos_sin_soporte_periodo', DERECHO_CON_COLUMNA_SOPORTE, 'derecho_pago',
+    () => [sql`${D.fechaPago} IS NOT NULL`, DERECHO_SIN_SOPORTE], { fecha: FECHA_DERECHO_PAGO, campoFecha: 'fecha_pago' }),
   derechos_pendientes_sin_resolver: conjunto('derechos_pendientes_sin_resolver', {
     grupo: '', entidad: 'derecho_pendiente', tabla: 'flito_derechos_pendientes', desde: DESDE_DERECHOS_PENDIENTES,
     dims: DIMS_DERECHO_PENDIENTE, cols: COLS_DERECHO_PENDIENTE, id: sql`${flitoDerechosPendientes.id}`, tramiteId: null,

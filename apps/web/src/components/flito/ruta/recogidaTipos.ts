@@ -58,7 +58,7 @@ export const CHIP: Record<EstadoLt, { tono: ChipTone; texto: string }> = {
   novedad: { tono: 'warning', texto: 'Con novedad' },
   ya_registrada: { tono: 'neutral', texto: 'Ya registrada' },
   sin_tramite: { tono: 'danger', texto: 'Sin trámite' },
-  elegir: { tono: 'active', texto: 'Elige trámite' },
+  elegir: { tono: 'active', texto: 'Elija trámite' },
   pendiente: { tono: 'warning', texto: 'Pendiente de trámite' },
   sin_conexion: { tono: 'neutral', texto: 'Sin validar' },
   error: { tono: 'danger', texto: 'Error' },
@@ -66,8 +66,8 @@ export const CHIP: Record<EstadoLt, { tono: ChipTone; texto: string }> = {
 
 export const TEXTO_ESTADO: Partial<Record<EstadoLt, string>> = {
   novedad: 'El VIN no coincide con el del vehículo. Se registra igual y Operaciones de FLITO la revisa.',
-  ya_registrada: 'Esta LT ya fue recogida. No se incluye de nuevo.',
-  pendiente: 'Operaciones de FLITO elegirá el trámite. La LT queda firmada igualmente.',
+  ya_registrada: 'Esta licencia ya fue recogida. No se incluye de nuevo.',
+  pendiente: 'Operaciones de FLITO elegirá el trámite. La licencia queda firmada igualmente.',
   sin_conexion: 'Sin señal: no se pudo validar. Se registrará al continuar.',
 };
 
@@ -104,32 +104,32 @@ export const codigoDe = (e: unknown): string | null => {
 };
 
 export function mensajeConsulta(e: unknown): string {
-  if (statusDe(e) === 429) return 'Demasiadas consultas seguidas. Espera un minuto e inténtalo de nuevo.';
-  if (statusDe(e) === 403) return 'Tu usuario no puede consultar vehículos.';
-  return 'No pudimos consultar la placa. Revisa la señal e inténtalo de nuevo.';
+  if (statusDe(e) === 429) return 'Demasiadas consultas seguidas. Espere un minuto e inténtelo de nuevo.';
+  if (statusDe(e) === 403) return 'Su usuario no puede consultar vehículos.';
+  return 'No pudimos consultar la placa. Revise la señal e inténtelo de nuevo.';
 }
 export function mensajeEscanear(e: unknown): string {
   const s = statusDe(e);
-  if (s === 403) return 'Tu usuario no puede registrar LT. Pide a Operaciones de FLITO que lo habilite.';
-  if (s === 422 || s === 400) return 'Revisa los datos de la LT: el N.º de sustrato empieza por LT.';
-  if (s === 429) return 'Demasiados intentos seguidos. Espera un momento y reintenta.';
-  return 'No pudimos registrar la LT. Revisa la señal e inténtalo de nuevo.';
+  if (s === 403) return 'Su usuario no puede registrar licencias. Pídale a Operaciones de FLITO que lo habilite.';
+  if (s === 422 || s === 400) return 'Revise los datos de la licencia: el N.º de sustrato empieza por «LT».';
+  if (s === 429) return 'Demasiados intentos seguidos. Espere un momento e inténtelo de nuevo.';
+  return 'No pudimos registrar la licencia. Revise la señal e inténtelo de nuevo.';
 }
 /** HU #14350 (AC5): la API rechazó dejar la LT pendiente. Aviso en página; se puede elegir el trámite y seguir escaneando. */
 export const avisoPendienteSinPermiso = (placa: string): string =>
-  `Tu usuario no puede dejar pendiente la LT ${placa}. Elige el trámite o avisa a Operaciones de FLITO. Puedes seguir escaneando.`;
+  `Su usuario no puede dejar pendiente la licencia ${placa}. Elija el trámite o avise a Operaciones de FLITO. Puede seguir escaneando.`;
 export function mensajeValidar(e: unknown): string {
-  if (statusDe(e) === 429) return 'Demasiados intentos seguidos. Espera un momento y reintenta.';
-  return 'No pudimos validar la LT. Revisa la señal e inténtalo de nuevo.';
+  if (statusDe(e) === 429) return 'Demasiados intentos seguidos. Espere un momento e inténtelo de nuevo.';
+  return 'No pudimos validar la licencia. Revise la señal e inténtelo de nuevo.';
 }
 export function mensajeConfirmar(e: unknown): string {
   const s = statusDe(e); const c = codigoDe(e);
-  if (c === 'LT_ESTADO_NO_CONFIRMABLE') return 'Algunas LT no se pueden confirmar porque ya tienen otro estado. Quítalas de la lista y vuelve a intentar.';
-  if (c === 'LT_YA_EN_ACTA_ORGANISMO') return 'Una de estas LT ya está en un acta de recogida. Quítala y confirma las demás.';
-  if (s === 403) return 'Tu usuario no puede confirmar recogidas. Pide a Operaciones de FLITO que lo haga.';
-  if (s === 422) return 'La firma no se pudo guardar. Bórrala y firma de nuevo.';
-  if (s === 429) return 'Demasiados intentos seguidos. Espera un momento y reintenta.';
-  return 'No pudimos confirmar la recogida. Revisa la señal e inténtalo de nuevo. Lo que escribiste se conserva.';
+  if (c === 'LT_ESTADO_NO_CONFIRMABLE') return 'Algunas licencias no se pueden confirmar porque ya tienen otro estado. Quítelas de la lista e inténtelo de nuevo.';
+  if (c === 'LT_YA_EN_ACTA_ORGANISMO') return 'Una de estas licencias ya está en un acta de recogida. Quítela y confirme las demás.';
+  if (s === 403) return 'Su usuario no puede confirmar recogidas. Pídale a Operaciones de FLITO que lo haga.';
+  if (s === 422) return 'La firma no se pudo guardar. Bórrela y firme de nuevo.';
+  if (s === 429) return 'Demasiados intentos seguidos. Espere un momento e inténtelo de nuevo.';
+  return 'No pudimos confirmar la recogida. Revise la señal e inténtelo de nuevo. Lo que escribió se conserva.';
 }
 
 export const nuevaKey = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);

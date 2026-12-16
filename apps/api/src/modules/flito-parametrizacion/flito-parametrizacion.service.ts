@@ -5,7 +5,7 @@
 // funciones son lecturas/utilidades puras que operan sobre `db`. Las mutaciones con
 // bitácora viven en flito-parametrizacion.routes.ts.
 
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql, type SQL, type AnyColumn } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { clienteVigente } from '../clients/cliente-operable.js';
 import {
@@ -30,8 +30,15 @@ export type OrganismoRow = typeof organismosTransitoConfig.$inferSelect;
  * `Sin clasificar`, una respuesta legítima que significa "nadie ha decidido esto
  * todavía". RN-01 (Impuestos) prohíbe asumir cualquiera de las otras dos.
  */
-export async function modalidadVigente(organismoCodigo: string): Promise<ModalidadOrganismo> {
-  const [vigencia] = await db
+/** Quien lee: la conexión o una transacción abierta (Épica #14713). */
+type Lector = Pick<typeof db, 'select'>;
+
+/**
+ * `lector` (Épica #14713): dentro de la transacción que acaba de abrir una vigencia, leer con el `db` global vería la
+ * anterior desde otra conexión y el arranque no crearía nada, en silencio. `resolverImpuesto` pasa su `tx`.
+ */
+export async function modalidadVigente(organismoCodigo: string, lector: Lector = db): Promise<ModalidadOrganismo> {
+  const [vigencia] = await lector
     .select({ modalidad: flitoOrganismoVigencias.modalidad })
     .from(flitoOrganismoVigencias)
     .where(
@@ -45,6 +52,17 @@ export async function modalidadVigente(organismoCodigo: string): Promise<Modalid
   // Default sin vigencia: AUTOGESTIONADO (salvo que se marque explícitamente "Requiere gestión",
   // FLITO no gestiona los impuestos del organismo).
   return (vigencia?.modalidad as ModalidadOrganismo) ?? ModalidadOrganismo.AUTOGESTIONADO;
+}
+
+/**
+ * Épica #14713 — predicado SQL «el organismo de `columna` autogestiona el impuesto»: hay organismo y NO tiene vigencia
+ * abierta en `requiere_gestion` (sin vigencia = autogestionado, igual que `modalidadVigente`). Lo usan el listado de
+ * trámites (`impuestosAutogestionadoOrganismo`) y el prefiltro del arranque por lotes; una sola definición para los dos.
+ */
+export function organismoAutogestionaSql(columna: AnyColumn | SQL): SQL<boolean> {
+  return sql<boolean>`(${columna} IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM flito_organismo_vigencias v
+    WHERE v.organismo_codigo = ${columna} AND v.hasta IS NULL AND v.modalidad = ${ModalidadOrganismo.REQUIERE_GESTION}))`;
 }
 
 /**

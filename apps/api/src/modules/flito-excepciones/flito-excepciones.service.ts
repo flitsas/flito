@@ -22,11 +22,12 @@
 //      la compuerta. Es correcto —ahora sí falta pagar ese impuesto— pero cambia lo que ve
 //      Operaciones, así que también se advierte.
 
-import { and, eq, isNull } from 'drizzle-orm';
-import { EstadoImpuesto, EstadoSoat } from '@operaciones/shared-types';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { EstadoImpuesto, EstadoSoat, type CodigoErrorMuro } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
-  auditLogs, clients, flitoExcepcionesAutogestion, flitoImpuestos, flitoSoat, flitoTramites, vehicles,
+  auditLogs, clients, flitoExcepcionesAutogestion, flitoImpuestos, flitoLogisticaDocumentos, flitoSoat, flitoTramites,
+  flitoTramiteViajesLogistica, vehicles,
 } from '../../db/schema.js';
 import { modalidadVigente } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import {
@@ -36,6 +37,9 @@ import { exigirClienteOperable } from '../clients/cliente-operable.js';
 import { loggerFor } from '../../shared/logger.js';
 import { soatActualDelVin } from '../flito-soat/flito-soat-actual.js';
 import { exigirTramiteVivo } from '../../shared/tramite-vigente.js';
+// Solo piezas de abajo de Logística (base y candados): el muro de la cuenta importa este servicio, nunca al revés.
+import { pasarAlProveedorVigente } from '../flito-logistica/flito-logistica.base.js';
+import { estadoRecogidaDe, tomarCandadoPool } from '../flito-logistica/flito-logistica-recogida.comun.js';
 
 const log = loggerFor('flito-excepciones');
 
@@ -50,7 +54,30 @@ export const esConceptoExcepcion = (v: unknown): v is ConceptoExcepcion =>
 export const MOTIVO_MINIMO = 5;
 
 export class ExcepcionError extends Error {
+  /** El `codigo` del cuerpo, solo si la pantalla distingue ese caso. */
+  readonly codigo?: string;
   constructor(public status: number, message: string) { super(message); }
+}
+
+/**
+ * ADR-0064: la excepción de logística no se revoca con los documentos del trámite ya en recogida. Clase propia para que el
+ * muro de la cuenta la traduzca a su error; en Trámites sale como cualquier `ExcepcionError`.
+ */
+export class LogisticaEnRecogidaError extends ExcepcionError {
+  constructor() {
+    super(409, 'No se puede revocar la logística de este trámite: sus documentos ya salieron a recogida o ya se gestionaron.');
+  }
+}
+
+/**
+ * ADR-0065 (R22): el trámite tiene viajes adicionales. Fuera de la cuenta nadie los cobraría: la liquidación solo suma los
+ * de la logística que gestiona FLITO. El mismo mensaje y el mismo código en Trámites y en el muro.
+ */
+export class LogisticaConViajesError extends ExcepcionError {
+  override readonly codigo: CodigoErrorMuro = 'CON_VIAJES_ADICIONALES';
+  constructor() {
+    super(409, 'No se puede quitar: el trámite tiene viajes adicionales. Quítelos primero en el detalle del trámite');
+  }
 }
 
 export interface ExcepcionCtx { userId: number; username: string }
@@ -108,6 +135,31 @@ function autogestiona(f: FilaTramite, concepto: ConceptoExcepcion): boolean {
 }
 
 /**
+ * ADR-0064: crea la excepción de logística del trámite, con su fila de auditoría. La usan `desbloquear` (Trámites) y
+ * «Agregar a la cuenta» (el muro de Logística). `null` si ya había una viva: el índice parcial
+ * `idx_flito_excepciones_vigente` lo decide, así que dos peticiones a la vez crean una sola.
+ *
+ * No valida que la compañía autogestione: eso es de `desbloquear`. El muro también agrega trámites de una compañía
+ * encendida, aprobados antes de encenderla. Los documentos que el trámite ya tenga pasan al proveedor vigente, como al
+ * encender la logística de una compañía (ADR-0039 §6.3): si no, su proveedor no los vería.
+ */
+export async function insertarExcepcionLogistica(
+  tx: Tx, e: { tramiteId: string; idFlit: string; motivo: string }, ctx: ExcepcionCtx,
+): Promise<{ id: string; creadoEn: Date } | null> {
+  const [fila] = await tx.insert(flitoExcepcionesAutogestion).values({
+    tramiteId: e.tramiteId, concepto: CONCEPTO_EXCEPCION.LOGISTICA, motivo: e.motivo, creadoPorId: ctx.userId,
+  }).onConflictDoNothing().returning();
+  if (!fila) return null;
+  const D = flitoLogisticaDocumentos;
+  const docs = await tx.select({ id: D.id }).from(D).where(eq(D.tramiteId, e.tramiteId));
+  await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
+  // Logística no tiene registro propio: la excepción por sí sola abre la frontera.
+  await auditEnTx(tx, ctx, e.tramiteId,
+    `Desbloqueo excepcional de logistica en ${e.idFlit}: ${e.motivo} La logística se habilita por la excepción; no crea registro propio.`);
+  return { id: fila.id, creadoEn: fila.createdAt };
+}
+
+/**
  * Desbloquea un concepto para un trámite concreto: crea el registro que la autogestión impidió y lo
  * marca como excepción.
  */
@@ -138,16 +190,15 @@ export async function desbloquear(
 
   return db.transaction(async (tx) => {
     await exigirTramiteVivo(tx, tramiteId); // Épica #14707: un trámite muerto no se desbloquea (409).
-    let detalleRegistro = '';
-
-    if (concepto === CONCEPTO_EXCEPCION.SOAT) {
-      detalleRegistro = await crearSoatExcepcional(tx, f, ctx);
-    } else if (concepto === CONCEPTO_EXCEPCION.IMPUESTO) {
-      detalleRegistro = await crearImpuestoExcepcional(tx, f, ctx);
-    } else {
-      // Logística no tiene registro propio: la excepción por sí sola abre la frontera.
-      detalleRegistro = 'La logística se habilita por la excepción; no crea registro propio.';
+    if (concepto === CONCEPTO_EXCEPCION.LOGISTICA) {
+      const creada = await insertarExcepcionLogistica(tx, { tramiteId, idFlit: f.idFlit, motivo: razon }, ctx);
+      if (!creada) throw new ExcepcionError(409, 'Ese concepto ya está desbloqueado para este trámite');
+      log.info({ tramiteId, idFlit: f.idFlit, concepto }, 'Autogestión desbloqueada excepcionalmente');
+      return { id: creada.id, tramiteId, concepto, motivo: razon, creadoEn: creada.creadoEn.toISOString(), creadoPorNombre: ctx.username };
     }
+    const detalleRegistro = concepto === CONCEPTO_EXCEPCION.SOAT
+      ? await crearSoatExcepcional(tx, f, ctx)
+      : await crearImpuestoExcepcional(tx, f, ctx);
 
     const [e] = await tx.insert(flitoExcepcionesAutogestion).values({
       tramiteId, concepto, motivo: razon, creadoPorId: ctx.userId,
@@ -242,6 +293,27 @@ async function crearImpuestoExcepcional(tx: Tx, f: FilaTramite, ctx: ExcepcionCt
   return 'Impuesto creado en Pendiente: el trámite deja de estar listo para entregar hasta que se pague.';
 }
 
+/**
+ * ADR-0064 (R6): el trámite no sale de la cuenta con sus documentos ya en recogida: alguno fuera de `generado`, o esperado o
+ * recogido en una OT abierta. ADR-0065 (R22): tampoco con viajes adicionales, y se mira después. Se comprueba DENTRO de la
+ * transacción y con dos bloqueos que la sostienen hasta el commit:
+ *   · el candado del pool, que toman «Mandar a recoger», el lote y la recepción por correo antes de mirar el pool;
+ *   · la compañía `FOR NO KEY UPDATE`, que espera a quien la tiene `FOR SHARE`: quien estampa el proveedor (escaneo, extras,
+ *     cierre) y quien registra un viaje. Por eso el conteo no necesita bloquear el trámite.
+ * Mismo orden que el envío: candado → compañía → documentos.
+ */
+async function exigirQueSePuedaQuitar(tx: Tx, tramiteId: string, companiaId: number | null): Promise<void> {
+  await tomarCandadoPool(tx);
+  if (companiaId !== null) await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, companiaId)).for('no key update');
+  const D = flitoLogisticaDocumentos;
+  const docs = await tx.select({ id: D.id, estado: D.estado }).from(D).where(eq(D.tramiteId, tramiteId));
+  if (docs.some((d) => d.estado !== 'generado')) throw new LogisticaEnRecogidaError();
+  if ((await estadoRecogidaDe(tx, docs.map((d) => d.id))).enOt.size) throw new LogisticaEnRecogidaError();
+  const [viaje] = await tx.select({ hay: sql<number>`1` }).from(flitoTramiteViajesLogistica)
+    .where(eq(flitoTramiteViajesLogistica.tramiteId, tramiteId)).limit(1);
+  if (viaje) throw new LogisticaConViajesError();
+}
+
 /** Deshace un desbloqueo. El registro creado se marca como no excepcional y vuelve a quedar fuera. */
 export async function revocar(
   tramiteId: string, concepto: ConceptoExcepcion, motivo: string, ctx: ExcepcionCtx,
@@ -262,6 +334,7 @@ export async function revocar(
   const f = await cargarTramite(tramiteId);
 
   await db.transaction(async (tx) => {
+    if (concepto === CONCEPTO_EXCEPCION.LOGISTICA) await exigirQueSePuedaQuitar(tx, tramiteId, f.companiaId);
     if (concepto === CONCEPTO_EXCEPCION.SOAT && f.soatId) {
       await tx.update(flitoSoat).set({ excepcionAutogestion: false, updatedAt: new Date() })
         .where(eq(flitoSoat.id, f.soatId));
@@ -270,9 +343,12 @@ export async function revocar(
       await tx.update(flitoImpuestos).set({ excepcionAutogestion: false, updatedAt: new Date() })
         .where(eq(flitoImpuestos.tramiteId, tramiteId));
     }
-    await tx.update(flitoExcepcionesAutogestion).set({
+    // Solo si sigue viva: otra petición pudo revocarla después de leerla (el segundo clic responde 404 y no audita).
+    const revocadas = await tx.update(flitoExcepcionesAutogestion).set({
       revocadoEn: new Date(), revocadoPorId: ctx.userId, revocadoMotivo: razon,
-    }).where(eq(flitoExcepcionesAutogestion.id, vigente.id));
+    }).where(and(eq(flitoExcepcionesAutogestion.id, vigente.id), isNull(flitoExcepcionesAutogestion.revocadoEn)))
+      .returning({ id: flitoExcepcionesAutogestion.id });
+    if (!revocadas.length) throw new ExcepcionError(404, 'Ese concepto no está desbloqueado para este trámite');
 
     await auditEnTx(tx, ctx, tramiteId, `Revocado el desbloqueo de ${concepto} en ${f.idFlit}: ${razon}`);
   });

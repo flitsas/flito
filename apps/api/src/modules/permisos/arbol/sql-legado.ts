@@ -36,6 +36,16 @@ export const NACIDOS_DESPUES_DE_0239: ReadonlySet<string> = new Set([
   ITEM_DR_FLIT,
   // Épica #14590: los ítems de la Torre de Control, sembrados por la 0303.
   ...ITEMS_TORRE_ARBOL,
+  // Épica #14548 (ADR-0051): el ítem del visor de consumo de IA, sembrado por la 0321 (sus acciones ya están arriba).
+  'pagina.ia_consumo',
+  // Épica #14596, bloque 6 (D7): el ítem de procesos automáticos, sembrado por la 0336 (sus acciones ya están arriba).
+  'pagina.procesos_automaticos',
+  // Épica #14712 (ADR-0060): los ítems del envío de soportes, sembrados por la 0346 (sus acciones ya están arriba).
+  'pagina.flito_envios', 'pagina.flito_envios_config',
+  // Épica #14911 (ADR-0061): el ítem de la ficha «Cliente 360», sembrado por la 0351 (sus acciones ya están arriba).
+  'pagina.flito_clientes_360',
+  // Épica #14911 (ADR-0061, PR b): los ítems de informes, sembrados por la 0354 (sus acciones ya están arriba).
+  'pagina.flito_informes', 'pagina.flito_informes_modelos',
   // HU #14110: opcional de `accion.logistica.ver_actas`; su `padre_codigo` lo siembra la 0281 (la 0238 ya está aplicada).
   'logistica.actas.ver_documento_firmante',
   // HU #14110: opcional de `accion.mi_ruta.escanear`; su `padre_codigo` lo siembra también la 0281.
@@ -54,6 +64,15 @@ export const NACIDOS_DESPUES_DE_0239: ReadonlySet<string> = new Set([
   'logistica.documento.dejar_pendiente',
   // HU #14335: opcional de `accion.clientes.ver`; su `padre_codigo` lo siembra la 0294.
   'parametrizacion.proveedores.historial',
+  // Épica #15021 (ADR-0062): opcionales de `accion.logistica.ver_consola`; su `padre_codigo` lo siembra la 0360.
+  'logistica.recogida.ver',
+  'logistica.recogida.operar',
+  'logistica.recogida.asignar',
+  // Épica #15021 (bloque 4): opcionales de `accion.logistica.ver_consola`; su `padre_codigo` lo siembra la 0366.
+  'logistica.direcciones.ver',
+  'logistica.direcciones.gestionar',
+  // Épica #15021 (N2): opcional de `accion.logistica.despachar_entregar_devolver`; su `padre_codigo` lo siembra la 0368.
+  'logistica.flit.recibir',
 ]);
 
 /** Operación de ítem antiguo → ítem, ordenado (lo que lee la 0239 y el pliegue del test). */

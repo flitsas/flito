@@ -11,6 +11,7 @@
 process.env.TZ = 'UTC';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { nombreMotivoViaje } from '@operaciones/shared-types';
 import { getTableName } from 'drizzle-orm';
 import { chain } from '../helpers/db.js';
 
@@ -413,6 +414,33 @@ describe('calcular — qué bloquea el sellado', () => {
   });
 });
 
+// Épica #14713 (ADR-0056, decisión 1): un `pendiente` que «No aplica» no se paga y no bloquea; verificar/sin factura sí.
+describe('calcular — condición del impuesto (Épica #14713)', () => {
+  const pendiente = (over: Record<string, unknown>) => filaCompleta({
+    impuestoEstado: 'pendiente', impuestoValorPagado: null,
+    tipoServicio: 'Particular', cilindraje: null, claseEnListaBlanca: false, facturaVentaFlitId: 'FV-1', ...over,
+  });
+  it('moto de 125 cc o menos → valor nulo, no bloquea, origen «No aplica: …»', async () => {
+    selectMock.mockReturnValueOnce(chain([pendiente({ claseEnListaBlanca: true, cilindraje: '124.59' })]));
+    const c = await calcular('t1');
+    expect(c.impuesto).toEqual({ valor: null, bloquea: false, origen: 'No aplica: moto de 125 cc o menos' });
+    expect(c.faltantes.some((f) => /Impuesto/.test(f))).toBe(false);
+  });
+  it('servicio público → no bloquea', async () => {
+    selectMock.mockReturnValueOnce(chain([pendiente({ tipoServicio: 'PUBLICO', facturaVentaFlitId: null })]));
+    const c = await calcular('t1');
+    expect(c.impuesto).toEqual({ valor: null, bloquea: false, origen: 'No aplica: servicio público' });
+  });
+  it('verificar y sin factura siguen bloqueando', async () => {
+    selectMock.mockReturnValueOnce(chain([pendiente({ claseEnListaBlanca: true, cilindraje: 'N/A' })]));
+    expect((await calcular('t1')).impuesto.bloquea).toBe(true);
+    selectMock.mockReturnValueOnce(chain([pendiente({ facturaVentaFlitId: null })]));
+    const c = await calcular('t1');
+    expect(c.impuesto.bloquea).toBe(true);
+    expect(c.faltantes).toContain('Impuesto en estado "pendiente"');
+  });
+});
+
 describe('calcular — redondeo', () => {
   it('el GMF se redondea a dos decimales', async () => {
     selectMock.mockReturnValueOnce(chain([filaCompleta({ soatValorPagado: '333333', impuestoValorPagado: null, impuestoId: null, derechoValor: '1' })]));
@@ -807,11 +835,13 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
       origen: 'Tarifa genérica + 2 viajes adicionales',
       viajes: [
         {
-          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivo: 'devolucion',
+          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Devolución',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: null, registradoPorNombre: 'Luis', registradoEn: '2026-09-10T14:00:00.000Z',
         },
         {
-          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivo: 'otro',
+          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Otro',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: 'Recogida en otra sede', registradoPorNombre: 'Marta', registradoEn: '2026-09-11T09:30:00.000Z',
         },
       ],
@@ -824,6 +854,21 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     expect(c.valorGmf).toBe(Math.round(940000 * 0.004 * 100) / 100);
     expect(c.total).toBe(943760);
     expect(c.faltantes).toEqual([]);
+  });
+
+  it('R14 (ADR-0065): con causal del catálogo y quién lo hizo se cobra lo mismo; el sello congela los dos', async () => {
+    tarifaLogistica35();
+    const deB3 = { motivo: null, motivoId: 'causal-1', motivoNombreCatalogo: 'Segunda visita' };
+    encolarCalculo({}, [
+      viaje({ ...deB3, gestor: 'proveedor', proveedorId: 'prov-1', proveedorNombre: 'Mensajería Demo', transportadora: null }),
+      { ...VIAJE_MANUAL, ...deB3, gestor: 'tercero', proveedorId: null, proveedorNombre: null, transportadora: 'Envíos del Sur' },
+    ]);
+    const c = await calcular('t1');
+    expect([c.logistica.valor, c.logistica.totalViajes, c.total]).toEqual([90000, 3, 943760]); // lo mismo que AC1
+    expect(c.logistica.viajes).toMatchObject([
+      { motivoId: 'causal-1', motivoNombre: 'Segunda visita', gestor: 'proveedor', proveedorNombre: 'Mensajería Demo', transportadora: null },
+      { motivoId: 'causal-1', motivoNombre: 'Segunda visita', gestor: 'tercero', proveedorNombre: null, transportadora: 'Envíos del Sur' },
+    ]);
   });
 
   it('el snapshot de cada viaje NO lleva el id del actor (solo su nombre)', async () => {
@@ -966,11 +1011,13 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
       origenValor: 'tarifa', diferencia: null,
       viajes: [
         {
-          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivo: 'devolucion',
+          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Devolución',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: null, registradoPorNombre: 'Luis', registradoEn: '2026-09-10T14:00:00.000Z',
         },
         {
-          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivo: 'otro',
+          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Otro',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: 'Recogida en otra sede', registradoPorNombre: 'Marta', registradoEn: '2026-09-11T09:30:00.000Z',
         },
       ],
@@ -1097,6 +1144,7 @@ describe('leer una liquidación sellada — la logística sale del detalle y nun
       .mockReturnValueOnce(chain([{ idFlit: 'FLIT-1' }]));
     const dto = await liquidacionDe('t1');
     expect(dto!.logistica.viajes).toEqual(snapshot);
+    expect(nombreMotivoViaje(dto!.logistica.viajes![0]!)).toBe('Devolución'); // R28: un sello de antes de B3 se lee igual
     expect(dto!.logistica.valor).toBe(70000);
     expect(dto!.logistica.totalViajes).toBe(2);
     // DOS consultas y ninguna más: la liquidación y el idFlit. Una tercera sería la tabla de viajes.

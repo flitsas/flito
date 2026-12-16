@@ -1,5 +1,5 @@
 import {
-  CODIGO_TRAMITE_NO_VIGENTE, MOTIVOS_DESCARTE, type AvisosUsuarioRespuesta, type MarcarAvisosVistosRespuesta, type MotivoDescarte,
+  CODIGO_TRAMITE_NO_VIGENTE, MOTIVOS_DESCARTE, type MotivoDescarte,
 } from '@operaciones/shared-types';
 import type {
   BolsaDetalleDto, BolsaResumenDto, CierreBolsaTransitoDto, MovimientoTransitoDto, BuscarBolsasDto, CrearBolsaDto, EditarBolsaDto,
@@ -18,6 +18,13 @@ import type {
 import type {
   ContextoCambioSoporte, CuerpoEliminarSoporte, DocumentoAnterior, ErrorCambioSoporte, EstadoCambioSoportes, EvidenciaSoporte,
   RespuestaCambioSoporte,
+} from '@operaciones/shared-types';
+import type {
+  AvisosEnvioSoportesRespuesta, BandejaEnvioSoportesRespuesta, BuscarBandejaEnvioSoportesBody,
+  CambiarEstadoConfigEnvioSoportesBody, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
+  CorreosCompaniaEnvioSoportesRespuesta, EnviarSoportesRespuesta, EnviosTramiteEnvioSoportesRespuesta,
+  GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta, ProbarEnvioSoportesRespuesta,
+  ReenviarSoportesRespuesta, UsuariosPruebaEnvioSoportesRespuesta,
 } from '@operaciones/shared-types';
 
 const BASE = '/api';
@@ -68,7 +75,7 @@ function topeDeTiempo(pedido?: number): number {
   return Math.min(pedido, TIMEOUT_MAX_MS);
 }
 
-function getToken(): string | null {
+export function getToken(): string | null {
   return localStorage.getItem('token');
 }
 
@@ -91,12 +98,82 @@ export type SessionEndReason = 'invalidated' | 'expired';
 
 function endSession(reason: SessionEndReason): void {
   clearToken();
+  limpiarDatosDeCampo(false);
   try {
     sessionStorage.setItem('auth:end-reason', reason);
     const current = window.location.pathname + window.location.search;
     if (!current.startsWith('/login')) sessionStorage.setItem('auth:redirect', current);
   } catch { /* sessionStorage no disponible */ }
   window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
+}
+
+/**
+ * N3: marca de «el borrado de los datos de campo de un cierre de sesión no terminó». Su valor es la hora de ese cierre
+ * (N7): la purga pendiente borra solo lo creado hasta ella, nunca lo de una sesión que entró después.
+ */
+const PURGA_CAMPO_PENDIENTE = 'purgaCampoPendiente';
+
+/** N7: tope de la espera de la purga pendiente al iniciar sesión. Vencido, se entra igual y la purga ya no borra. */
+export const ESPERA_PURGA_AL_ENTRAR_MS = 3_000;
+
+/** La marca de un borrado a medias (la hora de su cierre de sesión), o `null` si no hay. */
+function marcaPurgaCampo(): string | null {
+  try {
+    return localStorage.getItem(PURGA_CAMPO_PENDIENTE);
+  } catch {
+    return null;
+  }
+}
+
+/** Quita la marca solo si sigue siendo `marca`: la de un cierre de sesión posterior es otra y se queda. */
+function quitarMarcaPurga(marca: string): void {
+  try {
+    if (localStorage.getItem(PURGA_CAMPO_PENDIENTE) === marca) localStorage.removeItem(PURGA_CAMPO_PENDIENTE);
+  } catch { /* localStorage no disponible */ }
+}
+
+/**
+ * Datos de campo del mensajero en el celular (Épica #15021, P8 y PT6). Con el 401 solo se borra la ruta guardada: la cola
+ * y los conflictos son del mismo usuario y se envían cuando vuelva a entrar. Al cerrar sesión se borra todo, firmas
+ * incluidas, sin esperar: el cierre no aguarda al borrado. Import dinámico: `offlineQueue` no entra al chunk de /login.
+ *
+ * N3: el cierre deja la marca, con su hora, ANTES de empezar a borrar y la quita solo si el borrado terminó. Si el import
+ * o la BD fallan, la marca queda y `completarPurgaCampo` termina el borrado al arrancar sin sesión o al iniciar sesión.
+ */
+export function limpiarDatosDeCampo(cierreExplicito: boolean): void {
+  const marca = String(Date.now());
+  if (cierreExplicito) {
+    try { localStorage.setItem(PURGA_CAMPO_PENDIENTE, marca); } catch { /* localStorage no disponible */ }
+  }
+  import('./offlineQueue')
+    .then((m) => (cierreExplicito ? m.purgarDatosDeCampo().then(() => quitarMarcaPurga(marca)) : m.borrarRutaGuardada()))
+    .catch(() => { /* sin IndexedDB no hay nada que borrar; con la marca puesta se termina después */ });
+}
+
+/**
+ * N3 y N7: termina el borrado que dejó a medias un cierre de sesión, si quedó su marca. Devuelve una promesa que se puede
+ * esperar y que nunca rechaza. Borra solo lo creado hasta ese cierre y solo sin sesión (`completarPurgaPendiente`): si
+ * vuelve a fallar, o si encuentra una sesión, la marca queda para el siguiente arranque o inicio de sesión.
+ *
+ * `topeMs` (al iniciar sesión, antes de poner el token): la espera se corta ahí y el login sigue. La purga que llegue
+ * después a la BD ya encuentra el token y no borra nada, así que no queda borrando detrás de la sesión nueva.
+ */
+export function completarPurgaCampo(topeMs?: number): Promise<void> {
+  const marca = marcaPurgaCampo();
+  if (marca === null) return Promise.resolve();
+  const purga = import('./offlineQueue')
+    .then((m) => m.completarPurgaPendiente(Number(marca)))
+    .then((borro) => { if (borro) quitarMarcaPurga(marca); })
+    .catch(() => { /* el import o la BD fallaron: la marca queda */ });
+  if (!topeMs) return purga;
+  let reloj = 0;
+  const corte = new Promise<void>((resolve) => { reloj = window.setTimeout(resolve, topeMs); });
+  return Promise.race([purga, corte]).finally(() => window.clearTimeout(reloj));
+}
+
+/** «Iniciar sesión» del aviso de cambios sin enviar (PT2): la sesión ya venció; se cierra como un 401. */
+export function cerrarSesionVencida(): void {
+  endSession('expired');
 }
 
 /** Lee y limpia el motivo de fin de sesión (consumido una vez por Login). */
@@ -288,6 +365,9 @@ async function pedirYLeer<T>(path: string, opts: RequestInit, alRecibir?: Gancho
     if (/^\/users\/\d+\/password$/.test(path) && /contraseña actual/i.test(backendMsg)) {
       throw new ApiError(401, backendMsg);
     }
+    // EXCEPCIÓN 4 (Épica #15021, X5): la baja del push sale DESPUÉS del cierre de sesión explícito, con el token que se
+    // tomó antes de borrarlo. Su 401 no cierra nada: la sesión ya se cerró, y otra que se abra mientras no se toca.
+    if (path === '/flito/avisos/push/suscripciones/baja') throw new ApiError(401, backendMsg);
     // El backend distingue "Sesión invalidada…" (permisos cambiados por admin) del
     // resto (token expirado/ inválido). Mapeamos a un motivo legible para Login.
     endSession(/invalidad/i.test(backendMsg) ? 'invalidated' : 'expired');
@@ -498,6 +578,19 @@ export const api = {
     });
     return { blob, nombre };
   },
+  /**
+   * `getBlobNamed` + entrega al navegador (Épica #14713, bloque 6): la descarga individual de la factura de
+   * venta desde el detalle del trámite. Devuelve el nombre con el que se guardó, para anunciarlo.
+   */
+  downloadNamed: async (
+    path: string,
+    respaldo: string,
+    aceptaNombre?: (nombre: string) => boolean,
+  ): Promise<string> => {
+    const { blob, nombre } = await api.getBlobNamed(path, respaldo, aceptaNombre);
+    entregarArchivo(blob, nombre);
+    return nombre;
+  },
   /** POST que devuelve un PDF/blob (p.ej. generación de documentos legales) y lo descarga. */
   downloadPost: async (path: string, filename: string, body?: unknown) => {
     const blob = await request<Blob>('POST', path, body);
@@ -692,16 +785,7 @@ export const impuestosApi = {
       motivo?.trim() ? { motivo: motivo.trim() } : undefined),
 };
 
-/**
- * Avisos del usuario (Épica #14707, módulo `flito-avisos`): las solicitudes de SOAT/impuesto que se retiraron
- * porque FLIT anuló o revocó su trámite. Sin query: el servidor lee el usuario del token (también con enlace).
- * «Marcar visto» manda la lista EXACTA de ids mostrados, no «todos»: un retiro que llegó después de pintar el
- * aviso no se oculta sin haberse visto.
- */
-export const avisosApi = {
-  listar: () => api.get<AvisosUsuarioRespuesta>('/flito/avisos'),
-  marcarVisto: (ids: string[]) => api.post<MarcarAvisosVistosRespuesta>('/flito/avisos/visto', { ids }),
-};
+// Avisos del usuario (Épica #14707 y #15021): `lib/avisosApi.ts` (delta X4), fuera del chunk de /login.
 
 // ── Bolsas: catálogo (HU #13901, contrato de la HU #13900) ─────────────────────
 //
@@ -730,6 +814,17 @@ export const bolsasApi = {
     api.get<CierreBolsaTransitoDto[]>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`),
   cerrarMesTransito: (bolsaId: string, periodo: string) =>
     api.post<CierreBolsaTransitoDto>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`, { periodo }),
+  // Bug #15068: recuperación de movimientos del mes (tránsito y compañía; el servidor decide por la bolsa).
+  recuperarPreview: (bolsaId: string, body: import('@operaciones/shared-types').RecuperacionPreviewRequest) =>
+    api.post<import('@operaciones/shared-types').RecuperacionPreviewDto>(
+      `/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/recuperar/preview`, body),
+  recuperarAplicar: (bolsaId: string, body: import('@operaciones/shared-types').RecuperacionAplicarRequest) =>
+    api.post<import('@operaciones/shared-types').RecuperacionAplicarDto>(
+      `/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/recuperar/aplicar`, body),
+  /** URL prefirmada de vida corta del soporte de un movimiento: se pide AL CLIC, no al renderizar. */
+  archivoMovimiento: (movimientoId: string, aplicado: boolean) =>
+    api.get<import('@operaciones/shared-types').ArchivoMovimientoDto>(
+      `/flito/comprobantes/movimientos-bolsa/${encodeURIComponent(movimientoId)}/archivo?aplicado=${aplicado ? 1 : 0}`),
 };
 
 // ── Bolsas de COMPAÑÍA por `/:companiaId/*` (Bug #14815) ─────────────────────────────────────────
@@ -811,4 +906,38 @@ export const torreOperativaApi = {
     api.post<InventarioEstadoTorre>('/flito/torre/tableros/operativa/inventario', { filtro, organismo }),
   soportes: (filtro: FiltroTorre) =>
     api.post<SoportesFaltantesTorre>('/flito/torre/tableros/operativa/soportes', { filtro }),
+};
+
+// ---------------------------------------------------------------------------
+// Envío de soportes por correo (Épica #14712, bloques 3–5). HTTP en `/api/flito/envio-soportes`; contrato en
+// `packages/shared-types/src/flito-envio-soportes.ts`. Regla 14: la placa/ID FLIT de la bandeja viaja en el BODY
+// (`POST …/bandeja/buscar`); en la URL solo ids numéricos de compañía y uuids de trámite/aviso.
+// ---------------------------------------------------------------------------
+const ENVIOS = '/flito/envio-soportes';
+
+export const envioSoportesApi = {
+  bandeja: (filtros: BuscarBandejaEnvioSoportesBody) =>
+    api.post<BandejaEnvioSoportesRespuesta>(`${ENVIOS}/bandeja/buscar`, filtros),
+  avisos: () => api.get<AvisosEnvioSoportesRespuesta>(`${ENVIOS}/avisos`),
+  reconocerAviso: (id: string) => api.post<void>(`${ENVIOS}/avisos/${encodeURIComponent(id)}/reconocer`),
+  enviar: (companiaId: number, tramiteIds: string[]) =>
+    api.post<EnviarSoportesRespuesta>(`${ENVIOS}/enviar`, { companiaId, tramiteIds }),
+  probar: (companiaId: number, tramiteId: string) =>
+    api.post<ProbarEnvioSoportesRespuesta>(`${ENVIOS}/probar`, { companiaId, tramiteId }),
+  reenviar: (tramiteId: string) => api.post<ReenviarSoportesRespuesta>(`${ENVIOS}/reenviar`, { tramiteId }),
+  enviosTramite: (tramiteId: string) =>
+    api.get<EnviosTramiteEnvioSoportesRespuesta>(`${ENVIOS}/tramites/${encodeURIComponent(tramiteId)}/envios`),
+  companias: () => api.get<CompaniasConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/companias`),
+  usuariosPrueba: () => api.get<UsuariosPruebaEnvioSoportesRespuesta>(`${ENVIOS}/config/usuarios-prueba`),
+  config: (companiaId: number) => api.get<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}`),
+  guardarConfig: (companiaId: number, body: GuardarConfigEnvioSoportesBody) =>
+    api.put<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}`, body),
+  cambiarEstado: (companiaId: number, body: CambiarEstadoConfigEnvioSoportesBody) =>
+    api.post<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/estado`, body),
+  historial: (companiaId: number) =>
+    api.get<HistorialConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/historial?limite=100`),
+  correosCompania: (companiaId: number) =>
+    api.get<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`),
+  guardarCorreosCompania: (companiaId: number, correos: string[]) =>
+    api.put<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`, { correos }),
 };

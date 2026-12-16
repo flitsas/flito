@@ -20,13 +20,15 @@ import FlitModalHorizontal from '../../../flit/FlitModalHorizontal';
 import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
-import { esAccionable } from '../tiposTramites';
+import { impuestoSolicitable, puedeSolicitarSoportes } from '../tiposTramites';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
   EtiquetaFuente, Seccion, SeccionHistorial,
 } from './SeccionesDetalle';
 import SeccionSoportes from './SeccionSoportes';
+import SeccionEnvios from './SeccionEnvios';
+import { FN_ENVIOS } from '../../envios/enviosUi';
 import PanelEstadoTramite from './PanelEstadoTramite';
 
 /** Acciones del bloque Vehículo, ya filtradas por permiso en la página. Ausente = el usuario no tiene la función. */
@@ -34,12 +36,11 @@ export interface AccionesDetalle {
   soat?: (tramiteId: string) => void;
   impuestos?: (tramiteId: string) => void;
   ambos?: (tramiteId: string) => void;
-  entregar?: (tramiteId: string) => void;
 }
 
 const SECCIONES = [
   ['vehiculo', 'Vehículo'], ['resumen', 'Resumen'], ['propietario', 'Propietario y gestora'],
-  ['soportes', 'Soportes'], ['costos', 'Costos y facturación'], ['historial', 'Historial'],
+  ['soportes', 'Soportes'], ['envios', 'Envíos'], ['costos', 'Costos y facturación'], ['historial', 'Historial'],
 ] as const;
 type ClaveSeccion = typeof SECCIONES[number][0];
 
@@ -47,7 +48,7 @@ type ClaveSeccion = typeof SECCIONES[number][0];
 const AVISO_MUERTO = {
   anulado: {
     titulo: 'Trámite anulado en FLIT',
-    texto: 'Este trámite se anuló en FLIT, por eso en FLITO ya no tiene acciones: no se puede solicitar SOAT ni impuestos, ni entregar. Si tenía un SOAT o un impuesto en curso, se descartó y salió de su cola.',
+    texto: 'Este trámite se anuló en FLIT, por eso en FLITO ya no tiene acciones: no se puede solicitar SOAT ni impuestos, ni incluir en un lote para FLIT 2. Si tenía un SOAT o un impuesto en curso, se descartó y salió de su cola.',
   },
   revocado: {
     titulo: 'Trámite revocado en FLIT',
@@ -78,6 +79,8 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
   const [nonce, setNonce] = useState(0);
   const [conteoSoportes, setConteoSoportes] = useState<number | null>(null);
   const [activa, setActiva] = useState<ClaveSeccion>('vehiculo');
+  // Épica #14712: la confirmación de «Reenviar» de la sección Envíos va encima; la trampa de foco se le cede.
+  const [dialogoEnvios, setDialogoEnvios] = useState(false);
   const vigencia = fila.vigenciaTramite;
   const muerto = vigencia !== 'vigente';
 
@@ -142,13 +145,19 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
     </Seccion>
   );
 
-  const accionable = esAccionable(fila);
-  const botones = accionable ? ([
-    ['soat', 'Solicitar SOAT', acciones.soat],
-    ['impuestos', 'Solicitar Impuestos', acciones.impuestos],
-    ['ambos', 'Solicitar ambos', acciones.ambos],
-    ['entregar', 'Entregar', acciones.entregar],
-  ] as const).filter(([, , fn]) => !!fn) : [];
+  // Solicitar (SOAT/impuestos) por estado que habilita soportes. Épica #14782: «Entregar» se retiró (lote para FLIT 2).
+  const soportesOk = puedeSolicitarSoportes(fila);
+  // Épica #14713: sin impuesto solicitable (sin registro, autogestionado, no habilitado o ya en curso), «Solicitar
+  // Impuestos» y «Solicitar ambos» desaparecen (ausencia, no deshabilitado: «ambos» solo mandaría el SOAT y el
+  // nombre mentiría). «Solicitar SOAT» sigue.
+  const impuestoBloqueado = !impuestoSolicitable(fila);
+  const botones = ([
+    ['soat', 'Solicitar SOAT', acciones.soat, soportesOk],
+    ['impuestos', 'Solicitar Impuestos', acciones.impuestos, soportesOk],
+    ['ambos', 'Solicitar ambos', acciones.ambos, soportesOk],
+  ] as const)
+    .filter(([clave, , fn, ok]) => ok && !!fn && !(impuestoBloqueado && (clave === 'impuestos' || clave === 'ambos')))
+    .map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
   const navBtn = claseBoton('ghost', 'sm');
   const aviso = muerto ? AVISO_MUERTO[vigencia === 'revocado' ? 'revocado' : 'anulado'] : null;
 
@@ -190,7 +199,7 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
       contenidoRef={contenidoRef}
       onScrollContenido={alDesplazar}
       onClose={nav.cerrar}
-      trampaActiva={!suspendido}
+      trampaActiva={!suspendido && !dialogoEnvios}
     >
       {aviso && (
         <div ref={avisoRef} tabIndex={-1} className="rounded-[9px] outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--kit-azul)]">
@@ -198,11 +207,12 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
         </div>
       )}
       <BloqueVehiculo id={sid('vehiculo')} fila={fila} detalle={detalle} errorAccion={muerto ? null : errorAccion}
+        errorDetalle={!!error} onReintentarDetalle={() => setNonce((n) => n + 1)}
         acciones={botones.length > 0 ? (
           <div className="acciones-fila">
             {botones.map(([k, rotulo, fn]) => (
               <button key={k} type="button" disabled={enProceso} onClick={() => fn!(fila.tramiteId)}
-                className={claseBoton(k === 'entregar' ? 'primary' : 'secondary', 'sm')}>{rotulo}</button>
+                className={claseBoton('secondary', 'sm')}>{rotulo}</button>
             ))}
           </div>
         ) : undefined} />
@@ -213,6 +223,9 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
         puedeVer={hasFuncion('tramites.tramite.ver_soportes')}
         puedeDescargar={hasFuncion('tramites.soportes.descargar')}
         onConteo={setConteoSoportes} placa={fila.vehiculo.placa} />
+      <SeccionEnvios key={`e-${fila.tramiteId}`} id={sid('envios')} tramiteId={fila.tramiteId} idFlit={fila.idFlit}
+        puedeVer={hasFuncion(FN_ENVIOS.registro)} puedeReenviar={hasFuncion(FN_ENVIOS.reenviar)}
+        puedeVerConfig={hasFuncion(FN_ENVIOS.configVer)} onDialogo={setDialogoEnvios} />
       {bloqueDetalle('costos', 'Costos y facturación', (d) => <ContenidoCostos d={d} />)}
       <SeccionHistorial key={`h-${fila.tramiteId}`} id={sid('historial')} tramiteId={fila.tramiteId}
         puedeVer={hasFuncion('tramites.tramite.ver_historial')} />

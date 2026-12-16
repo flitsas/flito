@@ -1,6 +1,6 @@
 // FLITO Tablero (Fase 5 P4). Verifica que resumen() agrega los conteos (por estado con filtro de
-// autogestión, revisiones pendientes, sin clasificar, retenidos, estancados, diferencias, compuerta).
-// drizzle + compuerta.listar mockeados.
+// autogestión, revisiones pendientes, sin clasificar, retenidos, estancados, diferencias). drizzle mockeado.
+// Épica #14782 (ADR-0057): el KPI de la compuerta («habilitados para entregar») se retiró con «Entregar».
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
@@ -15,8 +15,6 @@ vi.mock('../../src/db/client.js', () => ({
   getPoolStats: vi.fn(),
 }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
-const listarCompuertaMock = vi.fn().mockResolvedValue([{}, {}]); // 2 habilitados, sin tocar BD
-vi.mock('../../src/modules/flito-compuerta/flito-compuerta.service.js', () => ({ listar: listarCompuertaMock }));
 
 // RN-TRA-B2: el umbral de borrador sale de `flito_torre_umbrales`; aquí se fija para no alterar el orden de los select.
 const diasBorradorMock = vi.fn().mockResolvedValue(9);
@@ -28,7 +26,7 @@ vi.mock('../../src/modules/flito-tramites/flito-tramites.borrador.js', async (or
 const { resumen } = await import('../../src/modules/flito-tablero/flito-tablero.service.js');
 const { default: tableroRoutes } = await import('../../src/modules/flito-tablero/flito-tablero.routes.js');
 
-beforeEach(() => { selectMock.mockReset(); listarCompuertaMock.mockClear().mockResolvedValue([{}, {}]); });
+beforeEach(() => { selectMock.mockReset(); });
 
 describe('resumen — agrega los indicadores de Operaciones', () => {
   it('mapea conteos por estado y deriva estancados/diferencias', async () => {
@@ -55,7 +53,7 @@ describe('resumen — agrega los indicadores de Operaciones', () => {
     expect(r.revisionesPendientes).toEqual({ soat: 2, impuestos: 1 });
     expect(r.diferenciasDeValor).toBe(1);
     expect(r.estancados).toEqual({ soat: 0, impuestos: 3 });
-    expect(r.compuertaHabilitados).toBe(2);
+    expect(r).not.toHaveProperty('compuertaHabilitados');
     expect(r.alertas).toEqual({
       borrador_5d: 5, sin_aprobar_ans: 7, soat_sin_gestion: 2, impuesto_sin_gestion: 1,
     });

@@ -1,0 +1,626 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Torre de control del cliente por enlace sin login (Épica #14682).
+  Spec: docs/ux/flito-torre-cliente-publica.md · Diseño: docs/diseno/epica-14682-torre-cliente-enlace.md · ADR-0058.
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=… · Tema: oscuro por defecto, &tema=claro.
+  Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Torre de control · FLITO (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css?v=7">
+</head>
+<body class="kit-cuerpo">
+
+<!-- ============ BARRA PÚBLICA (LayoutPublico) ============ -->
+<header class="barra" data-kit="barra-publica" data-vista="lleno desglose servicios cargando error invalido inactiva sindatos bloqueerror rangoinvalido alertascero detalle detallecargando detallevaciobusqueda detalleerror toast">
+  <span class="barra__marca">
+    <img class="logo logo--claro" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+    <img class="logo logo--oscuro" src="../../../apps/web/public/kit/logo-oscuro.svg" alt="FLIT">
+    <span class="barra__producto">Torre de control</span>
+  </span>
+  <div class="barra__acciones">
+    <button class="tema-kit" id="btn-tema" type="button" aria-pressed="true" aria-label="Tema oscuro" data-tip="Cambiar entre tema claro y oscuro"></button>
+  </div>
+</header>
+
+<main id="contenido" class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Torre del cliente ·
+    <a href="?vista=lleno">tablero</a> ·
+    <a href="?vista=detalle">detalle</a> · <a href="?vista=detallecargando">detalle cargando</a> · <a href="?vista=detallevaciobusqueda">detalle sin coincidencias</a> · <a href="?vista=detalleerror">detalle error</a> ·
+    <a href="?vista=cargando">cargando</a> · <a href="?vista=error">error</a> · <a href="?vista=invalido">enlace no válido</a> · <a href="?vista=inactiva">inactiva</a> · <a href="?vista=sindatos">sin datos</a> ·
+    <a href="?vista=bloqueerror">error de bloque</a> · <a href="?vista=rangoinvalido">rango inválido</a> · <a href="?vista=alertascero">alertas en cero</a> · <a href="?vista=toast">toast</a> ·
+    <a href="?vista=admin">admin</a> · <a href="?vista=adminnueva">admin sin activar</a> · <a href="?vista=admininactiva">admin inactiva</a> · <a href="?vista=adminconfirmar">admin regenerar</a> · <a href="?vista=adminerror">admin error</a> ·
+    <a href="?vista=lleno&amp;tema=claro">claro</a>
+  </nav>
+
+  <!-- ============ CABECERA ============ -->
+  <div class="page-header kit-header--sin-ilus" data-kit="cabecera" data-vista="lleno desglose servicios bloqueerror rangoinvalido alertascero detalle detallecargando detallevaciobusqueda detalleerror toast">
+    <div class="page-header__texto">
+      <h1>Transportes Demo S.A.S.</h1>
+      <p>Del 1 al 9 de diciembre de 2026: <strong>180 trámites aprobados y 420 creados</strong>. La mitad se aprobó en 6 días o menos.<br>Toque cualquier cifra para ver qué trámites la forman.</p>
+      <div class="fila" style="margin-top:var(--space-8)">
+        <span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Torre activa</span>
+        <button class="enlace-btn" type="button" aria-expanded="false" aria-controls="concesion">Concesión: 4 compañías <span class="chev" aria-hidden="true">▾</span></button>
+        <span class="nota">Actualizado hoy a las 10:42</span>
+      </div>
+      <p class="concesion-lista" id="concesion" hidden>Transportes Demo S.A.S. (cabeza) · Demo Norte Uno · Demo Norte Dos · Demo Norte Tres</p>
+    </div>
+    <div class="page-header__acciones">
+      <button class="btn" type="button" data-variante="primario"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg> Descargar Excel</button>
+    </div>
+  </div>
+
+  <!-- Cabecera: inactiva -->
+  <div class="page-header kit-header--sin-ilus" data-vista="inactiva">
+    <div class="page-header__texto">
+      <h1>Transportes Demo S.A.S.</h1>
+      <div class="fila" style="margin-top:var(--space-8)"><span class="kit-etiqueta" data-tono="neutro"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Torre inactiva</span></div>
+    </div>
+  </div>
+  <!-- Cabecera: sin datos -->
+  <div class="page-header kit-header--sin-ilus" data-vista="sindatos">
+    <div class="page-header__texto">
+      <h1>Transportes Demo S.A.S.</h1>
+      <div class="fila" style="margin-top:var(--space-8)"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Torre activa</span></div>
+    </div>
+  </div>
+  <!-- Cabecera: error / no válido (sin nombre) -->
+  <div class="page-header kit-header--sin-ilus" data-vista="error invalido">
+    <div class="page-header__texto"><h1>Torre de control</h1></div>
+  </div>
+  <!-- Cabecera: cargando -->
+  <div class="page-header kit-header--sin-ilus" data-vista="cargando" role="status" aria-busy="true" aria-label="Cargando la torre de control">
+    <div class="page-header__texto pila">
+      <div class="kit-esqueleto" style="width:22rem;max-width:100%;height:1.6em"></div>
+      <div class="kit-esqueleto" style="width:16rem;max-width:100%;height:1em"></div>
+    </div>
+  </div>
+
+  <!-- ============ PERIODO ============ -->
+  <section class="card pila" aria-label="Periodo" data-vista="lleno desglose servicios bloqueerror rangoinvalido alertascero toast cargando">
+    <div class="fila">
+      <div class="campo"><label for="f-desde">Desde</label><input id="f-desde" class="control" type="date" value="2026-12-01" max="2026-12-09"></div>
+      <div class="campo" data-vista="lleno desglose servicios bloqueerror alertascero toast cargando"><label for="f-hasta">Hasta</label><input id="f-hasta" class="control" type="date" value="2026-12-09" max="2026-12-09"></div>
+      <div class="campo" data-vista="rangoinvalido"><label for="f-hasta-x">Hasta</label><input id="f-hasta-x" class="control" type="date" value="2026-11-20" aria-invalid="true" aria-describedby="err-rango" style="border-color:var(--flit-danger, #d64545)"></div>
+      <div class="campo tc-campo-atajos"><span class="kit-etiqueta-campo" id="lbl-atajos" style="font-size:var(--text-caption);color:var(--color-text-secondary)">Atajos</span>
+        <div class="kit-segmentado tc-atajos" role="group" aria-labelledby="lbl-atajos">
+          <button class="chip chip--sm" type="button" aria-pressed="true">Este mes</button>
+          <button class="chip chip--sm" type="button" aria-pressed="false">Mes anterior</button>
+          <button class="chip chip--sm" type="button" aria-pressed="false">Últimos 6 meses</button>
+          <button class="chip chip--sm" type="button" aria-pressed="false">Este año</button>
+        </div>
+      </div>
+    </div>
+    <p class="pie-gris" data-vista="lleno desglose servicios bloqueerror alertascero toast cargando">Se compara con el periodo anterior: 1 – 9 nov 2026.</p>
+    <p id="err-rango" class="pie-gris" data-vista="rangoinvalido" style="color:var(--flit-danger-ink, var(--color-text-primary))">⚠ La fecha "Desde" es posterior a "Hasta". Corrija una de las dos.</p>
+  </section>
+  <div class="kit-alerta" data-tono="info" role="status" data-vista="rangoinvalido"><span>Las cifras corresponden al último periodo válido: 1 – 9 dic 2026.</span></div>
+
+  <!-- ============ ALERTAS DE HOY ============ -->
+  <div class="tc-seccion" data-vista="lleno bloqueerror rangoinvalido toast alertascero"><h2>Alertas de hoy</h2><span>Lo que pide atención hoy · no depende del periodo</span></div>
+  <div class="tc-alertas" data-vista="lleno bloqueerror rangoinvalido toast">
+    <div class="card tc-alerta" data-tono="danger">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="M12 9v4M12 16v.01"/></svg></span><span class="tc-alerta__cifra">14</span></div>
+      <span class="tc-alerta__titulo">SOAT sin soporte</span>
+      <span class="tc-alerta__frase">Más de 24 horas sin el soporte de compra.</span>
+      <span class="kit-etiqueta" data-tono="danger" style="align-self:flex-start"><span class="kit-etiqueta__punto"></span>Crítico</span>
+      <button class="enlace-btn abre-detalle" type="button" style="align-self:flex-start">Ver cuáles →</button>
+    </div>
+    <div class="card tc-alerta" data-tono="warn">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span><span class="tc-alerta__cifra">12</span></div>
+      <span class="tc-alerta__titulo">Borradores abandonados</span>
+      <span class="tc-alerta__frase">Más de 5 días en borrador.</span>
+      <span class="kit-etiqueta" data-tono="warn" style="align-self:flex-start"><span class="kit-etiqueta__punto"></span>Atención</span>
+      <button class="enlace-btn abre-detalle" type="button" style="align-self:flex-start">Ver cuáles →</button>
+    </div>
+    <div class="card tc-alerta" data-tono="warn">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 21V10l8-6 8 6v11"/><path d="M9 21v-6h6v6"/></svg></span><span class="tc-alerta__cifra">9</span></div>
+      <span class="tc-alerta__titulo">Radicados sin respuesta</span>
+      <span class="tc-alerta__frase">Más de 2 días sin respuesta del organismo de tránsito.</span>
+      <span class="kit-etiqueta" data-tono="warn" style="align-self:flex-start"><span class="kit-etiqueta__punto"></span>Atención</span>
+      <button class="enlace-btn abre-detalle" type="button" style="align-self:flex-start">Ver cuáles →</button>
+    </div>
+    <div class="card tc-alerta" data-tono="warn">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span><span class="tc-alerta__cifra">7</span></div>
+      <span class="tc-alerta__titulo">SOAT por vencer</span>
+      <span class="tc-alerta__frase">Vencen en los próximos 30 días.</span>
+      <span class="kit-etiqueta" data-tono="warn" style="align-self:flex-start"><span class="kit-etiqueta__punto"></span>Atención</span>
+      <button class="enlace-btn abre-detalle" type="button" style="align-self:flex-start">Ver cuáles →</button>
+    </div>
+    <div class="card tc-alerta" data-tono="ok">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></span><span class="tc-alerta__cifra">0</span></div>
+      <span class="tc-alerta__titulo">Impuestos sin soporte</span>
+      <span class="tc-alerta__frase">Al día: ninguno pasa de 24 horas.</span>
+    </div>
+    <div class="card tc-alerta" data-tono="ok">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></span><span class="tc-alerta__cifra">0</span></div>
+      <span class="tc-alerta__titulo">Aprobados sin soporte de pago</span>
+      <span class="tc-alerta__frase">Al día: todos tienen sus soportes.</span>
+    </div>
+    <div class="card tc-alerta" data-tono="ok">
+      <div class="tc-alerta__cabeza"><span class="kit-disco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></span><span class="tc-alerta__cifra">0</span></div>
+      <span class="tc-alerta__titulo">Trámites retenidos</span>
+      <span class="tc-alerta__frase">Al día: ninguno detenido por una novedad.</span>
+    </div>
+  </div>
+  <section class="card pila" data-vista="alertascero">
+    <p class="det-def">Hoy ninguna alerta pasa su límite. Si algo se atasca, aparecerá aquí.</p>
+  </section>
+  <div class="tc-alertas" data-vista="cargando" aria-hidden="true">
+    <div class="kit-esqueleto" style="height:150px"></div><div class="kit-esqueleto" style="height:150px"></div><div class="kit-esqueleto" style="height:150px"></div><div class="kit-esqueleto" style="height:150px"></div><div class="kit-esqueleto" style="height:150px"></div><div class="kit-esqueleto" style="height:150px"></div><div class="kit-esqueleto" style="height:150px"></div>
+  </div>
+
+  <!-- ============ TABLERO ============ -->
+  <div class="pila" data-vista="lleno bloqueerror rangoinvalido alertascero toast">
+    <div class="tc-seccion"><h2>Cómo va el periodo</h2><span>1 – 9 dic 2026 · comparado con 1 – 9 nov 2026</span></div>
+    <div class="tc-kpis">
+      <div class="card tc-kpi">
+        <div class="tc-kpi__cabeza"><span>Trámites creados</span><button class="enlace-btn abre-detalle" type="button">Ver cuáles →</button></div>
+        <span class="tc-kpi__cifra">420</span>
+        <span class="tc-kpi__var">▲ 12 % frente al periodo anterior (375)</span>
+        <svg class="tc-spark" viewBox="0 0 200 44" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--kit-azul)" stroke-width="2" stroke-linejoin="round" points="0,8.8 25,9.4 50,13.6 75,6.4 100,10 125,12.4 150,5.2 175,7.6"/><polyline fill="none" stroke="var(--kit-azul)" stroke-width="2" stroke-dasharray="4 4" points="175,7.6 200,34.6"/></svg>
+        <button class="enlace-btn enlace-btn--secundario" type="button" aria-expanded="false" aria-controls="def-k1">¿Cómo se calcula? <span class="chev" aria-hidden="true">▾</span></button>
+        <p class="kpi-exp__definicion" id="def-k1" hidden>Trámites creados en el periodo elegido. La línea punteada es hoy, que aún no termina.</p>
+      </div>
+      <div class="card tc-kpi">
+        <div class="tc-kpi__cabeza"><span>Trámites aprobados</span><button class="enlace-btn abre-detalle" type="button">Ver cuáles →</button></div>
+        <span class="tc-kpi__cifra">180</span>
+        <span class="tc-kpi__var">▼ 4 % frente al periodo anterior (188)</span>
+        <svg class="tc-spark" viewBox="0 0 200 44" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--kit-turquesa)" stroke-width="2" stroke-linejoin="round" points="0,22 25,12.1 50,40 75,18.4 100,20.2 125,23.8 150,16.6 175,13"/><polyline fill="none" stroke="var(--kit-turquesa)" stroke-width="2" stroke-dasharray="4 4" points="175,13 200,31.9"/></svg>
+        <button class="enlace-btn enlace-btn--secundario" type="button" aria-expanded="false" aria-controls="def-k2">¿Cómo se calcula? <span class="chev" aria-hidden="true">▾</span></button>
+        <p class="kpi-exp__definicion" id="def-k2" hidden>Trámites cuya aprobación cae en el periodo, sin importar cuándo se crearon.</p>
+      </div>
+      <div class="card tc-kpi">
+        <div class="tc-kpi__cabeza"><span>Tasa de aprobación</span><button class="enlace-btn abre-detalle" type="button">Ver cuáles →</button></div>
+        <span class="tc-kpi__cifra">43 <small>%</small></span>
+        <span class="tc-kpi__var">▼ 3 puntos frente al periodo anterior (46 %)</span>
+        <svg class="tc-spark" viewBox="0 0 200 44" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--kit-verde)" stroke-width="2" stroke-linejoin="round" points="0,29.2 25,18.4 50,25.6 75,14.8 100,22 125,18.4 150,25.6 175,22 200,22"/></svg>
+        <button class="enlace-btn enlace-btn--secundario" type="button" aria-expanded="false" aria-controls="def-k3">¿Cómo se calcula? <span class="chev" aria-hidden="true">▾</span></button>
+        <p class="kpi-exp__definicion" id="def-k3" hidden>De los 420 creados en el periodo, los 180 que ya están aprobados.</p>
+      </div>
+      <div class="card tc-kpi">
+        <div class="tc-kpi__cabeza"><span>Tiempo a aprobación</span><button class="enlace-btn abre-detalle" type="button">Ver cuáles →</button></div>
+        <span class="tc-kpi__cifra">6 <small>días · 9 de cada 10 en 14</small></span>
+        <span class="tc-kpi__var">▼ 1 día frente al periodo anterior (7)</span>
+        <svg class="tc-spark" viewBox="0 0 200 44" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--kit-amarillo)" stroke-width="2" stroke-linejoin="round" points="0,13 25,22 50,13 75,22 100,22 125,31 150,22 175,22 200,22"/></svg>
+        <button class="enlace-btn enlace-btn--secundario" type="button" aria-expanded="false" aria-controls="def-k4">¿Cómo se calcula? <span class="chev" aria-hidden="true">▾</span></button>
+        <p class="kpi-exp__definicion" id="def-k4" hidden>Días entre la creación y la aprobación de los aprobados en el periodo. La mitad tardó 6 días o menos.</p>
+      </div>
+      <div class="card tc-kpi">
+        <div class="tc-kpi__cabeza"><span>En curso hoy <span class="chip-foto">Hoy</span></span><button class="enlace-btn abre-detalle" type="button">Ver cuáles →</button></div>
+        <span class="tc-kpi__cifra">312</span>
+        <div class="tc-apilada" role="img" aria-label="Enviado al organismo 98, Radicado 87, Entregado 51, En revisión 50, Borrador 26"><span style="width:31%;background:var(--kit-azul)"></span><span style="width:28%;background:var(--kit-turquesa)"></span><span style="width:16%;background:var(--kit-amarillo)"></span><span style="width:16%;background:var(--kit-naranja)"></span><span style="width:9%;background:var(--kit-gris)"></span></div>
+        <ul class="tc-leyenda">
+          <li><i style="background:var(--kit-azul)"></i>Enviado al organismo <button class="celda-btn" type="button">98</button></li>
+          <li><i style="background:var(--kit-turquesa)"></i>Radicado <button class="celda-btn" type="button">87</button></li>
+          <li><i style="background:var(--kit-amarillo)"></i>Entregado <button class="celda-btn" type="button">51</button></li>
+          <li><i style="background:var(--kit-naranja)"></i>En revisión <button class="celda-btn" type="button">50</button></li>
+          <li><i style="background:var(--kit-gris)"></i>Borrador <button class="celda-btn" type="button">26</button></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tc-2-1">
+      <section class="card" aria-labelledby="t-tend">
+        <div class="card__cabeza"><div><h2 id="t-tend">Creados vs. aprobados por día</h2><p>Toque una barra para ver sus trámites. El 9 de diciembre va hasta hoy.</p></div></div>
+        <div class="grafico" data-kit="barras">
+          <svg viewBox="0 0 560 250" role="img" aria-label="Trámites creados y aprobados por día del 1 al 9 de diciembre. Las cifras están en la tabla «Ver las cifras».">
+            <g><line x1="34" x2="560" y1="214" y2="214" class="grafico__guia"/><text x="26" y="218" text-anchor="end" class="grafico__eje">0</text></g>
+            <g><line x1="34" x2="560" y1="150.7" y2="150.7" class="grafico__guia"/><text x="26" y="154.7" text-anchor="end" class="grafico__eje">20</text></g>
+            <g><line x1="34" x2="560" y1="87.3" y2="87.3" class="grafico__guia"/><text x="26" y="91.3" text-anchor="end" class="grafico__eje">40</text></g>
+            <g><line x1="34" x2="560" y1="24" y2="24" class="grafico__guia"/><text x="26" y="28" text-anchor="end" class="grafico__eje">60</text></g>
+            <g fill="var(--kit-azul)">
+              <rect class="barra-clic" x="46.9" y="49.3" width="20" height="164.7" rx="3"/><rect class="barra-clic" x="104.7" y="52.5" width="20" height="161.5" rx="3"/><rect class="barra-clic" x="162.5" y="74.7" width="20" height="139.3" rx="3"/><rect class="barra-clic" x="220.3" y="36.7" width="20" height="177.3" rx="3"/><rect class="barra-clic" x="278.1" y="55.7" width="20" height="158.3" rx="3"/><rect class="barra-clic" x="335.9" y="68.3" width="20" height="145.7" rx="3"/><rect class="barra-clic" x="393.7" y="30.3" width="20" height="183.7" rx="3"/><rect class="barra-clic" x="451.5" y="43" width="20" height="171" rx="3"/><rect class="barra-clic" x="509.3" y="185.5" width="20" height="28.5" rx="3"/>
+            </g>
+            <g fill="var(--kit-turquesa)">
+              <rect class="barra-clic" x="70.9" y="150.7" width="20" height="63.3" rx="3"/><rect class="barra-clic" x="128.7" y="115.8" width="20" height="98.2" rx="3"/><rect class="barra-clic" x="244.3" y="138" width="20" height="76" rx="3"/><rect class="barra-clic" x="302.1" y="144.3" width="20" height="69.7" rx="3"/><rect class="barra-clic" x="359.9" y="157" width="20" height="57" rx="3"/><rect class="barra-clic" x="417.7" y="131.7" width="20" height="82.3" rx="3"/><rect class="barra-clic" x="475.5" y="119" width="20" height="95" rx="3"/><rect class="barra-clic" x="533.3" y="185.5" width="20" height="28.5" rx="3"/>
+            </g>
+            <g class="valor" text-anchor="middle">
+              <text class="valor" x="56.9" y="44.3">52</text><text class="valor" x="114.7" y="47.5">51</text><text class="valor" x="172.5" y="69.7">44</text><text class="valor" x="230.3" y="31.7">56</text><text class="valor" x="288.1" y="50.7">50</text><text class="valor" x="345.9" y="63.3">46</text><text class="valor" x="403.7" y="25.3">58</text><text class="valor" x="461.5" y="38">54</text><text class="valor" x="519.3" y="180.5">9</text>
+              <text class="valor" x="80.9" y="145.7">20</text><text class="valor" x="138.7" y="110.8">31</text><text class="valor" x="196.5" y="209">0</text><text class="valor" x="254.3" y="133">24</text><text class="valor" x="312.1" y="139.3">22</text><text class="valor" x="369.9" y="152">18</text><text class="valor" x="427.7" y="126.7">26</text><text class="valor" x="485.5" y="114">30</text><text class="valor" x="543.3" y="180.5">9</text>
+            </g>
+            <g><text x="68.9" y="232" text-anchor="middle" class="grafico__eje">1</text><text x="126.7" y="232" text-anchor="middle" class="grafico__eje">2</text><text x="184.5" y="232" text-anchor="middle" class="grafico__eje">3</text><text x="242.3" y="232" text-anchor="middle" class="grafico__eje">4</text><text x="300.1" y="232" text-anchor="middle" class="grafico__eje">5</text><text x="357.9" y="232" text-anchor="middle" class="grafico__eje">6</text><text x="415.7" y="232" text-anchor="middle" class="grafico__eje">7</text><text x="473.5" y="232" text-anchor="middle" class="grafico__eje">8</text><text x="531.3" y="232" text-anchor="middle" class="grafico__eje">9*</text></g>
+          </svg>
+          <ul class="leyenda"><li><i style="background:var(--kit-azul)"></i>Creados</li><li><i style="background:var(--kit-turquesa)"></i>Aprobados</li></ul>
+        </div>
+        <button class="enlace-btn enlace-btn--secundario" type="button" aria-expanded="false" aria-controls="cifras-tend">Ver las cifras <span class="chev" aria-hidden="true">▾</span></button>
+        <div class="tabla-wrap kit-matriz" id="cifras-tend" hidden data-modo="matriz" style="margin-top:var(--space-8)">
+          <table class="matriz" aria-label="Cifras de la gráfica. Cada número abre su lista.">
+            <thead><tr><th scope="col">Día</th><th scope="col" class="derecha">1</th><th scope="col" class="derecha">2</th><th scope="col" class="derecha">3</th><th scope="col" class="derecha">4</th><th scope="col" class="derecha">5</th><th scope="col" class="derecha">6</th><th scope="col" class="derecha">7</th><th scope="col" class="derecha">8</th><th scope="col" class="derecha">9</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Creados</th><td class="num"><button class="celda-btn" type="button">52</button></td><td class="num"><button class="celda-btn" type="button">51</button></td><td class="num"><button class="celda-btn" type="button">44</button></td><td class="num"><button class="celda-btn" type="button">56</button></td><td class="num"><button class="celda-btn" type="button">50</button></td><td class="num"><button class="celda-btn" type="button">46</button></td><td class="num"><button class="celda-btn" type="button">58</button></td><td class="num"><button class="celda-btn" type="button">54</button></td><td class="num"><button class="celda-btn" type="button">9</button></td></tr>
+              <tr><th scope="row">Aprobados</th><td class="num"><button class="celda-btn" type="button">20</button></td><td class="num"><button class="celda-btn" type="button">31</button></td><td class="num"><span class="celda-cero">—</span></td><td class="num"><button class="celda-btn" type="button">24</button></td><td class="num"><button class="celda-btn" type="button">22</button></td><td class="num"><button class="celda-btn" type="button">18</button></td><td class="num"><button class="celda-btn" type="button">26</button></td><td class="num"><button class="celda-btn" type="button">30</button></td><td class="num"><button class="celda-btn" type="button">9</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-avance">
+        <div class="card__cabeza"><div><h2 id="t-avance">Avance de los trámites creados</h2><p>De los creados en el periodo, cuántos llegan a cada paso.</p></div></div>
+        <div class="tc-paso">
+          <div class="tc-paso__cab"><span>Creados</span><button class="celda-btn" type="button">420</button></div>
+          <div class="tc-paso__barra" style="width:100%"></div>
+        </div>
+        <p class="tc-paso__nota">74 % ya se radicó ante el organismo</p>
+        <div class="tc-paso">
+          <div class="tc-paso__cab"><span>Radicados</span><button class="celda-btn" type="button">310</button></div>
+          <div class="tc-paso__barra" style="width:74%;background:var(--kit-turquesa)"></div>
+        </div>
+        <p class="tc-paso__nota">58 % de los radicados ya está aprobado</p>
+        <div class="tc-paso">
+          <div class="tc-paso__cab"><span>Aprobados</span><button class="celda-btn" type="button">180</button></div>
+          <div class="tc-paso__barra" style="width:43%;background:var(--kit-verde)"></div>
+        </div>
+        <p class="pie-gris">De cada 100 creados, 74 ya se radicaron y 43 ya están aprobados.</p>
+      </section>
+    </div>
+
+    <div class="tc-2-1">
+      <section class="card" aria-labelledby="t-org">
+        <div class="card__cabeza"><div><h2 id="t-org">Por organismo de tránsito</h2><p>Bello tiene la respuesta más lenta (9 días); Medellín, el mayor rechazo (4 %).</p></div>
+          <button class="enlace-btn enlace-btn--secundario" type="button" aria-expanded="false" aria-controls="def-org">¿Cómo se calcula? <span class="chev" aria-hidden="true">▾</span></button></div>
+        <p class="det-def" id="def-org" hidden>«% rechazo»: rechazados entre aprobados más rechazados; el número abre los rechazados. «Días de respuesta»: la mitad de los aprobados en ese organismo tuvo respuesta en este número de días o menos.</p>
+        <div class="tabla-wrap kit-matriz" data-kit="tabla" data-modo="matriz">
+          <table class="matriz" aria-label="Trámites por organismo de tránsito. Cada número abre su lista.">
+            <thead><tr><th scope="col">Organismo</th><th scope="col" class="derecha">Creados</th><th scope="col" class="derecha">Hoy</th><th scope="col" class="derecha">Aprobados</th><th scope="col" class="derecha">% rechazo</th><th scope="col" class="derecha">Días de respuesta</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Medellín</th><td class="num"><span class="fila" style="justify-content:flex-end;flex-wrap:nowrap"><span class="tc-mini" style="width:72px"><span style="width:100%"></span></span><button class="celda-btn" type="button">210</button></span></td><td class="num"><button class="celda-btn" type="button">6</button></td><td class="num"><button class="celda-btn" type="button">88</button></td><td class="num"><button class="celda-btn" type="button">4 %</button></td><td class="num">5</td></tr>
+              <tr><th scope="row">Envigado</th><td class="num"><span class="fila" style="justify-content:flex-end;flex-wrap:nowrap"><span class="tc-mini" style="width:72px"><span style="width:63%"></span></span><button class="celda-btn" type="button">132</button></span></td><td class="num"><button class="celda-btn" type="button">3</button></td><td class="num"><button class="celda-btn" type="button">61</button></td><td class="num"><button class="celda-btn" type="button">2 %</button></td><td class="num">4</td></tr>
+              <tr><th scope="row">Bello</th><td class="num"><span class="fila" style="justify-content:flex-end;flex-wrap:nowrap"><span class="tc-mini" style="width:72px"><span style="width:31%"></span></span><button class="celda-btn" type="button">66</button></span></td><td class="num"><span class="celda-cero">—</span></td><td class="num"><button class="celda-btn" type="button">31</button></td><td class="num"><span class="celda-cero">—</span></td><td class="num"><strong>9</strong></td></tr>
+              <tr><th scope="row">Sin organismo</th><td class="num"><span class="fila" style="justify-content:flex-end;flex-wrap:nowrap"><span class="tc-mini" style="width:72px"><span style="width:6%"></span></span><button class="celda-btn" type="button">12</button></span></td><td class="num"><span class="celda-cero">—</span></td><td class="num"><span class="celda-cero">—</span></td><td class="num"><span class="celda-cero">—</span></td><td class="num">—</td></tr>
+              <tr class="fila-total"><th scope="row">Total</th><td class="num"><button class="celda-btn" type="button">420</button></td><td class="num"><button class="celda-btn" type="button">9</button></td><td class="num"><button class="celda-btn" type="button">180</button></td><td class="num"><button class="celda-btn" type="button">3 %</button></td><td class="num">6</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-ant">
+        <div class="card__cabeza"><div><h2 id="t-ant">Antigüedad de lo en curso</h2><p>42 de los 312 en curso llevan más de 15 días en su estado.</p></div><span class="chip-foto">Hoy</span></div>
+        <div data-vista="lleno rangoinvalido alertascero toast" class="pila">
+          <div class="tc-apilada" aria-hidden="true"><span style="width:32%;background:var(--kit-verde)"></span><span style="width:33%;background:var(--kit-turquesa)"></span><span style="width:21%;background:var(--kit-amarillo)"></span><span style="width:8%;background:var(--kit-naranja)"></span><span style="width:6%;background:var(--kit-rojo)"></span></div>
+          <div class="tc-filas">
+            <div class="tc-fila"><span>0–2 días</span><span class="tc-mini" style="--tc-color:var(--kit-verde)"><span style="width:97%"></span></span><button class="celda-btn" type="button">101</button><span class="num-hoy">32 %</span></div>
+            <div class="tc-fila"><span>3–7 días</span><span class="tc-mini" style="--tc-color:var(--kit-turquesa)"><span style="width:100%"></span></span><button class="celda-btn" type="button">104</button><span class="num-hoy">33 %</span></div>
+            <div class="tc-fila"><span>8–15 días</span><span class="tc-mini" style="--tc-color:var(--kit-amarillo)"><span style="width:62%"></span></span><button class="celda-btn" type="button">65</button><span class="num-hoy">21 %</span></div>
+            <div class="tc-fila"><span>16–30 días</span><span class="tc-mini" style="--tc-color:var(--kit-naranja)"><span style="width:23%"></span></span><button class="celda-btn" type="button">24</button><span class="num-hoy">8 %</span></div>
+            <div class="tc-fila"><span>Más de 30 días</span><span class="tc-mini" style="--tc-color:var(--kit-rojo)"><span style="width:17%"></span></span><button class="celda-btn" type="button">18</button><span class="num-hoy">6 %</span></div>
+          </div>
+        </div>
+        <div class="kit-alerta" data-tono="danger" role="alert" data-vista="bloqueerror">
+          <span style="flex:1">No pudimos cargar este bloque. Intente de nuevo.</span>
+          <button class="btn secondary sm" type="button">Reintentar</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="tc-4">
+      <section class="card pila" aria-labelledby="t-est">
+        <div class="card__cabeza"><div><h2 id="t-est">Por estado</h2><p>Dónde están hoy los creados en el periodo.</p></div></div>
+        <div class="tc-filas">
+          <div class="tc-fila tc-fila--cab"><span></span><span></span><span>Periodo</span><span>Hoy</span></div>
+          <div class="tc-fila"><span>Aprobado</span><span class="tc-mini" style="--tc-color:var(--kit-verde)"><span style="width:100%"></span></span><button class="celda-btn" type="button">180</button><span class="celda-cero">—</span></div>
+          <div class="tc-fila"><span>Pendiente de documentos</span><span class="tc-mini"><span style="width:34%"></span></span><button class="celda-btn" type="button">61</button><button class="celda-btn num-hoy" type="button">3</button></div>
+          <div class="tc-fila"><span>Borrador</span><span class="tc-mini"><span style="width:23%"></span></span><button class="celda-btn" type="button">41</button><button class="celda-btn num-hoy" type="button">4</button></div>
+          <div class="tc-fila"><span>Enviado al organismo</span><span class="tc-mini"><span style="width:22%"></span></span><button class="celda-btn" type="button">40</button><span class="celda-cero">—</span></div>
+          <div class="tc-fila"><span>Entregado</span><span class="tc-mini"><span style="width:19%"></span></span><button class="celda-btn" type="button">35</button><span class="celda-cero">—</span></div>
+          <div class="tc-fila"><span>Radicado</span><span class="tc-mini"><span style="width:17%"></span></span><button class="celda-btn" type="button">30</button><button class="celda-btn num-hoy" type="button">2</button></div>
+          <div class="tc-fila"><span>En revisión</span><span class="tc-mini"><span style="width:11%"></span></span><button class="celda-btn" type="button">20</button><span class="celda-cero">—</span></div>
+          <div class="tc-fila"><span>Anulado</span><span class="tc-mini" style="--tc-color:var(--kit-gris)"><span style="width:4%"></span></span><button class="celda-btn" type="button">8</button><span class="celda-cero">—</span></div>
+          <div class="tc-fila"><span>Rechazado</span><span class="tc-mini" style="--tc-color:var(--kit-rojo)"><span style="width:3%"></span></span><button class="celda-btn" type="button">5</button><span class="celda-cero">—</span></div>
+        </div>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-tipo">
+        <div class="card__cabeza"><div><h2 id="t-tipo">Por tipo de trámite</h2><p>Traspaso es el 40 % de lo creado.</p></div></div>
+        <div class="tc-filas">
+          <div class="tc-fila tc-fila--cab"><span></span><span></span><span>Periodo</span><span>Hoy</span></div>
+          <div class="tc-fila"><span>Traspaso</span><span class="tc-mini"><span style="width:100%"></span></span><button class="celda-btn" type="button">168</button><button class="celda-btn num-hoy" type="button">4</button></div>
+          <div class="tc-fila"><span>Matrícula inicial</span><span class="tc-mini"><span style="width:62%"></span></span><button class="celda-btn" type="button">104</button><button class="celda-btn num-hoy" type="button">3</button></div>
+          <div class="tc-fila"><span>Levantamiento de prenda</span><span class="tc-mini"><span style="width:43%"></span></span><button class="celda-btn" type="button">72</button><button class="celda-btn num-hoy" type="button">1</button></div>
+          <div class="tc-fila"><span>Traslado de cuenta</span><span class="tc-mini"><span style="width:27%"></span></span><button class="celda-btn" type="button">46</button><button class="celda-btn num-hoy" type="button">1</button></div>
+          <div class="tc-fila"><span>Duplicado de placas</span><span class="tc-mini"><span style="width:18%"></span></span><button class="celda-btn" type="button">30</button><span class="celda-cero">—</span></div>
+        </div>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-gestor">
+        <div class="card__cabeza"><div><h2 id="t-gestor">Por gestor</h2><p>Creados y aprobados por cada gestor de FLITO.</p></div></div>
+        <div class="tc-filas">
+          <div class="tc-fila tc-fila--cab"><span></span><span></span><span>Creados</span><span>Aprob.</span></div>
+          <div class="tc-fila"><span>Gestor Demo 1</span><span><span class="tc-mini"><span style="width:100%"></span></span><span class="tc-mini" style="--tc-color:var(--kit-turquesa)"><span style="width:44%"></span></span></span><button class="celda-btn" type="button">140</button><button class="celda-btn" type="button">62</button></div>
+          <div class="tc-fila"><span>Gestor Demo 2</span><span><span class="tc-mini"><span style="width:84%"></span></span><span class="tc-mini" style="--tc-color:var(--kit-turquesa)"><span style="width:36%"></span></span></span><button class="celda-btn" type="button">118</button><button class="celda-btn" type="button">51</button></div>
+          <div class="tc-fila"><span>Gestor Demo 3</span><span><span class="tc-mini"><span style="width:66%"></span></span><span class="tc-mini" style="--tc-color:var(--kit-turquesa)"><span style="width:29%"></span></span></span><button class="celda-btn" type="button">92</button><button class="celda-btn" type="button">40</button></div>
+          <div class="tc-fila"><span>Gestor Demo 4</span><span><span class="tc-mini"><span style="width:39%"></span></span><span class="tc-mini" style="--tc-color:var(--kit-turquesa)"><span style="width:15%"></span></span></span><button class="celda-btn" type="button">54</button><button class="celda-btn" type="button">21</button></div>
+          <div class="tc-fila"><span>Sin gestor</span><span><span class="tc-mini"><span style="width:11%"></span></span><span class="tc-mini" style="--tc-color:var(--kit-turquesa)"><span style="width:4%"></span></span></span><button class="celda-btn" type="button">16</button><button class="celda-btn" type="button">6</button></div>
+        </div>
+        <ul class="tc-leyenda"><li><i style="background:var(--kit-azul)"></i>Creados</li><li><i style="background:var(--kit-turquesa)"></i>Aprobados</li></ul>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-conc">
+        <div class="card__cabeza"><div><h2 id="t-conc">Por compañía de la concesión</h2><p>Demo Norte Uno aporta el 43 % de lo creado.</p></div></div>
+        <div class="tc-apilada" aria-hidden="true"><span style="width:43%;background:var(--kit-azul)"></span><span style="width:29%;background:var(--kit-turquesa)"></span><span style="width:17%;background:var(--kit-amarillo)"></span><span style="width:11%;background:var(--kit-naranja)"></span></div>
+        <div class="tc-filas">
+          <div class="tc-fila tc-fila--cab"><span>Compañía</span><span></span><span>Creados</span><span>Aprob.</span></div>
+          <div class="tc-fila"><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--kit-azul);margin-right:6px"></i>Demo Norte Uno</span><span></span><button class="celda-btn" type="button">180</button><button class="celda-btn" type="button">80</button></div>
+          <div class="tc-fila"><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--kit-turquesa);margin-right:6px"></i>Demo Norte Dos</span><span></span><button class="celda-btn" type="button">120</button><button class="celda-btn" type="button">50</button></div>
+          <div class="tc-fila"><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--kit-amarillo);margin-right:6px"></i>Demo Norte Tres</span><span></span><button class="celda-btn" type="button">70</button><button class="celda-btn" type="button">30</button></div>
+          <div class="tc-fila"><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--kit-naranja);margin-right:6px"></i>Transportes Demo S.A.S.</span><span></span><button class="celda-btn" type="button">50</button><button class="celda-btn" type="button">20</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="tc-seccion"><h2>SOAT, impuestos y derechos de tránsito</h2><span>Lo que FLITO gestiona para su flota</span></div>
+    <div class="tc-3">
+      <section class="card pila" aria-labelledby="t-soat">
+        <div class="card__cabeza"><div><h2 id="t-soat">SOAT</h2><p>Pagados en el periodo y vigencia según el RUNT.</p></div></div>
+        <span class="tc-cifra-grande"><button class="celda-btn" type="button" style="font-size:inherit">64</button><small>pagados</small></span>
+        <div class="tc-apilada" aria-hidden="true"><span style="width:94%;background:var(--kit-verde)"></span><span style="width:2%;background:var(--kit-rojo)"></span><span style="width:4%;background:var(--kit-amarillo)"></span></div>
+        <ul class="tc-leyenda">
+          <li><i style="background:var(--kit-verde)"></i>Vigentes <button class="celda-btn" type="button">301</button></li>
+          <li><i style="background:var(--kit-rojo)"></i>Sin registro <button class="celda-btn" type="button">6</button></li>
+          <li><i style="background:var(--kit-amarillo)"></i>Sin verificar <button class="celda-btn" type="button">12</button></li>
+        </ul>
+        <h3 class="area-titulo">Vencen en las próximas semanas</h3>
+        <div class="tc-semanas">
+          <div><button class="celda-btn" type="button">3</button><i style="height:56px"></i>14 – 20 dic</div>
+          <div><button class="celda-btn" type="button">2</button><i style="height:37px"></i>21 – 27 dic</div>
+          <div><button class="celda-btn" type="button">2</button><i style="height:37px"></i>28 dic – 3 ene</div>
+        </div>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-imp">
+        <div class="card__cabeza"><div><h2 id="t-imp">Impuestos vehiculares</h2><p>Estado de las solicitudes y novedades abiertas.</p></div><span class="chip-foto">Hoy</span></div>
+        <div class="tc-tiles">
+          <div class="tc-tile"><button class="celda-btn" type="button">22</button><span>Pendiente de pago</span></div>
+          <div class="tc-tile"><button class="celda-btn" type="button">140</button><span>Pagado</span></div>
+          <div class="tc-tile"><button class="celda-btn" type="button">9</button><span>Con novedad</span></div>
+        </div>
+        <h3 class="area-titulo">9 con novedad</h3>
+        <ul class="lista-fila">
+          <li><span class="lista-fila__texto"><strong>Diferencia en el valor</strong><small>El valor liquidado no coincide con el de la secretaría.</small></span><button class="celda-btn" type="button">5</button></li>
+          <li><span class="lista-fila__texto"><strong>Dirección por confirmar</strong><small>No se puede pagar hasta confirmarla.</small></span><button class="celda-btn" type="button">4</button></li>
+        </ul>
+      </section>
+
+      <section class="card pila" aria-labelledby="t-der">
+        <div class="card__cabeza"><div><h2 id="t-der">Derechos de tránsito</h2><p>Pagados en el periodo y soporte cargado.</p></div></div>
+        <span class="tc-cifra-grande"><button class="celda-btn" type="button" style="font-size:inherit">120</button><small>pagados</small></span>
+        <div class="tc-apilada" aria-hidden="true"><span style="width:83%;background:var(--kit-verde)"></span><span style="width:17%;background:var(--kit-naranja)"></span></div>
+        <ul class="lista-fila">
+          <li><span class="lista-fila__texto"><strong>Con soporte</strong><small>83 % de los pagados</small></span><button class="celda-btn" type="button">100</button></li>
+          <li><span class="lista-fila__texto"><strong>Sin soporte</strong><small>17 % de los pagados</small></span><button class="celda-btn" type="button">20</button></li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="tc-pie">
+      <span>Solo trámites de Transportes Demo S.A.S. y su concesión: Demo Norte Uno, Dos y Tres.</span>
+      <span>Cada detalle sale de la misma consulta que su cifra. El Excel trae una hoja por tabla y el detalle por trámite.</span>
+    </div>
+  </div>
+
+  <!-- Tablero cargando -->
+  <div class="pila" data-vista="cargando" aria-hidden="true">
+    <div class="tc-kpis"><div class="kit-esqueleto" style="height:190px"></div><div class="kit-esqueleto" style="height:190px"></div><div class="kit-esqueleto" style="height:190px"></div><div class="kit-esqueleto" style="height:190px"></div><div class="kit-esqueleto" style="height:190px"></div></div>
+    <div class="tc-2-1"><div class="kit-esqueleto" style="height:340px"></div><div class="kit-esqueleto" style="height:340px"></div></div>
+  </div>
+
+  <!-- ============ ESTADOS DE PÁGINA ============ -->
+  <section class="card" data-vista="error">
+    <div class="kit-vacio" role="alert" data-kit="error">
+      <span class="kit-disco disco-72" style="color:var(--kit-naranja)"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z"/><path d="M12 10v3.5M12 16v.01"/></svg></span>
+      <p style="color:var(--color-text-primary)">No pudimos cargar la torre de control.</p>
+      <small>Revise su conexión e intente de nuevo en un momento.</small>
+      <button class="btn secondary sm" type="button">Reintentar</button>
+    </div>
+  </section>
+  <section class="card" data-vista="invalido">
+    <div class="kit-vacio" data-kit="vacio">
+      <span class="kit-disco disco-72"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/><path d="M4 4l16 16"/></svg></span>
+      <p>Este enlace no es válido.</p>
+      <small>Puede que lo hayan cambiado. Pida el enlace vigente a su contacto en FLITO.</small>
+    </div>
+  </section>
+  <section class="card" data-vista="inactiva">
+    <div class="kit-vacio" data-kit="vacio">
+      <span class="kit-disco disco-72"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+      <p><strong>La torre de control de este cliente está inactiva.</strong></p>
+      <small>Cuando FLITO la active, verá aquí sus cifras con este mismo enlace.</small>
+    </div>
+  </section>
+  <section class="card" data-vista="sindatos">
+    <div class="kit-vacio" data-kit="vacio">
+      <span class="kit-disco disco-72"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 19h16M7 16V9M12 16V5M17 16v-4"/></svg></span>
+      <p><strong>Sin datos para este cliente.</strong></p>
+      <small>Todavía no hay trámites, SOAT, impuestos ni derechos de tránsito registrados en FLITO. Cuando los haya, aparecerán aquí.</small>
+    </div>
+  </section>
+
+  <!-- ============ PANEL DE DETALLE (FlitModal full) ============ -->
+  <div class="detalle-demo" data-vista="detalle detallecargando detallevaciobusqueda detalleerror">
+    <div class="kit-velo">
+      <div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="det-titulo">
+        <div class="kit-modal__cabeza">
+          <div><span class="kit-modal__ante">Detalle</span><h2 class="kit-modal__titulo" id="det-titulo">Trámites creados</h2></div>
+          <a class="kit-modal__cerrar" href="?vista=lleno" aria-label="Cerrar el detalle">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </a>
+        </div>
+        <div class="kit-modal__cuerpo pila">
+          <p class="nota"><strong data-vista="detalle detallevaciobusqueda detalleerror">210 trámites</strong><span class="kit-esqueleto" data-vista="detallecargando" style="display:inline-block;width:6rem;height:1em;vertical-align:middle"></span> · Organismo: Medellín · 1 – 9 dic 2026</p>
+          <p class="det-def">Cómo se calcula: trámites creados en el periodo elegido en Medellín.</p>
+          <div class="barra-detalle">
+            <div class="campo" style="min-width:220px"><label for="d-placa">Placa</label>
+              <input id="d-placa" class="control" type="search" placeholder="Buscar placa" data-vista="detalle detallecargando detalleerror">
+              <input id="d-placa-b" class="control" type="search" value="XXX9" aria-label="Placa" data-vista="detallevaciobusqueda"></div>
+            <button class="btn" type="button" data-variante="primario" data-vista="detalle detallecargando detalleerror"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg> Descargar Excel</button>
+            <button class="btn" type="button" data-variante="primario" disabled title="No hay filas para descargar" data-vista="detallevaciobusqueda">Descargar Excel</button>
+          </div>
+
+          <div class="pila" data-vista="detalle">
+            <div class="tabla-wrap" data-kit="tabla" data-modo="tarjetas">
+              <table aria-label="Trámites creados en Medellín del 1 al 9 de diciembre">
+                <thead><tr>
+                  <th scope="col">Placa</th><th scope="col">Tipo de trámite</th><th scope="col">Organismo</th><th scope="col">Compañía</th><th scope="col">Estado</th><th scope="col">Días en el estado</th>
+                  <th scope="col" aria-sort="descending"><span class="col-clave">Creado ▼</span></th><th scope="col">Aprobado</th><th scope="col">Gestor</th>
+                </tr></thead>
+                <tbody>
+                  <tr><td data-etiqueta="Placa"><strong>XXX101</strong></td><td data-etiqueta="Tipo">Traspaso</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Uno</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="neutro"><span class="kit-etiqueta__punto"></span>Borrador</span></td><td data-etiqueta="Días en el estado" class="celda-num">0</td><td data-etiqueta="Creado" class="clave">9 dic 2026</td><td data-etiqueta="Aprobado">—</td><td data-etiqueta="Gestor">Gestor Demo 1</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX214</strong></td><td data-etiqueta="Tipo">Matrícula inicial</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Dos</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto"></span>Pendiente de documentos</span></td><td data-etiqueta="Días en el estado" class="celda-num">1</td><td data-etiqueta="Creado" class="clave">8 dic 2026</td><td data-etiqueta="Aprobado">—</td><td data-etiqueta="Gestor">Gestor Demo 2</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX327</strong></td><td data-etiqueta="Tipo">Traspaso</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Transportes Demo S.A.S.</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto"></span>Radicado</span></td><td data-etiqueta="Días en el estado" class="celda-num">1</td><td data-etiqueta="Creado" class="clave">7 dic 2026</td><td data-etiqueta="Aprobado">—</td><td data-etiqueta="Gestor">Gestor Demo 1</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX438</strong></td><td data-etiqueta="Tipo">Levantamiento de prenda</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Uno</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto"></span>En revisión</span></td><td data-etiqueta="Días en el estado" class="celda-num">2</td><td data-etiqueta="Creado" class="clave">6 dic 2026</td><td data-etiqueta="Aprobado">—</td><td data-etiqueta="Gestor">Gestor Demo 3</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX552</strong></td><td data-etiqueta="Tipo">Traspaso</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Tres</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto"></span>Aprobado</span></td><td data-etiqueta="Días en el estado" class="celda-num">1</td><td data-etiqueta="Creado" class="clave">4 dic 2026</td><td data-etiqueta="Aprobado">8 dic 2026</td><td data-etiqueta="Gestor">Gestor Demo 2</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX619</strong></td><td data-etiqueta="Tipo">Traslado de cuenta</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Uno</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto"></span>Enviado al organismo</span></td><td data-etiqueta="Días en el estado" class="celda-num">3</td><td data-etiqueta="Creado" class="clave">3 dic 2026</td><td data-etiqueta="Aprobado">—</td><td data-etiqueta="Gestor">Sin gestor</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX703</strong></td><td data-etiqueta="Tipo">Matrícula inicial</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Dos</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto"></span>Aprobado</span></td><td data-etiqueta="Días en el estado" class="celda-num">2</td><td data-etiqueta="Creado" class="clave">2 dic 2026</td><td data-etiqueta="Aprobado">7 dic 2026</td><td data-etiqueta="Gestor">Gestor Demo 4</td></tr>
+                  <tr><td data-etiqueta="Placa"><strong>XXX811</strong></td><td data-etiqueta="Tipo">Traspaso</td><td data-etiqueta="Organismo">Medellín</td><td data-etiqueta="Compañía">Demo Norte Uno</td><td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto"></span>Entregado</span></td><td data-etiqueta="Días en el estado" class="celda-num">4</td><td data-etiqueta="Creado" class="clave">1 dic 2026</td><td data-etiqueta="Aprobado">—</td><td data-etiqueta="Gestor">Gestor Demo 1</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="kit-paginacion paginador" data-kit="paginacion">
+              <span class="paginador__texto">Mostrando 1–25 de <strong>210</strong></span>
+              <span class="fila"><button class="btn ghost sm" type="button" aria-label="Página anterior" disabled>‹</button><span aria-current="page">1</span><button class="btn ghost sm" type="button">2</button><button class="btn ghost sm" type="button">3</button><span>…</span><button class="btn ghost sm" type="button">9</button><button class="btn ghost sm" type="button" aria-label="Página siguiente">›</button></span>
+            </div>
+            <p class="nota">Sin cédulas, propietarios, correos ni valores. La placa nunca viaja en la dirección de la página.</p>
+          </div>
+
+          <div class="pila" data-vista="detallecargando" role="status" aria-busy="true" aria-label="Cargando la lista">
+            <div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div>
+          </div>
+
+          <div class="kit-vacio" data-kit="vacio" data-vista="detallevaciobusqueda">
+            <span class="kit-disco disco-72"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+            <p>Ninguna placa de esta lista empieza por "XXX9".</p>
+            <small>Revise la placa o borre la búsqueda para ver los 210.</small>
+            <button class="btn secondary sm" type="button">Borrar búsqueda</button>
+          </div>
+
+          <div class="kit-alerta" data-tono="danger" role="alert" data-vista="detalleerror">
+            <span style="flex:1">No pudimos cargar la lista. Revise su conexión e intente de nuevo.</span>
+            <button class="btn secondary sm" type="button">Reintentar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ TOAST ============ -->
+  <div data-vista="toast" style="position:fixed;right:16px;bottom:16px;z-index:70">
+    <div class="kit-aviso" data-tono="ok" role="status">
+      <span class="kit-aviso__texto">Listo: se descargó el Excel del 1 al 9 de diciembre.</span>
+      <button class="kit-aviso__cerrar" type="button" aria-label="Cerrar aviso">✕</button>
+    </div>
+  </div>
+
+  <!-- ============ ADMIN: pestaña «Torre de control» en ModalCliente ============ -->
+  <p class="nota" data-vista="admin adminnueva admininactiva adminconfirmar adminerror">Dentro de FLITO (con sesión): Clientes → Editar cliente → pestaña «Torre de control». Solo admin.</p>
+  <div class="detalle-demo detalle-demo--admin" data-vista="admin adminnueva admininactiva adminconfirmar adminerror">
+    <div class="kit-velo">
+      <div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="adm-titulo">
+        <div class="kit-modal__cabeza">
+          <div><span class="kit-modal__ante">Editar</span><h2 class="kit-modal__titulo" id="adm-titulo">Transportes Demo S.A.S.</h2></div>
+          <button class="kit-modal__cerrar" type="button" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="kit-modal__cuerpo pila">
+          <div class="kit-segmentado" role="tablist" aria-label="Secciones del cliente">
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="false" aria-pressed="false">Datos y servicios</button>
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="false" aria-pressed="false">Datos fiscales</button>
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="false" aria-pressed="false">Tarifas</button>
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="true" aria-pressed="true">Torre de control</button>
+          </div>
+          <div>
+            <h3 class="area-titulo">Torre de control</h3>
+            <p class="nota">Un enlace sin usuario ni contraseña para que el cliente vea sus trámites y cifras en FLITO.</p>
+          </div>
+
+          <div class="kit-alerta" data-tono="danger" role="alert" data-vista="adminerror">
+            <span style="flex:1">No pudimos cargar la torre de control de este cliente. Intente de nuevo.</span>
+            <button class="btn secondary sm" type="button">Reintentar</button>
+          </div>
+
+          <ul class="lista-fila" data-vista="admin adminnueva admininactiva adminconfirmar">
+            <li><span class="lista-fila__texto"><strong id="lbl-activa">Torre activa</strong><small data-vista="admin adminconfirmar">Quien tenga el enlace ve las cifras del cliente.</small><small data-vista="adminnueva admininactiva">Apagada: el enlace no muestra cifras.</small></span>
+              <button class="kit-interruptor" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-activa" data-vista="admin adminconfirmar"></button>
+              <button class="kit-interruptor" type="button" role="switch" aria-checked="false" aria-labelledby="lbl-activa" data-vista="adminnueva admininactiva"></button></li>
+          </ul>
+
+          <p class="det-def" data-vista="adminnueva">Al activarla se crea el enlace. Lo podrá copiar aquí y enviarlo al cliente.</p>
+
+          <div class="pila" data-vista="admin admininactiva adminconfirmar">
+            <div class="url-enlace">
+              <div class="campo"><label for="adm-url">Enlace</label><input id="adm-url" class="control" type="text" readonly value="https://flito.example/torre-cliente#AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd"></div>
+              <button class="btn" type="button" data-variante="primario">Copiar enlace</button>
+            </div>
+            <div class="fila">
+              <a class="enlace-btn" href="?vista=lleno" target="_blank" rel="noopener noreferrer" aria-label="Abrir la torre de control del cliente (se abre en otra pestaña)" data-vista="admin adminconfirmar">Abrir la torre ↗</a>
+              <a class="btn ghost sm" href="?vista=adminconfirmar" style="color:var(--flit-danger-ink, inherit)">Regenerar enlace</a>
+            </div>
+            <div class="kit-alerta" data-tono="info" role="status" data-vista="admin adminconfirmar"><span>Es cabeza de concesión: el enlace incluye sus 4 compañías.</span></div>
+            <div class="kit-alerta" data-tono="info" role="status" data-vista="admininactiva"><span>El enlace se conserva. Mientras la torre esté inactiva, quien lo abra verá que está inactiva y no verá cifras.</span></div>
+          </div>
+
+          <div class="fila" style="justify-content:space-between;border-top:1px solid var(--color-border);padding-top:var(--space-12)" data-vista="admin adminconfirmar">
+            <span><strong>Excel del mes en curso</strong><br><span class="nota">Enlace creado el 2 dic 2026 · regenerado el 5 dic 2026.</span></span>
+            <button class="btn secondary" type="button">Descargar Excel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmación de regenerar -->
+  <div class="detalle-demo detalle-demo--confirmar" data-vista="adminconfirmar">
+    <div class="kit-velo">
+      <div class="kit-modal" role="alertdialog" aria-modal="true" aria-labelledby="conf-titulo" aria-describedby="conf-texto">
+        <div class="kit-modal__cabeza"><div><h2 class="kit-modal__titulo" id="conf-titulo">¿Regenerar el enlace?</h2></div></div>
+        <div class="kit-modal__cuerpo pila">
+          <p id="conf-texto">El enlace actual dejará de funcionar de inmediato. Quien lo tenga verá «Este enlace no es válido» y necesitará el enlace nuevo.</p>
+          <p class="nota">La torre conserva su estado (activa o inactiva).</p>
+          <div class="fila" style="justify-content:flex-end">
+            <a class="btn secondary" href="?vista=admin">Cancelar</a>
+            <button class="btn alerta" type="button">Regenerar enlace</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  // Solo demostración: conmutador de vistas, tema y disclosures. No es lógica de negocio.
+  const q = new URLSearchParams(location.search);
+  const raiz = document.documentElement;
+  raiz.dataset.theme = q.get('tema') === 'claro' ? 'light' : 'dark';
+  const btnTema = document.getElementById('btn-tema');
+  const pintarTema = () => {
+    const oscuro = raiz.dataset.theme === 'dark';
+    btnTema.setAttribute('aria-pressed', String(oscuro));
+    btnTema.setAttribute('aria-label', oscuro ? 'Tema oscuro' : 'Tema claro');
+  };
+  pintarTema();
+  btnTema.addEventListener('click', () => { raiz.dataset.theme = raiz.dataset.theme === 'dark' ? 'light' : 'dark'; pintarTema(); });
+  const v = q.get('vista') || 'lleno';
+  document.querySelectorAll('[data-vista]').forEach((s) => s.classList.toggle('activa', s.dataset.vista.split(' ').includes(v)));
+  document.querySelectorAll('[aria-controls]').forEach((b) => b.addEventListener('click', () => {
+    const abierto = b.getAttribute('aria-expanded') === 'true';
+    b.setAttribute('aria-expanded', String(!abierto));
+    document.getElementById(b.getAttribute('aria-controls')).hidden = abierto;
+  }));
+  // Toda cifra abre el detalle (en la maqueta, siempre el mismo ejemplo).
+  const tema = raiz.dataset.theme === 'light' ? '&tema=claro' : '';
+  document.querySelectorAll('.celda-btn, .abre-detalle, .barra-clic').forEach((b) => b.addEventListener('click', () => { location.search = '?vista=detalle' + tema; }));
+  document.querySelectorAll('a[href^="?vista="]').forEach((a) => { if (tema && !a.href.includes('tema=')) a.href += tema; });
+</script>
+</body>
+</html>

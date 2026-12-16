@@ -19,7 +19,7 @@ import {
   type ExtraccionComprobante, type ListaComprobantesDto, type NivelConfianza,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoComprobantes, flitoSoportes, flitoTramites, users, vehicles } from '../../db/schema.js';
+import { flitoBolsasUnicasMovimientos, flitoComprobantes, flitoSoportes, flitoTramites, users, vehicles } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import { getEntityDocumentStream, presignedGetEntityDocument } from '../../services/storage.js';
 import { recortarPaginas } from '../../shared/pdf/separar-paginas.js';
@@ -158,6 +158,12 @@ export interface FiltrosListado {
   tramiteId?: string;
   /** HU #12629 AC8: estado de asociación, un vocabulario de pantalla que se traduce a columnas. */
   asociacion?: AsociacionComprobante;
+  /** Bug #15068: id FLIT del trámite, ya normalizado (mayúsculas, sin espacios): exacto o prefijo. */
+  idFlit?: string;
+  /** Bug #15068: placa del trámite, ya normalizada (mayúsculas, solo A-Z0-9): exacta o prefijo ≥ 3. */
+  placa?: string;
+  /** Bug #15068: aplicados con pago y valor > 0 sin movimiento de bolsa vivo. */
+  sinDescuentoBolsa?: boolean;
   page: number;
   pageSize: number;
 }
@@ -199,7 +205,52 @@ export function condicionesListado(f: FiltrosListado): SQL | undefined {
   if (f.loteId) c.push(eq(flitoComprobantes.loteId, f.loteId));
   if (f.tramiteId) c.push(eq(flitoComprobantes.tramiteId, f.tramiteId));
   if (f.asociacion) c.push(condicionAsociacion(f.asociacion));
+  if (f.idFlit) c.push(sql`upper(replace(${flitoTramites.idFlit}, ' ', '')) like ${`${escaparLike(f.idFlit)}%`}`);
+  if (f.placa) c.push(sql`upper(regexp_replace(${vehicles.plate}, '[^A-Za-z0-9]', '', 'g')) like ${`${escaparLike(f.placa)}%`}`);
+  if (f.sinDescuentoBolsa) c.push(condicionSinDescuentoBolsa());
   return c.length ? and(...c) : undefined;
+}
+
+const escaparLike = (v: string): string => v.replace(/[\\%_]/g, (m) => `\\${m}`);
+
+/**
+ * Bug #15068: «aplicados sin descuento en bolsa». Pago aplicado con trámite y valor > 0 sin NINGUNA salida viva
+ * (`salida:%` de compañía o `consumo:%` de tránsito; las reversadas llevan `rev:`) ni del propio comprobante ni
+ * del trámite × concepto (cubre la llave por ítem, `salida:soat:<id>`, y los cobros del módulo dueño).
+ */
+export function condicionSinDescuentoBolsa(): SQL {
+  const M = flitoBolsasUnicasMovimientos;
+  return and(
+    eq(flitoComprobantes.estado, EstadoComprobante.APLICADO),
+    eq(flitoComprobantes.esPago, true),
+    sql`${flitoComprobantes.tramiteId} is not null`,
+    sql`coalesce(${flitoComprobantes.valor}, 0) > 0`,
+    sql`not exists (select 1 from ${M} where ${M.tipo} = 'salida'
+      and (${M.llaveIdempotencia} like 'salida:%' or ${M.llaveIdempotencia} like 'consumo:%')
+      and (${M.comprobanteId} = ${flitoComprobantes.id}
+        or (${M.tramiteId} = ${flitoComprobantes.tramiteId} and ${M.concepto} = ${flitoComprobantes.concepto})))`,
+  )!;
+}
+
+/** Normaliza el texto de un filtro (mayúsculas, solo A-Z0-9): lo que la columna se normaliza en SQL. */
+export const normalizarLlave = (v: string): string => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * Bug #15068: el concepto que indica el DOCUMENTO. Primero el `tipoDocumento` (hecho duro); si no concluye
+ * (cuenta de cobro, factura de servicio, transferencia, otro pago), el concepto que leyó el OCR con confianza.
+ */
+const CONCEPTO_DE_TIPO: Partial<Record<string, ConceptoCosto>> = {
+  [TipoDocumentoComprobante.FACTURA_SOAT]: ConceptoCosto.SOAT,
+  [TipoDocumentoComprobante.RECIBO_IMPUESTO]: ConceptoCosto.IMPUESTO,
+  [TipoDocumentoComprobante.RECIBO_CAJA_IMPUESTO]: ConceptoCosto.IMPUESTO,
+  [TipoDocumentoComprobante.RECIBO_DERECHO]: ConceptoCosto.DERECHO,
+};
+export function sugerenciaDe(r: { estado: string | null; esPago: boolean | null; concepto: string | null; tipoDocumento: string | null; ocrConcepto?: string | null }): ConceptoCosto | null {
+  if (r.estado === EstadoComprobante.DESCARTADO || r.esPago === false) return null;
+  const porTipo = r.tipoDocumento ? CONCEPTO_DE_TIPO[r.tipoDocumento] : undefined;
+  const leido = r.ocrConcepto && CONCEPTOS.includes(r.ocrConcepto) ? (r.ocrConcepto as ConceptoCosto) : null;
+  const candidato = porTipo ?? leido;
+  return candidato && candidato !== r.concepto ? candidato : null;
 }
 
 /**
@@ -268,7 +319,7 @@ const num = (v: string | number | null | undefined): number | null => (v === nul
  * `alcance` decide la proyección (HU #13426, Habeas Data): la compañía no recibe quién de FLIT subió,
  * aplicó o descartó (`actorVisible`). `subidoPorNombre` es `string` en el contrato: va `''`, su vacío.
  */
-function aListaDto(r: FilaLista, alcance: AlcanceResuelto): ComprobanteListaDto {
+function aListaDto(r: FilaLista & { ocrConcepto?: string | null }, alcance: AlcanceResuelto): ComprobanteListaDto {
   const actor = <T>(v: T): T | null => actorVisible(alcance, v);
   return {
     id: r.id!,
@@ -279,6 +330,7 @@ function aListaDto(r: FilaLista, alcance: AlcanceResuelto): ComprobanteListaDto 
     tipoDocumento: (r.tipoDocumento as TipoDocumentoComprobante | null) ?? null,
     esPago: r.esPago ?? null,
     concepto: (r.concepto as ConceptoCosto | null) ?? null,
+    sugerenciaConcepto: sugerenciaDe(r),
     tramite: r.tramiteId && r.tramiteIdFlit ? { id: r.tramiteId, idFlit: r.tramiteIdFlit, placa: r.tramitePlaca ?? null } : null,
     cruce: (r.cruce as ComprobanteListaDto['cruce']) ?? null,
     placaLeida: r.placaLeida ?? null,
@@ -304,7 +356,9 @@ function aListaDto(r: FilaLista, alcance: AlcanceResuelto): ComprobanteListaDto 
 }
 
 function consultaLista() {
-  return db.select(PROYECCION_LISTA).from(flitoComprobantes)
+  // `ocrConcepto`: solo el concepto leído y confiable (no la extracción entera, que nunca sale en el listado).
+  const ocrConcepto = sql<string | null>`case when ${flitoComprobantes.extraccion}->'concepto'->>'confiable' = 'true' then ${flitoComprobantes.extraccion}->'concepto'->>'valor' end`.as('ocr_concepto');
+  return db.select({ ...PROYECCION_LISTA, ocrConcepto }).from(flitoComprobantes)
     .innerJoin(flitoSoportes, eq(flitoSoportes.id, flitoComprobantes.soporteId))
     .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId))
     .leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
@@ -317,7 +371,7 @@ export async function listar(f: FiltrosListado, alcance: AlcanceResuelto = { enl
   const [conteo] = await db.select({ total: sql<number>`count(*)::int` }).from(flitoComprobantes).where(where);
   const filas = await consultaLista().where(where).orderBy(...ordenListado())
     .limit(f.pageSize).offset((f.page - 1) * f.pageSize);
-  return { items: (filas as FilaLista[]).map((r) => aListaDto(r, alcance)), total: conteo?.total ?? 0, page: f.page, pageSize: f.pageSize };
+  return { items: (filas as unknown as Array<FilaLista & { ocrConcepto: string | null }>).map((r) => aListaDto(r, alcance)), total: conteo?.total ?? 0, page: f.page, pageSize: f.pageSize };
 }
 
 // ─────────────────────────── Detalle ─────────────────────────────────────────
@@ -356,7 +410,7 @@ export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: '
   }).from(flitoComprobantes)
     .leftJoin(diferenciaAceptadaPor, eq(diferenciaAceptadaPor.id, flitoComprobantes.diferenciaAceptadaPorId))
     .where(eq(flitoComprobantes.id, id)).limit(1);
-  const base = aListaDto(fila as FilaLista, alcance);
+  const base = aListaDto(fila as unknown as FilaLista & { ocrConcepto: string | null }, alcance);
   // Candidatos solo en pendientes (AC5): en aplicados y descartados ya no hay nada que elegir.
   // HU #13426: los candidatos se buscan entre TODOS los trámites (por placa/VIN): a quien tiene enlace no
   // se le ofrecen (aplicar es `soloSinEnlace`, P-2), así no hacen de oráculo de trámites ajenos.

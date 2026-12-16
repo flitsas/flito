@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, ADMIN_USER, FUNCIONES_PERFIL } from '../helpers/auth';
 import { accion, arbolRol, elemento, item, type NodoDef } from '../helpers/arbolPermisos';
+import { abrirTramites } from '../helpers/consolaLogistica';
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -158,7 +159,8 @@ test.describe('HU #13452 · Gestión Trámites y Logística sin copy interno par
   test('Logística con enlace compañía: vacío sin «Sincroniza desde FLIT»', async ({ page }) => {
     await mockColas(page);
     await loginAs(page, PRUEBA_COMPANIA);
-    await page.goto('/flito/logistica');
+    // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial»; la compañía la ve abierta, sin buscador.
+    await abrirTramites(page);
     await expect(page.getByText('No hay trámites aprobados de su compañía en esta vista. Los trámites en estado «Aprobado» aparecen aquí a la espera de su licencia de tránsito.')).toBeVisible();
     await expect(page.getByText(/Sincroniza desde FLIT/)).toHaveCount(0);
   });
@@ -170,7 +172,7 @@ test.describe('HU #13452 · Gestión Trámites y Logística sin copy interno par
     await expect(page.getByText(VACIO_TRAMITES)).toBeVisible();
     await expect(seccionSync(page)).toBeVisible();
     await expect(page.getByTestId('resumen-flit1')).toBeVisible();
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByText(VACIO_LOGISTICA)).toBeVisible();
   });
 });
@@ -267,7 +269,7 @@ test.describe('HU #13452 · panel de roles: lo que el enlace cierra sale deshabi
 // `FRONTERA_POR_ENLACE.tablero` lo abre a `compania` (#13426). La PR #508 no mapeaba `dashboard` y la
 // compañía lo perdía en menú, ⌘K y ruta; proveedor y organismos siguen sin él.
 
-const TABLERO = { revisionesPendientes: { soat: 2 }, estancados: { soat: 1 }, diferenciasDeValor: 0, compuertaHabilitados: 0, soat: {} };
+const TABLERO = { revisionesPendientes: { soat: 2 }, estancados: { soat: 1 }, diferenciasDeValor: 0, soat: {} };
 const conTablero = (enlace: string) => ({
   ...PRUEBA_COMPANIA, tipoEnlace: enlace,
   allowedPages: ['dashboard', 'flito_soat'], funciones: ['tablero.tablero.ver', 'soat.cola.ver', ...FUNCIONES_PERFIL],

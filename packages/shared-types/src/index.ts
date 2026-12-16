@@ -9,6 +9,8 @@ import { z } from 'zod';
 // (no exporta ningún `userRoleSchema`: este módulo es puro y no tiene zod; el comentario
 // que lo anunciaba llevaba años sin definición detrás.)
 export * from './permissions.js';
+// Épica #14548 (ADR-0051): contrato del visor de solo lectura de consumo de IA (`/api/ia-consumo`).
+export * from './ia-consumo.js';
 
 // EPIC TRAM-INNOV · A5 — catálogo de tipologías de trámite + checklist dinámico.
 export * from './tramite-tipologias.js';
@@ -55,6 +57,8 @@ export * from './flito-estados.js';
 export * from './flito-tramite-vigencia.js';
 // Épica #14783 (ADR-0052): reemplazar o eliminar un soporte y conservar el anterior como evidencia.
 export * from './flito-soportes-cambio.js';
+// Épica #14596 (ADR-0055): «adquirido» (el RUNT confirma la compra) separado de «valor pagado».
+export * from './flito-adquirido.js';
 export * from './flito-avisos.js';
 // Tarifas como vigencias (HU #12373): catálogo cerrado de tipos y reglas del valor.
 export * from './flito-tarifas.js';
@@ -63,6 +67,11 @@ export * from './flito-servicios-adicionales.js';
 // Dominio del módulo de Logística: estados por documento, actas, tipos y proveedores.
 export * from './flito-logistica.js';
 export * from './flito-logistica-barcode.js';
+// Épica #15021 (ADR-0062): la recogida del día (contrato de `/api/flito/logistica/recogida`).
+export * from './flito-logistica-recogida.js';
+export * from './flito-logistica-documentos-catalogo.js';
+// Épica #15021, bloque 5: historial por placa (contrato de `POST /api/flito/logistica/historial/buscar`).
+export * from './flito-logistica-historial.js';
 // Campos OCR (SOAT / impuesto / factura de venta) con confianza por campo y motivos de revisión.
 export * from './flito-ocr.js';
 // Canal Cliente del SOAT: de dónde salió cada dato del propietario (factura / RUNT / manual).
@@ -80,6 +89,7 @@ export * from './flito-comprobantes.js';
 // Bolsa prepago que FLIT mantiene en cada Organismo de Tránsito. Es la inversa de la del cliente:
 // FLIT carga el saldo y el organismo lo consume con cada derecho de trámite.
 export * from './flito-bolsas-transito.js';
+export * from './flito-bolsas-recuperacion.js';
 // Certificación de impuestos contra el RUNT: campos comparados, desenlaces y motivos.
 export * from './flito-certificacion.js';
 // Siigo — catálogos de parametrización contable cacheados en FLITO (Feature #11239).
@@ -146,6 +156,12 @@ export * from './permisos-arbol/index.js';
 // Viajes adicionales de logística por trámite (HU #12619): modos de precio, motivos, la fila y el
 // cuerpo del GET, y los códigos de error de sus rutas.
 export * from './flito-viajes-logistica.js';
+// Tramos de logística con medio y cobro una vez por trámite (Épica #15021, ADR-0062): medios, conceptos de
+// línea, eventos de origen y el medio admitido por ruta (mismo predicado que el CHECK de la 0363).
+export * from './flito-logistica-tramos.js';
+// Libreta de direcciones de entrega por compañía (Épica #15021, bloque 4): DTO, cuerpos, la dirección de una entrega
+// (`DireccionEntregaCuerpo`, tres formas) y lo que se copia al acta.
+export * from './flito-logistica-direcciones.js';
 // Gastos diarios de Finanzas (HU #12623): serie por día del evento y totales por categoría con GMF
 // estimado; contrato del `GET /api/finanzas/gastos-diarios` y los topes del rango.
 export * from './flito-gastos-diarios.js';
@@ -179,5 +195,23 @@ export * from './flito-torre-equipo.js';
 export * from './flito-tramites-detalle.js';
 // Placa del vehículo por tipo: moto y servicio público (Épica #14707, bloque 4).
 export * from './vehiculo-placa.js';
+// Épica #14713 (ADR-0056): condición del impuesto (motos ≤125 cc y servicio público), calculada en cada lectura.
+export * from './impuesto-condicion.js';
 // Jerarquía de compañías de concesión (Épica #14821, ADR-0054).
 export * from './flito-jerarquia.js';
+// Épica #14713: resumen de la reconciliación de SOAT e impuesto al cambiar modalidad o autogestión.
+export * from './flito-reconciliacion-modalidad.js';
+// Épica #14782 (ADR-0057): lote «entregado» que FLITO arma y FLIT 2 aplica.
+export * from './flito-lotes.js';
+// Épica #14682 (ADR-0058): torre de control por cliente con enlace sin login.
+export * from './flito-torre-cliente.js';
+export * from './flito-torre-cliente-tramites.js';
+// Épica #14712 (ADR-0060): envío automático de soportes por correo (funciones, estados, límites, DTOs).
+export * from './flito-envio-soportes.js';
+// Épica #14911 (ADR-0061): ficha «Cliente 360» (funciones, salud, DTOs de lista, ficha y detalle).
+export * from './flito-clientes-360.js';
+// Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables (funciones, catálogo, DTOs).
+export * from './flito-informes.js';
+// Bug #15068 (Ítem 6): aplicar / descartar comprobantes en masivo (DTOs y tope).
+export * from './comprobantes-masivo.js';
+export * from './comprobantes-reclasificar.js';

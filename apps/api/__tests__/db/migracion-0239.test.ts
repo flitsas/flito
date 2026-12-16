@@ -42,8 +42,22 @@ describe('0239 — análisis estático', () => {
     expect(MIGRACIONES_CON_REPARTO.indexOf(ARCHIVO)).toBe(MIGRACIONES_CON_REPARTO.indexOf('0238_permisos_arbol_legado_siembra.sql') + 1);
   });
 
-  it('TC-24: el bloque entre marcas es EXACTAMENTE la salida del generador (`--arbol legado --reparto`)', () => {
-    expect(bloqueGenerado(SQL)).toBe(sqlRepartoLegado());
+  it('TC-24: el bloque entre marcas es EXACTAMENTE la salida del generador (`--arbol legado --reparto`), salvo lo retirado después (Épica #14782)', () => {
+    // Épica #14782: la 0341 retiró la acción `accion.tramites.entregar` (ADR-0057); la 0239 está aplicada y congelada
+    // y la lleva en la cadena del árbol. Es la ÚNICA diferencia admitida: un nodo menos en el recuento y su línea.
+    const NODOS_RETIRADOS = [`  ('accion.tramites.entregar', 'pagina.flito_tramites', 'menu.gestion'),`];
+    const lineas = bloqueGenerado(SQL).split('\n');
+    for (const l of NODOS_RETIRADOS) {
+      const i = lineas.indexOf(l);
+      expect(i, l).toBeGreaterThanOrEqual(0);
+      lineas.splice(i, 1);
+    }
+    const i = lineas.findIndex((l) => /^-- \d+ nodos \(ítems y acciones\)/.test(l));
+    expect(i).toBeGreaterThanOrEqual(0);
+    const n = Number(/^-- (\d+) /.exec(lineas[i]!)![1]);
+    expect(n).toBe(211);
+    lineas[i] = lineas[i]!.replace(`-- ${n} `, `-- ${n - NODOS_RETIRADOS.length} `);
+    expect(lineas.join('\n')).toBe(sqlRepartoLegado());
   });
 
   it('TC-24: sin literales de rol sueltos; el único VALUES con rol es el de admin por JOIN (las 20 «Administrar»); sin unaccent()', () => {

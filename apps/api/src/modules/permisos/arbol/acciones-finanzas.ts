@@ -23,6 +23,11 @@ import {
 } from './acciones-administracion.js';
 import { ACCIONES_DR_FLIT, OPERACIONES_DR_FLIT } from './acciones-dr-flit.js';
 import { ACCIONES_TORRE, OPERACIONES_TORRE } from './acciones-torre.js';
+import { ACCIONES_IA_CONSUMO, OPERACIONES_IA_CONSUMO } from './acciones-ia-consumo.js';
+import { ACCIONES_ENVIO_SOPORTES, OPERACIONES_ENVIO_SOPORTES } from './acciones-envio-soportes.js';
+import { ACCIONES_CLIENTES_360, OPERACIONES_CLIENTES_360 } from './acciones-clientes-360.js';
+import { ACCIONES_INFORMES, OPERACIONES_INFORMES } from './acciones-informes.js';
+import { ACCIONES_PROCESOS_AUTOMATICOS, OPERACIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
 
 const REPORTE = 'finanzas.reporte_costos.ver';
 const TRANSITORIO_SIIGO = 'siigo.parametrizacion.administrar';
@@ -93,7 +98,7 @@ export const ACCIONES_FINANZAS: Readonly<Record<string, AccionArbol>> = {
   // HU #13903: + desaplicar y reemplazar (nacidas en el árbol, absorbidas: no se siembran). Las recibe quien
   // tiene «Asociar», o sea quien aplica. `predecesores` fija el grupo de la siembra 0234/0235 (no cambia).
   'accion.comprobantes.asociar': {
-    operaciones: ['comprobantes.tramites.buscar', 'comprobantes.comprobante.aplicar', 'comprobantes.comprobante.desaplicar', 'comprobantes.comprobante.reemplazar'],
+    operaciones: ['comprobantes.tramites.buscar', 'comprobantes.comprobante.aplicar', 'comprobantes.comprobante.desaplicar', 'comprobantes.comprobante.reemplazar', 'comprobantes.comprobante.reclasificar'],
     predecesores: ['comprobantes.tramites.buscar', 'comprobantes.comprobante.aplicar'],
   },
   'accion.comprobantes.ver_cola': { lectura: true, operaciones: ['comprobantes.cola.ver', 'comprobantes.comprobante.ver'], opcionales: ['comprobantes.archivo.descargar'] },
@@ -167,6 +172,8 @@ export const PARTIDA_DE_OPERACION_NUEVA: Readonly<Record<string, string>> = {
   // HU #13903: desaplicar y reemplazar con el reparto de `aplicar` (las concede «Asociar», ya sembrada): sin migración.
   'comprobantes.comprobante.desaplicar': 'comprobantes.comprobante.aplicar',
   'comprobantes.comprobante.reemplazar': 'comprobantes.comprobante.aplicar',
+  // Bug #15068: reclasificar con el reparto de `aplicar` (la concede «Asociar»): sin migración.
+  'comprobantes.comprobante.reclasificar': 'comprobantes.comprobante.aplicar',
 };
 
 /**
@@ -180,20 +187,36 @@ export const PARTIDA_DE_OPERACION_NUEVA: Readonly<Record<string, string>> = {
 export const OPERACIONES_NACIDAS_EN_EL_ARBOL: ReadonlySet<string> = new Set([
   'bolsas.documentos.cargar', 'bolsas.documentos.ver', ...OPERACIONES_NACIDAS_EN_EL_ARBOL_ADMINISTRACION, ...OPERACIONES_DR_FLIT,
   ...OPERACIONES_TORRE, // Épica #14590: nacen con los ítems de la Torre (0303); no se siembran.
+  ...OPERACIONES_IA_CONSUMO, // Épica #14548 (ADR-0051): nacen con su ítem (0321); no se siembran.
+  ...OPERACIONES_PROCESOS_AUTOMATICOS, // Épica #14596, bloque 6 (D7): nacen con su ítem (0336); no se siembran.
+  ...OPERACIONES_ENVIO_SOPORTES, // Épica #14712 (ADR-0060): nacen con sus ítems (0346); no se siembran.
+  ...OPERACIONES_CLIENTES_360, // Épica #14911 (ADR-0061): nacen con su ítem (0351; `rutina_editar`, 0355); no se siembran.
+  ...OPERACIONES_INFORMES, // Épica #14911 (ADR-0061, PR b): nacen con sus ítems (0354); no se siembran.
   // Certificación de impuesto sin trámite: la absorbe `accion.impuestos.certificar_sin_tramite` (0274); no se siembra.
   'impuestos.certificacion_directa.gestionar',
   // Épica #14560 (ADR-0045): la absorbe `accion.tramites.administrar_vistas_columnas` (0305); no se siembra.
   'tramites.vistas_columnas.administrar',
   // Épica #14783 (ADR-0052): la absorbe `accion.tramites.cambiar_soportes` (0324 provisional); no se siembra.
   'tramites.soportes.cambiar',
+  // Épica #14713 (ADR-0056): la absorbe `accion.impuestos.editar_clases_bajo_cilindraje` (0330); no se siembra.
+  'impuestos.clases_bajo_cilindraje.editar',
+  // Épica #14782 (ADR-0057): las absorben `accion.tramites.generar_lote_entrega` / `ver_lotes_entrega` (0340); no se siembran.
+  'tramites.lotes.generar', 'tramites.lotes.ver',
 ]);
 export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   'accion.bolsas.cargar_documentos', 'accion.bolsas.ver_documentos', ...ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION,
   ...Object.keys(ACCIONES_DR_FLIT),
   ...Object.keys(ACCIONES_TORRE), // Épica #14590 (0303)
+  ...Object.keys(ACCIONES_IA_CONSUMO), // Épica #14548 (0321): después de la siembra, como la Torre.
+  ...Object.keys(ACCIONES_PROCESOS_AUTOMATICOS), // Épica #14596, bloque 6 (0336): después de la siembra.
+  ...Object.keys(ACCIONES_ENVIO_SOPORTES), // Épica #14712 (0346): después de la siembra.
+  ...Object.keys(ACCIONES_CLIENTES_360), // Épica #14911 (0351; `editar_rutina`, 0355): después de la siembra.
+  ...Object.keys(ACCIONES_INFORMES), // Épica #14911 (0354): después de la siembra.
   'accion.impuestos.certificar_sin_tramite',
   'accion.tramites.administrar_vistas_columnas', // Épica #14560 (0305)
   'accion.tramites.cambiar_soportes', // Épica #14783 (0324 provisional)
+  'accion.impuestos.editar_clases_bajo_cilindraje', // Épica #14713 (0330)
+  'accion.tramites.generar_lote_entrega', 'accion.tramites.ver_lotes_entrega', // Épica #14782 (0340)
 ]);
 
 /** El área de esta HU sobre `OPERACIONES_DECLARADAS` (AC6 de cobertura), por prefijo del código. */

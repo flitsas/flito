@@ -1,8 +1,12 @@
 // FLITO Logística — «Anular viaje» (solo viajes `registrado`, función logistica.traslado.anular).
 // Motivo obligatorio (máx. 300). Copy fijo por causa: nunca el texto crudo del API.
-import { useState } from 'react';
+// Épica #15021, B3U-b (P13, G13): la misma ventana anula una ENTREGA PROGRAMADA desde «Actas» (`programacion`): misma
+// ruta y mismo `{ motivo }`; los documentos vuelven a «En FLIT» y el mensajero recibe el aviso.
+import { useRef, useState } from 'react';
 import { DESTINO_TRASLADO_LOGISTICA_LABEL, type FilaEntregaLogistica } from '@operaciones/shared-types';
 import { ApiError, api } from '../../../lib/api';
+import { anularProgramacion, crearClaveIdempotente, errorFlit } from '../../../lib/logisticaTramosApi';
+import { plural } from '../../../lib/recogidaHoy';
 import { nombreCompania } from '../../../lib/viajesCliente';
 import { toastOk } from '../../flit/ToastFlito';
 import FlitModal from '../../flit/FlitModal';
@@ -10,21 +14,32 @@ import { FlitField, flitBtnDanger, flitBtnSecondary, flitBtnSecondaryStyle, flit
 
 const MAX_MOTIVO = 300;
 
-interface Props {
-  viaje: FilaEntregaLogistica;
-  fechaTexto: string;
+/** Una entrega programada desde FLIT, vista desde su acta `generada`. */
+export interface ProgramacionAAnular {
+  trasladoId: string;
+  companiaNombre: string;
+  mensajeroNombre: string | null;
+  documentos: number;
+}
+
+interface Comunes {
   onClose: () => void;
   /** `recargar`: el viaje cambió de estado (409) o se anuló; `sinPermiso`: 403, oculta la columna. */
   onTermino: (r: { anulado: boolean; recargar: boolean; sinPermiso: boolean }) => void;
 }
+type Props = Comunes & (
+  | { viaje: FilaEntregaLogistica; fechaTexto: string; programacion?: undefined }
+  | { programacion: ProgramacionAAnular; viaje?: undefined; fechaTexto?: undefined }
+);
 
-export default function ModalAnularViaje({ viaje, fechaTexto, onClose, onTermino }: Props) {
+export default function ModalAnularViaje({ viaje, fechaTexto, programacion, onClose, onTermino }: Props) {
   const [motivo, setMotivo] = useState('');
   const [tocado, setTocado] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [estado, setEstado] = useState<{ recargar: boolean; sinPermiso: boolean }>({ recargar: false, sinPermiso: false });
-  const nombre = nombreCompania(viaje.companiaNombre, viaje.companiaId);
+  // La anulación de una programación lleva `Idempotency-Key`: el mismo intento tras un fallo de red la reusa.
+  const clave = useRef(crearClaveIdempotente());
   const vacio = motivo.trim() === '';
 
   const cerrar = () => {
@@ -32,8 +47,29 @@ export default function ModalAnularViaje({ viaje, fechaTexto, onClose, onTermino
     else onClose();
   };
 
+  const anularLaProgramacion = async (p: ProgramacionAAnular) => {
+    setBusy(true); setError(null);
+    const m = motivo.trim();
+    const k = clave.current.para({ trasladoId: p.trasladoId, motivo: m });
+    try {
+      await anularProgramacion(p.trasladoId, m, k);
+      clave.current.olvidar();
+      toastOk('Programación anulada. Los documentos volvieron a «En FLIT».');
+      onTermino({ anulado: true, recargar: true, sinPermiso: false });
+    } catch (e) {
+      const er = errorFlit(e, 'anular');
+      if (!er.reintentable) clave.current.olvidar();
+      setEstado({ recargar: er.recargar, sinPermiso: er.status === 403 && !er.codigo });
+      setError(er.texto);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const anular = async () => {
     if (vacio || busy) return;
+    if (programacion) { await anularLaProgramacion(programacion); return; }
+    if (!viaje) return;
     setBusy(true); setError(null);
     try {
       await api.post(`/flito/logistica/traslados/${viaje.id}/anular`, { motivo: motivo.trim() });
@@ -54,25 +90,30 @@ export default function ModalAnularViaje({ viaje, fechaTexto, onClose, onTermino
     }
   };
 
+  const contexto = programacion
+    ? [programacion.companiaNombre, plural(programacion.documentos, 'documento', 'documentos'),
+      programacion.mensajeroNombre ? `con ${programacion.mensajeroNombre}` : null].filter(Boolean).join(' · ')
+    : viaje ? `${nombreCompania(viaje.companiaNombre, viaje.companiaId)} · ${DESTINO_TRASLADO_LOGISTICA_LABEL[viaje.destino]} · ${viaje.cantidadLt} LT · registrado el ${fechaTexto}` : '';
+  const efecto = programacion
+    ? `Los documentos vuelven a «En FLIT» y ${programacion.mensajeroNombre ?? 'el mensajero'} recibe el aviso de que se anuló. Esta acción no se puede deshacer.`
+    : 'Las LT volverán a estar disponibles en Viajes. Esta acción no se puede deshacer.';
+  const accion = programacion ? 'Anular programación' : 'Anular viaje';
+
   return (
-    <FlitModal title="Anular viaje" onClose={cerrar} cierreBloqueado={busy} icono="alerta">
+    <FlitModal title={accion} onClose={cerrar} cierreBloqueado={busy} icono="alerta">
       <div className="space-y-3" aria-busy={busy || undefined}>
-        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          {nombre} · {DESTINO_TRASLADO_LOGISTICA_LABEL[viaje.destino]} · {viaje.cantidadLt} LT · registrado el {fechaTexto}
-        </p>
-        <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
-          Las LT volverán a estar disponibles en Viajes. Esta acción no se puede deshacer.
-        </p>
+        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{contexto}</p>
+        <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>{efecto}</p>
 
         <FlitField label="Motivo de la anulación (obligatorio)">
           <textarea
-            className={`${flitInp} hover:bg-[var(--kit-hover)]`}
+            className={flitInp}
             rows={3}
             maxLength={MAX_MOTIVO}
             autoFocus
             value={motivo}
             disabled={busy}
-            placeholder="Por ejemplo: viaje registrado por error"
+            placeholder={programacion ? 'Por ejemplo: la compañía cambió la fecha de entrega' : 'Por ejemplo: viaje registrado por error'}
             aria-describedby="anular-motivo-ayuda"
             aria-invalid={tocado && vacio ? true : undefined}
             onBlur={() => setTocado(true)}
@@ -95,7 +136,7 @@ export default function ModalAnularViaje({ viaje, fechaTexto, onClose, onTermino
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button type="button" className={`${flitBtnSecondary} w-full justify-center sm:w-auto`} style={flitBtnSecondaryStyle} onClick={cerrar} disabled={busy}>Volver</button>
           <button type="button" className={`${flitBtnDanger} w-full sm:w-auto`} disabled={vacio || busy || estado.sinPermiso || estado.recargar} onClick={() => void anular()}>
-            <span aria-live="polite">{busy ? 'Anulando…' : 'Anular viaje'}</span>
+            <span aria-live="polite">{busy ? 'Anulando…' : accion}</span>
           </button>
         </div>
       </div>

@@ -230,6 +230,8 @@ function montarDb(): void {
     };
     return c;
   };
+  // Épica #14713: el arranque toma el candado compartido `flito-arranque` (advisory, sin efecto en memoria).
+  memDb.execute = async () => [];
   memDb.transaction = async (cb: (tx: unknown) => Promise<unknown>) => {
     const copia = structuredClone({ tablas: mem.tablas, escrituras: mem.escrituras });
     try {
@@ -586,11 +588,17 @@ describe('AC3 · identidad y versión', () => {
     expect(historial().filter((h) => h.campo === 'flit_estado')).toEqual([
       expect.objectContaining({ tramiteId: previo.id, valorAnterior: 'Entregado', valorNuevo: 'Aprobado', origen: 'api' }),
     ]);
-    // HU #13626 AC1: UNA entrada de Bitácora (no la vieja «Estado FLIT: …»).
-    expect(filas(S.auditLogs)).toEqual([expect.objectContaining({
-      resource: 'flito_tramite', resourceId: previo.id, action: 'update', userEmail: 'sistema',
-      detail: '[FLIT 2] cambio de estado · radicado FT1-0001234 · estado: Entregado → Aprobado; compradores: 0 → 2 · aplicado',
-    })]);
+    // HU #13626 AC1: UNA entrada de Bitácora del trámite por el cambio de estado (no la vieja
+    // «Estado FLIT: …»). Las otras dos son el arranque legítimo de SOAT e impuesto: Aprobado
+    // habilita soportes (Épica #14596), no auditoría de más del cambio de estado.
+    expect(filas(S.auditLogs)).toEqual([
+      expect.objectContaining({
+        resource: 'flito_tramite', resourceId: previo.id, action: 'update', userEmail: 'sistema',
+        detail: '[FLIT 2] cambio de estado · radicado FT1-0001234 · estado: Entregado → Aprobado; compradores: 0 → 2 · aplicado',
+      }),
+      expect.objectContaining({ resource: 'flito_soat', action: 'create', userEmail: 'sistema' }),
+      expect.objectContaining({ resource: 'flito_impuesto', action: 'create', userEmail: 'sistema' }),
+    ]);
     expect(r.actualizados).toBe(1);
   });
 
@@ -1051,13 +1059,16 @@ describe('HU #13092 · topes y esperas', () => {
     expect(candado).toMatchObject({ tomado: false, tomas: 1, sueltas: 1 });
   });
 
-  it('HU #13626 AC5: la corrida programada con ítems ya no se audita como corrida (RN-13 retirada); solo queda la creación del trámite', async () => {
+  it('HU #13626 AC5: la corrida programada con ítems ya no se audita como corrida (RN-13 retirada); solo quedan las altas del trámite y de sus soportes', async () => {
     sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0' });
     await leerConCandado('cron', puerto([pagina([crudo()], 'c1', false)]).port, { ahora: reloj() });
     await leerConCandado('acceso', puerto([pagina([], 'c2', false)]).port, { ahora: reloj() });
     const logs = filas(S.auditLogs);
     expect(logs.filter((l) => l.resource === 'flito_sincronizacion_flit2')).toEqual([]);
-    expect(logs.map((l) => [l.resource, l.action])).toEqual([['flito_tramite', 'create']]);
+    // El ítem está Entregado, que habilita soportes (Épica #14596): SOAT e impuesto arrancan.
+    expect(logs.map((l) => [l.resource, l.action])).toEqual([
+      ['flito_tramite', 'create'], ['flito_soat', 'create'], ['flito_impuesto', 'create'],
+    ]);
   });
 });
 
@@ -1135,16 +1146,26 @@ describe('HU #13093 · compradores y arranque', () => {
     expect(tramite(U1)!.soatId).toBe(previo.id);
   });
 
-  it('AC4: sin compañía u organismo emparejados, o sin estar asignado, no arranca', async () => {
+  it('AC4: sin compañía u organismo emparejados, o en un estado que no habilita soportes, no arranca', async () => {
     sembrarLectura({ sinceArranque: ARRANQUE });
     await leer([
       asignado({ companiaGestora: { nit: '999' } }),
       asignado({ id: U2, radicado: 'FT1-0000002', organismo: null, vehiculo: { ...crudo().vehiculo as Fila, vin: '9FKTEST0000000002' } }),
-      crudo({ id: U3, radicado: 'FT1-0000003', estado: 'entregado', vehiculo: { ...crudo().vehiculo as Fila, vin: '9FKTEST0000000003' } }),
+      crudo({ id: U3, radicado: 'FT1-0000003', estado: 'rechazado', vehiculo: { ...crudo().vehiculo as Fila, vin: '9FKTEST0000000003' } }),
     ]);
     expect(tramites()).toHaveLength(3);
     expect(filas(S.flitoSoat)).toEqual([]);
     expect(filas(S.flitoImpuestos)).toEqual([]);
+  });
+
+  // La lectura FLIT 2 (`aplicarItem`) es otra vía de arranque que la de `sincronizar`; el vecino
+  // `flito-sync.soportes-entregado-aprobado.test.ts` cubre esa, no esta.
+  it.each(['entregado', 'aprobado'])('AC4 (Épica #14596): por la lectura FLIT 2, %s sí arranca SOAT e impuesto', async (estado) => {
+    sembrarLectura({ sinceArranque: ARRANQUE });
+    await leer([crudo({ estado })]);
+    expect(filas(S.flitoSoat)).toEqual([expect.objectContaining({ vin: '9FKTEST0000000001' })]);
+    expect(filas(S.flitoImpuestos)).toHaveLength(1);
+    expect(tramite(U1)!.soatId).toBe(filas(S.flitoSoat)[0].id);
   });
 
   it('AC5: asignado sin comprador espera sin fallar; la entrega que trae el comprador arranca', async () => {

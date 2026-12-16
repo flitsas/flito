@@ -17,7 +17,6 @@ import {
   clients, flitoImpuestos, flitoProveedoresSoat, flitoRevisiones, flitoSoat, flitoTramites,
   organismosTransitoConfig, vehicles,
 } from '../../db/schema.js';
-import { listar as listarCompuerta } from '../flito-compuerta/flito-compuerta.service.js';
 import { condicionAlerta } from '../flito-tramites/flito-tramites.service.js';
 import { diasBorradorAbandonado } from '../flito-tramites/flito-tramites.borrador.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
@@ -33,7 +32,7 @@ export interface TableroResumen {
   revisionesPendientes: { soat?: number; impuestos?: number };
   estancados: { soat?: number; impuestos?: number };
   diferenciasDeValor: number;
-  compuertaHabilitados: number;
+  // Épica #14782: sin `compuertaHabilitados` (el «Entregar» de FLITO se retiró; FLIT 2 aplica el lote).
   /** Alertas operativas (Feature #10942). Cada conteo es el total del listado con esa alerta. */
   alertas: Record<AlertaOperativa, number>;
 }
@@ -170,7 +169,6 @@ async function resumenDeCompania(a: AlcanceResuelto): Promise<TableroResumen> {
     revisionesPendientes: { soat: 0, impuestos: 0 },
     estancados: { soat: 0, impuestos: 0 },
     diferenciasDeValor: 0,
-    compuertaHabilitados: 0,
   };
 }
 
@@ -178,10 +176,9 @@ async function resumenDeCompania(a: AlcanceResuelto): Promise<TableroResumen> {
 export async function resumen(alcance: AlcanceResuelto = { enlace: 'ninguno' }): Promise<TableroResumen> {
   if (alcance.enlace !== 'ninguno') return resumenDeCompania(alcance);
   const [soat, impuestos] = await Promise.all([contarSoat(), contarImpuestos()]);
-  const [revisionSoat, revisionImpuestos, habilitados, diferencias, estancados] = await Promise.all([
+  const [revisionSoat, revisionImpuestos, diferencias, estancados] = await Promise.all([
     contarRevisiones(FlujoRevision.SOAT),
     contarRevisiones(FlujoRevision.IMPUESTOS),
-    listarCompuerta(true),
     diferenciasDeValor(),
     contarEstancados(),
   ]);
@@ -195,7 +192,6 @@ export async function resumen(alcance: AlcanceResuelto = { enlace: 'ninguno' }):
     revisionesPendientes: { soat: revisionSoat, impuestos: revisionImpuestos },
     estancados,
     diferenciasDeValor: diferencias,
-    compuertaHabilitados: habilitados.length,
     alertas,
   };
 }

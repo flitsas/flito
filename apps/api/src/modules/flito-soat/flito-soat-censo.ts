@@ -1,12 +1,17 @@
 // FLITO SOAT — QUÉ ES «un SOAT con comprobante cargado», en un solo sitio.
 //
-// Este archivo existe por una razón concreta y medible: desde el Feature #12075 hay TRES lectores de
-// ese predicado y viven en dos módulos distintos.
+// Este archivo existe por una razón concreta y medible: hay VARIOS lectores de ese predicado y viven
+// en dos módulos distintos.
 //
-//   1. El CENSO de la verificación diaria (`flito-soat-vigencia.service.ts`, AC2 de la HU #12096):
-//      qué vehículos se consultan al RUNT cada madrugada.
+//   1. Los CENSOS de `flito-soat-vigencia.service.ts` (Épica #14596, bloque 6, D1), que lo usan en los
+//      dos sentidos:
+//        · el de la VERIFICACIÓN DE VIGENCIA (`condicionCensoVigencia`, AC2 de la HU #12096): los SOAT
+//          CON comprobante que se consultan al RUNT una vez al día (`flito-soat-vigencia.cron.ts`);
+//        · el del DETECTOR de adquirido (`condicionCenso`), NEGADO: los `solicitado` SIN comprobante.
+//      Los dos son disjuntos justamente porque usan esta misma expresión, una con `EXISTS` y otra con
+//      `NOT EXISTS`.
 //   2. La PROYECCIÓN de la cola (`flito-soat.service.ts`): qué filas llevan el bloque `vigencia` y
-//      cuáles no llevan nada (HU #12097).
+//      cuáles no llevan nada (HU #12097). Coincide con el universo de la verificación de vigencia.
 //   3. La carga y el borrado de la propia factura, que ya usaban la constante del tipo.
 //
 // Dos copias del mismo `EXISTS` empiezan idénticas y divergen en el primer matiz que se añada a una

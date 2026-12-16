@@ -1,7 +1,9 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirEtapa, abrirTodosLosViajes, enlaceEtapa } from '../helpers/consolaLogistica';
 
-// HU #14125 — Pestaña Entregas: POST /traslados/buscar con el filtro en el body, nunca en la URL.
+// HU #14125 — Pestaña Entregas: POST /traslados/buscar con el filtro en el body, nunca en la URL. Épica #15021 (bloque 5):
+// la pestaña es ahora «Entregas › Todos los viajes», plegado bajo las entregas.
 
 const FUNCION = 'logistica.consola.ver';
 const CON_CONSOLA = [...new Set([...funcionesDe(OPERACIONES_USER), FUNCION])];
@@ -79,11 +81,11 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
     await loginAs(page, OPERACIONES_USER, { funciones: SIN_CONSOLA });
     await mockConsola(page);
     const st = await mockEntregas(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /^Actas/ })).toBeVisible();
-    // Épica #13758: Trámites y Entregas cuelgan de la misma función (consola.ver).
-    await expect(page.getByRole('tab', { name: /Trámites/ })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'Entregas', exact: true }).first()).toHaveCount(0);
+    await abrirEtapa(page, 'entregas');
+    await expect(page.getByRole('heading', { name: 'Entregas', level: 2 })).toBeVisible();
+    // Épica #13758: los trámites («Historial») y los viajes («Todos los viajes») cuelgan de la misma función (consola.ver).
+    await expect(enlaceEtapa(page, 'historial')).toHaveCount(0);
+    await expect(page.getByTestId('todos-los-viajes')).toHaveCount(0);
     expect(st.posts).toBe(0);
   });
 
@@ -92,30 +94,22 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
     let release: () => void = () => {};
     const hold = new Promise<void>((r) => { release = r; });
     const st = await mockEntregas(page, { hold });
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /Trámites/ })).toBeVisible();
+    await abrirEtapa(page, 'entregas');
+    // «Todos los viajes» va plegado bajo las entregas: no pide nada hasta abrirlo.
+    await expect(page.getByTestId('todos-los-viajes')).toHaveAttribute('aria-expanded', 'false');
     expect(st.posts).toBe(0);
 
-    const tabs = page.getByRole('tablist', { name: 'Secciones de Logística' }).getByRole('tab');
-    const textos = (await tabs.allTextContents()).map((t) => t.trim());
-    const iViajes = textos.indexOf('Viajes');
-    const iEntregas = textos.indexOf('Entregas');
-    const iActas = textos.indexOf('Actas');
-    expect(iViajes).toBeGreaterThanOrEqual(0);
-    expect(iEntregas).toBe(iViajes + 1);
-    expect(iActas).toBe(iEntregas + 1);
-
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
+    await page.getByTestId('todos-los-viajes').click();
     await expect(page.getByRole('status', { name: 'Cargando viajes…' })).toBeVisible();
     // HU #14353: la placa sigue editable mientras carga, para no perder el foco al escribir.
     await expect(page.getByLabel('Placa', { exact: true })).toBeEnabled();
     await expect.poll(() => st.posts).toBeGreaterThanOrEqual(1);
     expect(st.bodies.every((b) => Object.keys(b).length === 0)).toBe(true);
     expect(st.urls.every((u) => u.includes('/flito/logistica/traslados/buscar') && new URL(u).search === '')).toBe(true);
-    await expect(page).toHaveURL(/\/flito\/logistica$/);
+    await expect(page).toHaveURL(/\/flito\/logistica\/entregas$/);
 
     release();
-    const tabla = page.getByRole('region', { name: 'Viajes' });
+    const tabla = page.getByRole('region', { name: 'Viajes', exact: true });
     await expect(tabla).toBeVisible();
     for (const texto of ['Registrado', 'En ruta', 'Entregado', 'Devuelto', 'Anulado', 'Cliente', 'FLIT']) {
       await expect(tabla.getByText(texto, { exact: true }).first()).toBeVisible();
@@ -135,7 +129,7 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
     const fila = tabla.getByRole('row', { name: /Transportes Andinos/ }).first();
     await expect(fila.locator('a')).toHaveCount(0);
     await fila.click();
-    await expect(page).toHaveURL(/\/flito\/logistica$/);
+    await expect(page).toHaveURL(/\/flito\/logistica\/entregas$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await expect(page.getByLabel('Estado')).toBeEnabled();
@@ -156,7 +150,7 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
     });
 
     const url = page.url();
-    expect(new URL(url).pathname).toBe('/flito/logistica');
+    expect(new URL(url).pathname).toBe('/flito/logistica/entregas');
     expect(new URL(url).search).toBe('');
     expect(url.toLowerCase()).not.toContain('placa');
     expect(url).not.toContain('ABC12');
@@ -166,8 +160,7 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
   test('403 sin Reintentar y otro fallo con Reintentar', async ({ page }) => {
     await entrar(page);
     await mockEntregas(page, { status: 403 });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
+    await abrirTodosLosViajes(page);
     await expect(page.getByText('No tiene permiso para ver los viajes.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
     await expect(page.getByText('Sin permisos')).toHaveCount(0);
@@ -183,8 +176,9 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
       if (fallo) return route.fulfill(json({ error: 'boom', detalle: 'stack interno' }, 500));
       return route.fulfill(json({ viajes: FILAS, companias: COMPANIAS, truncado: false }));
     });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
+    // Recarga a propósito: la consola vuelve a montarse con los mocks nuevos.
+    await page.goto('/flito/logistica/entregas');
+    await page.getByTestId('todos-los-viajes').click();
     const alerta = page.getByRole('alert').filter({ hasText: 'No se pudieron cargar los viajes. Inténtelo de nuevo.' });
     await expect(alerta).toBeVisible();
     await expect(alerta.getByRole('button', { name: 'Reintentar' })).toBeVisible();
@@ -198,11 +192,10 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
   test('vacío real y vacío por filtro con Limpiar filtros', async ({ page }) => {
     await entrar(page);
     const st = await mockEntregas(page, { vacio: true });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
+    await abrirTodosLosViajes(page);
     await expect(page.getByText('Aún no hay viajes. Regístrelos en Viajes: cuando queden registrados, aparecen aquí.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Limpiar filtros' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Viajes' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Viajes', exact: true })).toHaveCount(0);
 
     await expect(page.getByLabel('Estado')).toBeEnabled();
     await page.getByLabel('Estado').selectOption('devuelto');
@@ -211,7 +204,7 @@ test.describe('FLITO — Logística · Entregas (HU #14125)', () => {
     await page.getByRole('button', { name: 'Limpiar filtros' }).click();
     await expect.poll(() => st.bodies.at(-1)).toEqual({});
     await expect(page.getByText('Aún no hay viajes. Regístrelos en Viajes: cuando queden registrados, aparecen aquí.')).toBeVisible();
-    await expect(page).toHaveURL(/\/flito\/logistica$/);
+    await expect(page).toHaveURL(/\/flito\/logistica\/entregas$/);
     expect(page.url()).not.toContain('placa');
     expect(new URL(page.url()).search).toBe('');
   });

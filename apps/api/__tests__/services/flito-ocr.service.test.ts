@@ -426,6 +426,9 @@ describe('extraerVehiculoFacturaVenta — número, fecha y avalúo (HU #14293)',
     expect(p).toMatch(/avaluoComercial:[^\n]*Subtotal Base gravable[^\n]*SUB TOTAL[^\n]*VALOR ANTES DE IMPUESTOS/);
     expect(p).toMatch(/avaluoComercial:[^\n]*NUNCA el total de la factura, NUNCA un valor con IVA/);
     expect(p).toMatch(/avaluoComercial:[^\n]*si no identificas esa fila con seguridad, devuelve null/);
+    // Épica #14713 (decisión 10): la cilindrada se transcribe con su decimal; «solo dígitos» la volvía 12459.
+    expect(p).toMatch(/cilindrada:[^\n]*CONSERVANDO el punto o la coma decimal/);
+    expect(p).not.toMatch(/cilindrada:[^\n]*Solo dígitos/);
     // Plantilla D: número con prefijo separado, `Expedición` y `Total Bruto` por encima de `Subtotal`.
     expect(p).toContain('"No. ZZ 1234" → "ZZ1234"');
     expect(p).toMatch(/numeroFactura:[^\n]*NUNCA del nombre del archivo/);

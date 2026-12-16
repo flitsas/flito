@@ -1,12 +1,15 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER } from '../helpers/auth';
+import { abrirEtapa, enlaceEtapa, tiraEtapas } from '../helpers/consolaLogistica';
 
 // FLITO — Logística: bandeja «LT pendientes de trámite» (HU #14149, Feature C1 #14091).
 // Diseño: docs/ux/logistica-bandeja-lt-pendientes-14149-full.md. Backend mockeado con estado.
+// Épica #15021 (bloque 5): la pestaña pasó a la sub-vista «Hoy › Licencias pendientes de trámite»
+// (`/hoy/licencias-pendientes`); sin la recogida, «Hoy» lleva directo a ella.
 
 type Page = import('@playwright/test').Page;
 const FUNCION = 'logistica.documento.resolver_tramite';
-// `actas.listar`: con una sola pestaña visible no se pinta la barra (HU #14353), y aquí la barra es lo que se prueba.
+// `actas.listar`: con una sola etapa visible no se pinta la tira (HU #14353), y aquí la tira es lo que se prueba.
 const BASE = ['logistica.documento.ver', 'logistica.lote.cerrar', 'logistica.actas.listar'];
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -44,28 +47,29 @@ async function mockBandeja(page: Page, m: Mock = {}) {
   return st;
 }
 
-const irABandeja = async (page: Page) => {
-  await page.goto('/flito/logistica');
-  await page.getByRole('tab', { name: /^LT pendientes/ }).click();
-};
+const irABandeja = (page: Page) => abrirEtapa(page, 'hoy/licencias-pendientes');
 
 test.describe('FLITO — Logística · bandeja de LT pendientes', () => {
-  test('sin la función: ni pestaña ni llamada al API', async ({ page }) => {
-    // Épica #13758: sin consola.ver/actas.listar la consola no tendría pestañas; se deja Actas como ancla.
+  test('sin la función: ni «Hoy» ni llamada al API', async ({ page }) => {
+    // Épica #13758: sin consola.ver/actas.listar la consola no tendría etapas; se deja «Entregas» como ancla.
     await loginAs(page, OPERACIONES_USER, { funciones: BASE });
     const st = await mockBandeja(page);
     await page.goto('/flito/logistica');
-    await expect(page.getByRole('heading', { name: 'Actas' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /LT pendientes/ })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/flito\/logistica\/entregas$/);
+    await expect(page.getByRole('heading', { name: 'Entregas', level: 2 })).toBeVisible();
+    await expect(tiraEtapas(page)).toHaveCount(0);
+    await expect(page.getByText(/Licencias pendientes de trámite/)).toHaveCount(0);
     expect(st.listaGets).toBe(0);
   });
 
   test('con la función: contador, orden por antigüedad, aria-sort y alternar', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER, { funciones: [...BASE, FUNCION] });
     await mockBandeja(page);
+    // Sin la recogida, «Hoy» es la bandeja: la consola entra directo a la sub-vista, con su contador.
     await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: 'LT pendientes, 3' })).toBeVisible();
-    await page.getByRole('tab', { name: /^LT pendientes/ }).click();
+    await expect(page).toHaveURL(/\/flito\/logistica\/hoy\/licencias-pendientes$/);
+    await expect(page.getByRole('heading', { name: 'Licencias pendientes de trámite · 3', level: 2 })).toBeVisible();
+    await expect(enlaceEtapa(page, 'hoy')).toHaveAttribute('aria-current', 'page');
     const filas = page.getByRole('row');
     await expect(filas.nth(1)).toContainText('ABC123');
     await expect(filas.nth(1)).toContainText('2 candidatos');
@@ -201,7 +205,8 @@ test.describe('FLITO — Logística · bandeja de LT pendientes', () => {
     await mockBandeja(page, { lista: [] });
     await irABandeja(page);
     await expect(page.getByText('No hay LT esperando trámite.')).toBeVisible();
-    await expect(page.getByRole('tab', { name: /^LT pendientes,/ })).toHaveCount(0);
+    // La tira no lleva contadores (D-B5-9).
+    await expect(enlaceEtapa(page, 'hoy')).toHaveText('Hoy');
   });
 
   test('error de carga: alerta con Reintentar que recupera', async ({ page }) => {

@@ -20,7 +20,7 @@ vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockReso
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
 const obtenerUrlFacturaMock = vi.fn();
-vi.mock('../../src/modules/flito-sync/flit.adapter.js', () => ({ getFlitAdapter: () => ({ obtenerUrlFactura: obtenerUrlFacturaMock, obtenerTramites: vi.fn(), marcarEntregado: vi.fn() }) }));
+vi.mock('../../src/modules/flito-sync/flit.adapter.js', () => ({ getFlitAdapter: () => ({ obtenerUrlFactura: obtenerUrlFacturaMock, obtenerTramites: vi.fn() }) }));
 
 const { default: impuestosRoutes } = await import('../../src/modules/flito-impuestos/flito-impuestos.routes.js');
 

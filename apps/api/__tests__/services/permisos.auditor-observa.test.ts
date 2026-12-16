@@ -47,7 +47,7 @@ export const LECTURAS_DEL_AUDITOR = {
   impuestos: ['impuestos.cola.ver', 'impuestos.cola.filtrar', 'impuestos.tramite.ver', 'impuestos.tramite.ver_historial', 'impuestos.tramite.ver_soportes'],
   derechos: ['derechos.cola.ver', 'derechos.cola.filtrar', 'derechos.drive.listar', 'derechos.drive.ver_registro', 'derechos.candidatos.ver', 'derechos.soporte.descargar'],
   revisiones: ['revisiones.cola.ver', 'revisiones.campos.ver', 'revisiones.soporte.descargar'],
-  compuerta: ['compuerta.cola.ver', 'compuerta.tramite.ver'],
+  // Épica #14782 (0341): la compuerta se retiró con sus rutas (`compuerta.cola.ver`, `compuerta.tramite.ver`).
   tramites: ['tramites.cola.ver', 'tramites.cola.filtrar', 'tramites.tramite.ver_historial', 'tramites.tramite.ver_soportes'],
   tablero: ['tablero.tablero.ver'],
   bitacora: ['bitacora.bitacora.ver', 'bitacora.bitacora.ver_recurso'],
@@ -96,7 +96,8 @@ const LECTURAS_POR_POST = ['soat.incompletas.buscar'] as const;
 /**
  * HU #13422 — códigos de LECTURA cuyas guardas son GET y, además, `POST …/export` (descargar el mismo
  * reporte que se lee). Es la `LECTURA` legacy del reporte de costos, que ya cubría el export para el
- * auditor. El aserto exige que sus guardas no-GET sean todas `POST …/export` con `auditor`.
+ * auditor. Épica #15055 B3 PR2: también `POST /viajes/mes/buscar` (lectura con filtros en el cuerpo).
+ * El aserto exige que sus guardas no-GET sean `POST …/export` o `POST …/buscar` con `auditor`.
  */
 const EXPORTACIONES_POR_POST = ['finanzas.reporte_costos.ver'] as const;
 
@@ -108,12 +109,13 @@ const EXPORTACIONES_POR_POST = ['finanzas.reporte_costos.ver'] as const;
  * HU #13837: `soat.cola.ver` guarda `GET /` de flito-soat y `POST /buscar` (consulta de gestión de Dr. Flit).
  * HU #13838: `impuestos.cola.ver` y `derechos.cola.ver`, igual: `GET /` de su módulo y `POST /buscar`.
  * HU #14125: `logistica.consola.ver` guarda `GET /` de logística y `POST /traslados/buscar` (la placa va en el cuerpo).
+ * Épica #15021, bloque 5: y también `POST /historial/buscar` (la búsqueda por placa, con la placa en el cuerpo).
  * El aserto exige al menos una guarda GET y que TODAS sus guardas no-GET sean `POST …/buscar` sin
  * condición y con `auditor`; cualquier otro código no-GET del auditor sigue fallando en (2).
  */
 const LECTURAS_GET_CON_BUSCAR_POR_POST = [
   'tramites.cola.ver', 'soat.cola.ver', 'impuestos.cola.ver', 'derechos.cola.ver',
-  'logistica.consola.ver',
+  'logistica.consola.ver', // HU #14125; Épica #15021, bloque 5: + POST /historial/buscar
 ] as const;
 
 const codigoDeLlave = new Map(OPERACIONES_DECLARADAS.map((o) => [o.llave, o.codigo]));
@@ -137,8 +139,8 @@ describe('AC6 — el auditor conserva todas las lecturas y ninguna ejecución', 
   const porPost = new Set<string>(LECTURAS_POR_POST);
   const exportan = new Set<string>([...EXPORTACIONES_POR_POST, ...LECTURAS_13423_NO_GET]);
 
-  it('la lista fijada son 51 códigos (46 + 4 de la HU #13423 + historial de proveedores, HU #14335), todos de rutas GET de la foto con `auditor`', () => {
-    expect(esperadas).toHaveLength(51);
+  it('la lista fijada son 49 códigos (46 + 4 de la HU #13423 + historial de proveedores, HU #14335 − 2 de la compuerta, Épica #14782), todos de rutas GET de la foto con `auditor`', () => {
+    expect(esperadas).toHaveLength(49);
     const enFoto = new Set(GUARDAS_MEDIDAS.filter((g) => g.metodo === 'GET' && g.roles.includes('auditor')).map(codigoDe).filter((c) => !c.startsWith('pagina.')));
     expect([...enFoto].sort()).toEqual(esperadas);
   });
@@ -154,13 +156,14 @@ describe('AC6 — el auditor conserva todas las lecturas y ninguna ejecución', 
     }
   });
 
-  it('HU #13422 — las exportaciones por POST: sus guardas no-GET son todas `POST …/export` con `auditor`', () => {
+  it('HU #13422 — las exportaciones por POST (y lecturas POST …/buscar del mismo código): no-GET con `auditor`', () => {
     for (const c of EXPORTACIONES_POR_POST) {
       const noGet = GUARDAS_MEDIDAS.filter((g) => codigoDe(g) === c && g.metodo !== 'GET');
       expect(noGet.length, c).toBeGreaterThan(0);
       for (const g of noGet) {
         expect(g.metodo, llaveDe(g)).toBe('POST');
-        expect(g.ruta, llaveDe(g)).toMatch(/\/export$/);
+        // HU #13422: …/export; Épica #15055 B3 PR2: …/mes/buscar reutiliza el mismo código.
+        expect(g.ruta, llaveDe(g)).toMatch(/\/(export|buscar)$/);
         expect(g.condicion).toBeUndefined();
         expect(g.roles).toContain('auditor');
       }

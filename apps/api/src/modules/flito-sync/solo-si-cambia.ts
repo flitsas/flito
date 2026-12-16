@@ -5,8 +5,9 @@
 // `updated_at`). FLIT 2 no pasa por aquí: sigue escribiendo como antes.
 //
 // Reglas:
-//   - Vehículo: se compara SOLO lo que `setVehiculoDesdeFlit` ya decidió escribir (spreads condicionales),
-//     así que la placa vacía sigue sin borrar (Bug #13585): ni siquiera entra al parche.
+//   - Vehículo: se compara SOLO lo que `setVehiculoDesdeFlit` ya decidió escribir (claves presentes en el SET):
+//     un campo ausente del reporte no entra al parche; uno vacío explícito entra como NULL y limpia si había
+//     dato (Épica #14713). La placa vacía sigue sin borrar (Bug #13585): ni siquiera entra al parche.
 //   - Trámite: todas las columnas de `valores` salvo `sincronizadoEn`. Fechas por instante, el numérico
 //     por valor (`'1000.00'` = `1000`), el jsonb por igualdad profunda sin importar el orden de claves.
 //   - Compradores: mismos `orden` y, en cada uno, mismos campos exactos y mismo porcentaje.
@@ -19,17 +20,18 @@ const CORREO_GESTOR = /^[^@\s?&,;<>"]+@[^@\s?&,;<>"]+\.[^@\s?&,;<>".][^@\s?&,;<>
 export const correoGestorValido = (v: string): boolean => CORREO_GESTOR.test(v);
 
 /**
- * Gestor del trámite para `valores` del upsert: solo las claves que la fuente SÍ trae. Una clave ausente
- * no se escribe en el UPDATE ni cuenta como cambio (`tramiteCambia` solo mira las claves de `valores`),
- * así que un reporte que aún no trae el dato no borra el que ya está guardado; en el alta queda null.
- * Un correo con formato inválido se trata como ausente (punto único de FLIT 1 y FLIT 2; sin loguear el valor).
+ * Gestor del trámite para `valores` del upsert, en tres estados (Épica #14713, decisión 8; convención en
+ * `flit.port.ts`): `undefined` = la fuente no trae la clave → no se escribe en el UPDATE ni cuenta como cambio
+ * (`tramiteCambia` solo mira las claves de `valores`), así que un reporte que aún no trae el dato no borra el
+ * guardado; `null`/`''` = la fuente lo manda vacío → se escribe NULL; texto → se escribe. Un correo con formato
+ * inválido se trata como ausente (punto único de FLIT 1 y FLIT 2; sin loguear el valor).
  */
 export function gestorSiViene(
   nombre: string | null | undefined, correo: string | null | undefined,
-): { nombreGestor?: string; correoGestor?: string } {
+): { nombreGestor?: string | null; correoGestor?: string | null } {
   return {
-    ...(nombre ? { nombreGestor: nombre } : {}),
-    ...(correo && correoGestorValido(correo) ? { correoGestor: correo } : {}),
+    ...(nombre === undefined ? {} : { nombreGestor: nombre || null }),
+    ...(correo === undefined ? {} : !correo ? { correoGestor: null } : correoGestorValido(correo) ? { correoGestor: correo } : {}),
   };
 }
 

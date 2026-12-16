@@ -22,7 +22,6 @@ export const AGRUPACION_DE_PAGINA: Readonly<Partial<Record<PageSlug, string>>> =
   flito_derechos: 'derechos',
   drive: 'derechos',
   flito_revisiones: 'revisiones',
-  flito_compuerta: 'compuerta',
   flito_tablero: 'tablero',
   flito_bitacora: 'bitacora',
   flito_logistica: 'logistica',

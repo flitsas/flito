@@ -79,14 +79,26 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   { page: 'vehicles',    to: '/vehicles',                        section: 'operaciones',       keywords: 'placa vin runt cargar' },
     { page: 'clients',      to: '/clients',      section: 'operaciones', keywords: 'empresa nit razon social tarifas proveedores soat parametrizacion autogestion' },
   { page: 'tramite',     to: '/tramite',                         section: 'kyverum',       keywords: 'traspaso fur mintransporte' },
-  // FLITO — vista unificada de despacho (SOAT + Impuestos + entrega en una sola pantalla) y sus
+  // FLITO — vista unificada de despacho (SOAT + Impuestos + lote para FLIT 2 en una sola pantalla) y sus
   // herramientas, en Operaciones (antes «Gestión», §correcciones-UX P2.3). Reemplaza el SOAT y
   // la Lectura de Impuestos legacy.
   //
   // Las colas de SOAT e Impuestos las ve quien tenga la página Y la función de ver la cola
   // (HU #12872): el gestor, Operaciones en contingencia (Feature #11150) o cualquier rol al que el
   // cuadro se la dé. Antes era una lista fija de roles.
-  { page: 'flito_tramites', to: '/flito/tramites',               section: 'operaciones',       keywords: 'flito tramites gestion unificado solicitar soat impuestos entregar lote despacho cola factura venta' },
+  { page: 'flito_tramites', to: '/flito/tramites',               section: 'operaciones',       keywords: 'flito tramites gestion unificado solicitar soat impuestos flit 2 despacho cola factura venta' },
+  // Épica #14782 (PR3): módulo «Entregas a FLIT 2» (lotes para pegar en FLIT 2). Mismo slug que Gestión Trámites +
+  // `tramites.lotes.ver`; `sectionMeta` pone `end` en `/flito/tramites` y solo esta entrada se ilumina en sus rutas.
+  { page: 'flito_tramites', to: '/flito/tramites/lotes', section: 'operaciones', funcion: 'tramites.lotes.ver',
+    etiqueta: 'Entregas a FLIT 2',
+    keywords: 'entregas entregar entregado lote lotes listos flit 2 cambio masivo asignado pegar texto conciliacion avance' },
+  { page: 'flito_envios', to: '/flito/envios',                   section: 'operaciones',       keywords: 'flito envio soportes correo email soat impuesto derecho transito compania bandeja reenviar' },
+  { page: 'flito_envios_config', to: '/flito/envios/config',     section: 'operaciones',       keywords: 'flito configuracion envio soportes correo destinatarios horas asunto prueba pausar compania' },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360» (alertas, operación del periodo y quién radica de cada cliente).
+  { page: 'flito_clientes_360', to: '/flito/clientes-360',       section: 'operaciones',       keywords: 'cliente 360 ficha alertas salud concesion gestor organismo' },
+  // Épica #14911 (PR b): informes a clientes en PDF y sus modelos.
+  { page: 'flito_informes', to: '/flito/informes',               section: 'operaciones',       keywords: 'informe informes cliente pdf periodo hallazgos revisar confirmar mensual' },
+  { page: 'flito_informes_modelos', to: '/flito/informes/modelos', section: 'operaciones',     keywords: 'modelo modelos informe secciones indicadores revision programacion plantilla' },
   { page: 'flito_derechos', to: '/flito/derechos',               section: 'operaciones',       keywords: 'flito derecho tramite cuenta cobro organismo recibo valor radicado carga masiva zip consolidado pendientes' },
   { page: 'flito_revisiones', to: '/flito/revisiones',           section: 'operaciones',       keywords: 'flito revision ocr cola confirmar campos umbral' },
   { page: 'flito_bitacora', to: '/flito/bitacora',               section: 'operaciones',       keywords: 'flito auditoria rastro movimientos audit log' },
@@ -188,6 +200,9 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   { page: 'siigo_credenciales', to: '/siigo/credenciales',        section: 'financiera',         keywords: 'siigo credenciales access key llave token integracion facturacion electronica dian ambiente pruebas produccion conexion probar cifrado' },
   // HU #13589 (P-35..P-37): «Rendimiento» es un ítem de Administración (antes el resumen RUM era un permiso suelto).
   { page: 'admin_rendimiento', to: '/admin/rendimiento',          section: 'administracion',         keywords: 'rendimiento rum web vitals lcp inp cls velocidad' },
+  { page: 'ia_consumo',  to: '/admin/consumo-ia',               section: 'administracion',         keywords: 'consumo ia inteligencia artificial modelo llm tokens costo prompt anthropic openai ocr auditoria llamadas' },
+  // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT salen de Trámites › Sincronización.
+  { page: 'procesos_automaticos', to: '/admin/procesos-automaticos', section: 'administracion', keywords: 'procesos automaticos detector runt vigencia soat corrida nocturna interruptor hora adquirido comprobante' },
   // Torre de Control (Épica #14590). Van AL FINAL a propósito: `rutaInicio` aterriza en la PRIMERA entrada
   // permitida, y así un rol que ya tenía otras páginas (financiera, admin) conserva su inicio; las gerencias,
   // que solo ven la Torre, entran por su primera página (360° la general, Comercial la comercial). En el menú

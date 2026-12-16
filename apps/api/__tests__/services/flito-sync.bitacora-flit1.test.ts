@@ -67,7 +67,7 @@ const guardado = (over: Record<string, unknown> = {}) => ({
 });
 
 const puerto = (lista: Record<string, unknown>[]) => ({
-  obtenerTramites: async () => lista, obtenerUrlFactura: async () => null, marcarEntregado: async () => undefined,
+  obtenerTramites: async () => lista, obtenerUrlFactura: async () => null,
 } as never);
 
 let vistos: { tabla: string; values: Record<string, unknown> }[] = [];

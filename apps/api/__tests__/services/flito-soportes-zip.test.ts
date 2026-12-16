@@ -98,7 +98,7 @@ vi.mock('../../src/services/storage.js', async (importOriginal) => {
 const obtenerUrlFacturaMock = vi.fn();
 vi.mock('../../src/modules/flito-sync/flit.adapter.js', () => ({
   getFlitAdapter: () => ({
-    obtenerUrlFactura: obtenerUrlFacturaMock, obtenerTramites: vi.fn(), marcarEntregado: vi.fn(),
+    obtenerUrlFactura: obtenerUrlFacturaMock, obtenerTramites: vi.fn(),
   }),
 }));
 
@@ -1882,6 +1882,40 @@ describe('Bug #13230 — el ZIP (Impuestos y Trámites) incluye la factura de un
 
 // ─────────────── Bug #14532 · descarga individual: POST /impuestos/:id/soportes/pdf ───────────────
 
+describe('Épica #14713 — Trámites: la factura de venta sale DESDE EL TRÁMITE, con o sin impuesto', () => {
+  it('trámite SIN impuesto (moto de bajo cilindraje, «No aplica») → la factura sale igual, de la referencia del trámite', async () => {
+    kdb.when.scenario({
+      flito_tramites: [filaTramite({ impuestoId: null, soatId: null, facturaVentaFlitId: 'fac-sin-imp' })],
+      flito_soportes: [],
+    });
+    obtenerUrlFacturaMock.mockResolvedValue('https://flit-bucket.s3/fac-sin-imp');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respuestaFlit()));
+
+    const r = await pedirZip(TRAMITES, await sesion(), { ids: [TRAMITE_A], tipos: ['factura_venta'] });
+
+    expect(r.status).toBe(200);
+    expect(await entradasDe(r.body as Buffer)).toEqual(['ASD123.pdf']);
+    expect(await anchosEnZip(r.body as Buffer, 'ASD123.pdf')).toEqual([101]);
+    expect(obtenerUrlFacturaMock).toHaveBeenCalledWith('fac-sin-imp');
+  });
+
+  it('trámite CON impuesto → la factura sale UNA vez (no una por el trámite y otra por el impuesto)', async () => {
+    kdb.when.scenario({
+      flito_tramites: [filaTramite()],
+      flito_soportes: [soporte({ ancla: IMP_A, tipo: 'recibo_impuesto', contenido: PDF_RECIBO })],
+    });
+    obtenerUrlFacturaMock.mockResolvedValue('https://flit-bucket.s3/fac-1');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respuestaFlit()));
+
+    const r = await pedirZip(TRAMITES, await sesion(), { ids: [TRAMITE_A], tipos: ['factura_venta', 'pago_impuesto'] });
+
+    expect(r.status).toBe(200);
+    expect(await entradasDe(r.body as Buffer)).toEqual(['ASD123.pdf']);
+    expect(await anchosEnZip(r.body as Buffer, 'ASD123.pdf')).toEqual([101, 201]);
+    expect(obtenerUrlFacturaMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Bug #14532 — un PDF por tipo de un impuesto (POST /:id/soportes/pdf)', () => {
   const pedirPdf = async (cabecera: string, cuerpo: unknown, id = IMP_A) =>
     request(await buildApp())
@@ -2020,4 +2054,23 @@ describe('Bug #14532 — un PDF por tipo de un impuesto (POST /:id/soportes/pdf)
     expect(r.status).toBe(404);
     expect(lecturasDe('flito_impuestos')).toHaveLength(0);
   });
+});
+
+// ───────────── Épica #14682 §13.7 · los tipos nuevos del catálogo NO entran en las superficies internas ─────────────
+
+describe('Épica #14682 §13.7 — regresión: `derecho_transito` y `logistica_entrega` siguen siendo 400 fuera del ZIP público', () => {
+  for (const tipo of ['derecho_transito', 'logistica_entrega']) {
+    it(`Gestión de trámites con \`${tipo}\` → 400`, async () => {
+      const r = await pedirZip(TRAMITES, await sesion(), { ids: [TRAMITE_A], tipos: [tipo] });
+      expect(r.status).toBe(400);
+    });
+    it(`Impuestos con \`${tipo}\` → 400`, async () => {
+      const r = await pedirZip(IMPUESTOS, await sesion(), { ids: [IMP_A], tipos: [tipo] });
+      expect(r.status).toBe(400);
+    });
+    it(`SOAT con \`${tipo}\` → 400 (su cuerpo no admite \`tipos\`)`, async () => {
+      const r = await pedirZip(SOAT, await sesion(), { ids: [SOAT_A], tipos: [tipo] });
+      expect(r.status).toBe(400);
+    });
+  }
 });

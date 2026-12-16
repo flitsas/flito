@@ -88,6 +88,8 @@ export const COLUMNAS_LISTADO = {
   impuestosAutogestionable: clients.impuestosAutogestionable,
   logisticaAutogestionable: clients.logisticaAutogestionable,
   logisticaPermiteParcial: clients.logisticaPermiteParcial,
+  // Épica #15021 (G7): destino por defecto al cerrar la OT de recogida (`cliente` | `flit`). Parametrización.
+  logisticaDestino: clients.logisticaDestino,
   // HU #13948: la pestaña Clientes muestra y filtra activa / inactiva. Impersonal (ver abajo).
   active: clients.active,
   personType: clients.personType,
@@ -140,6 +142,7 @@ const COLUMNAS_IMPERSONALES = new Set<ClaveListado>([
   'impuestosAutogestionable',
   'logisticaAutogestionable',
   'logisticaPermiteParcial',
+  'logisticaDestino',
   // HU #13948: el estado de la compañía (activa / inactiva). Dice si opera, no quién es.
   'active',
   'personType',

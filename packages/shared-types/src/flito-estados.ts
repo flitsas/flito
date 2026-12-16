@@ -46,7 +46,8 @@ export const ESTADOS_TRAMITE_FLITO_TERMINADOS: readonly EstadoTramiteFlito[] = [
  * que se leen del documento pagado. Estos dos son honorarios propios de FLIT, y por eso varían de
  * un cliente a otro (el requerimiento cita $200.000 en una compañía y $1.500 en otra).
  */
-export const CONCEPTOS_TARIFA = ['tramite_digital', 'logistica', 'logistica_cliente', 'logistica_flit'] as const;
+// Épica #15021 (ADR-0062 (b)): `logistica_flit_cliente` es la tarifa del tramo FLIT → cliente con mensajero.
+export const CONCEPTOS_TARIFA = ['tramite_digital', 'logistica', 'logistica_cliente', 'logistica_flit', 'logistica_flit_cliente'] as const;
 export type ConceptoTarifa = (typeof CONCEPTOS_TARIFA)[number];
 
 export const esConceptoTarifa = (v: unknown): v is ConceptoTarifa =>
@@ -57,11 +58,12 @@ export const CONCEPTO_TARIFA_LABEL: Record<ConceptoTarifa, string> = {
   logistica: 'Negociación logística',
   logistica_cliente: 'Logística: entrega a cliente',
   logistica_flit: 'Logística: entrega a FLIT',
+  logistica_flit_cliente: 'Logística: entrega de FLIT a cliente',
 };
 
-/** Conceptos de logística (sin tipo de trámite): el legado `logistica` y los dos de la HU #14106. */
+/** Conceptos de logística (sin tipo de trámite): el legado `logistica`, los dos de la HU #14106 y el de la Épica #15021. */
 export const esConceptoLogistica = (c: ConceptoTarifa): boolean =>
-  c === 'logistica' || c === 'logistica_cliente' || c === 'logistica_flit';
+  c === 'logistica' || c === 'logistica_cliente' || c === 'logistica_flit' || c === 'logistica_flit_cliente';
 
 /**
  * El concepto tal como se PERSISTE: `logistica` es alias de `logistica_cliente` (HU #14106, ADR-0030 §6).
@@ -579,6 +581,18 @@ export const TipoSoporteZip = {
   PAGO_IMPUESTO: 'pago_impuesto',
   /** El comprobante/póliza que sube el gestor de SOAT. Nunca el comprobante PSE de conciliación. */
   FACTURA_SOAT: 'factura_soat',
+  /**
+   * Épica #14682 (ADR-0058 D12, diseño §13.7): el recibo del derecho de tránsito (`flito_soportes.tipo =
+   * 'derecho_tramite'`, ancla `derecho_id`). Hoy solo lo admite el ZIP público de la torre del cliente; las superficies
+   * internas (SOAT, Impuestos, Gestión) enumeran su subconjunto y lo rechazan con 400.
+   */
+  DERECHO_TRANSITO: 'derecho_transito',
+  /**
+   * Épica #14682 (§13.7): el ACTA DE ENTREGA AL CLIENTE (`flito_logistica_actas`, `punto='cliente'`, PDF), por los
+   * documentos del trámite (ancla `tramite_id`). No vive en `flito_soportes`. Nunca la foto del propietario de
+   * `flito_logistica_documentos` (biométrico, decisión de David). Mismo alcance que `DERECHO_TRANSITO`.
+   */
+  LOGISTICA_ENTREGA: 'logistica_entrega',
 } as const;
 
 export type TipoSoporteZip = (typeof TipoSoporteZip)[keyof typeof TipoSoporteZip];
@@ -597,6 +611,9 @@ export const ORDEN_TIPOS_SOPORTE_ZIP: readonly TipoSoporteZip[] = [
   TipoSoporteZip.LIQUIDACION_IMPUESTO,
   TipoSoporteZip.PAGO_IMPUESTO,
   TipoSoporteZip.FACTURA_SOAT,
+  // Épica #14682 §13.7: AL FINAL, para que el desempate y el orden de los cuatro tipos anteriores no se muevan.
+  TipoSoporteZip.DERECHO_TRANSITO,
+  TipoSoporteZip.LOGISTICA_ENTREGA,
 ];
 
 /**
@@ -1217,6 +1234,11 @@ export type MotivoCaidaRunt = (typeof MOTIVOS_CAIDA_RUNT)[number];
 export type ResumenMotivosCorrida = Partial<Record<MotivoCaidaRunt, number>> & {
   /** Consultas repetidas por un mismo vehículo dentro de la corrida (tope `MAX_REINTENTOS_VEHICULO`). */
   reintentos?: number;
+  /**
+   * Épica #14596, bloque 5 (D3): vehículos que quedaron sin consultar porque el detector se apagó a mitad
+   * de la corrida (termina el lote en curso y se detiene). Solo conteo.
+   */
+  apagado?: number;
 };
 
 /**

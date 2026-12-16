@@ -125,6 +125,10 @@ export interface MovimientoBolsaDto {
   revierteMovimientoId: string | null;
   registradoPorNombre: string;
   createdAt: string;
+  /** Bug #15068: placa del vehículo del trámite (para enlazar al detalle). Solo en los listados del libro. */
+  placa?: string | null;
+  /** Bug #15068: soportes del comprobante que generó el movimiento (vacío si no hay). Solo en los listados del libro. */
+  soportesComprobante?: import('./flito-bolsas-recuperacion.js').SoporteMovimientoDto[];
 }
 
 /**

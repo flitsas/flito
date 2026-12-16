@@ -10,8 +10,15 @@
 // selección). Un fallo del listado es un aviso en página con Reintentar; el de una acción de la bandeja, un
 // toast cerrable con copy pulido (nunca el error crudo); el de una acción del detalle, `role="alert"` dentro
 // de la modal. Trámite muerto (14707): sin casilla accionable, «Seleccionar todos» lo salta, 409 → refresco.
+//
+// Épica #14782 (ADR-0057): «Entregar» se retiró. FLITO arma un LOTE para FLIT 2 (que es quien pasa a Entregado) en el
+// módulo «Entregas a FLIT 2» (`/flito/tramites/lotes`, entrada propia en el menú; PR3). Aquí no se genera nada: queda
+// el chip «Listo para entregar» (enlaza al módulo), el chip «En LT-NNNN» (enlaza al lote) y el filtro «Lote».
 
 import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import type { AbrirTramiteState } from '../components/flito/EnlaceTramite';
+import type { ListadoLotes } from '@operaciones/shared-types';
 import { api, ApiError, esTramiteNoVigente } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { vacioConEnlace } from '../lib/copyEnlace';
@@ -21,7 +28,7 @@ import InlineAlert from '../components/flit/InlineAlert';
 import { toastError } from '../components/flit/ToastFlito';
 import { useProveedoresSelector } from '../components/clientes/proveedoresDatos';
 import VisorSoportes from '../components/flit/VisorSoportes';
-import ModalFacturaVenta, { esNombrePlacaOrganismo, nombreFacturaVenta } from '../components/flit/ModalFacturaVenta';
+import ModalFacturaVenta from '../components/flit/ModalFacturaVenta';
 import SincronizacionTramites from '../components/flito/tramites/SincronizacionTramites';
 import AvisoNovedadesTramites from '../components/flito/tramites/AvisoNovedadesTramites';
 import { useNovedadesTramites } from '../components/flito/tramites/useNovedadesTramites';
@@ -38,7 +45,7 @@ import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistas
 import ModalResultado from '../components/flito/tramites/ModalResultadoTramites';
 import { DialogoProveedor, ModalCrearEmpresa, ModalCrearTramiteDemo, ModalDesbloqueo } from '../components/flito/tramites/ModalesTramite';
 import {
-  esAccionable, type ResEntrega, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
+  impuestoExcluidoPorCondicion, puedeSolicitarSoportes, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
 } from '../components/flito/tramites/tiposTramites';
 import { FlitTable, FlitEmpty } from '../components/flit/flitPageKit';
 import { VacioFuenteTramite } from '../components/flito-tramites/FuenteTramite';
@@ -50,12 +57,11 @@ import { useDetalleTramite } from '../components/flito/tramites/detalle/useDetal
 const PAGE_SIZE = 50;
 interface Paginado { items: TramiteFila[]; total: number; page: number; pageSize: number; marca: string }
 
-type AccionBandeja = 'soat' | 'impuestos' | 'ambos' | 'entregar';
+type AccionBandeja = 'soat' | 'impuestos' | 'ambos';
 const QUE_ACCION: Record<AccionBandeja, { modal: string; toast: string; muerto: string }> = {
   soat: { modal: 'solicitar el SOAT', toast: 'No se pudo solicitar el SOAT. Intenta de nuevo.', muerto: 'No se pudo solicitar el SOAT' },
   impuestos: { modal: 'solicitar los impuestos', toast: 'No se pudo solicitar el impuesto. Intenta de nuevo.', muerto: 'No se pudo solicitar el impuesto' },
   ambos: { modal: 'solicitar el SOAT y los impuestos', toast: 'No se pudo solicitar el SOAT ni el impuesto. Intenta de nuevo.', muerto: 'No se pudo solicitar el SOAT ni el impuesto' },
-  entregar: { modal: 'entregar el trámite', toast: 'No se pudo entregar. Intenta de nuevo.', muerto: 'No se pudo entregar' },
 };
 
 /** Copy del fallo de una acción de la bandeja (UX §5.7 y 14707 §6): nunca el error crudo. */
@@ -77,6 +83,9 @@ export default function FlitoTramites() {
   // HU #13452: las listas de parametrización están cerradas a todo enlace; `null` = «aún no se sabe».
   const sinEnlace = tipoEnlace === 'ninguno';
   const puedePedirSoat = esOperaciones && sinEnlace;
+  // Épica #14782: los lotes están cerrados a todo enlace (R8). Verlos (filtro «Lote» y chips enlazados), por función.
+  const puedeVerLotes = hasFuncion('tramites.lotes.ver') && sinEnlace;
+  const [lotesOpc, setLotesOpc] = useState<{ id: string; codigo: string }[]>([]);
 
   const f = useFiltrosTramites();
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
@@ -100,9 +109,23 @@ export default function FlitoTramites() {
   const [crearEmpresa, setCrearEmpresa] = useState<TramiteFila | null>(null);
   const [desbloqueo, setDesbloqueo] = useState<TramiteFila | null>(null);
   const [crearDemo, setCrearDemo] = useState(false); // trámite DEMO (pruebas de Logística)
-  const [factura, setFactura] = useState<{ url: string; nombre: string } | null>(null);
+  const [factura, setFactura] = useState<TramiteFila | null>(null);
   const [soportesDe, setSoportesDe] = useState<{ tramiteId: string; idFlit: string; placa: string | null } | null>(null);
   const det = useDetalleTramite(data, page, total, PAGE_SIZE, setPage); // ADR-0046: detalle en memoria, no en la URL
+
+  // Bug #15068: una bolsa pide abrir el detalle de un trámite. La referencia viene en el `state` del router y
+  // la búsqueda ya está sembrada (useFiltrosTramites); al llegar la fila se abre la modal una sola vez.
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const pedido = (ubicacion.state as Partial<AbrirTramiteState> | null)?.abrirTramite ?? null;
+  useEffect(() => {
+    if (!pedido || !data) return;
+    const fila = data.find((x) => x.tramiteId === pedido.tramiteId);
+    if (fila) det.abrir(fila);
+    // Con o sin fila se consume el pedido: no reabrir el detalle al recargar ni al volver atrás.
+    navegar(ubicacion.pathname + ubicacion.search, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, pedido?.tramiteId]);
 
   // HU #13684: el sondeo se pausa con cualquier diálogo propio abierto o una acción en curso.
   const nov = useNovedadesTramites(!!(dialogo || resultado || factura || soportesDe || desbloqueo || crearEmpresa || crearDemo || det.actual) || enProceso, tablaRef);
@@ -126,6 +149,14 @@ export default function FlitoTramites() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f.clave, page, recarga]);
 
+  // Épica #14782: lotes recientes para el filtro «Lote» (si falla, el filtro queda con Sin lote / En lote abierto).
+  useEffect(() => {
+    if (!puedeVerLotes) return;
+    api.get<ListadoLotes>('/flito/lotes?pageSize=50')
+      .then((r) => setLotesOpc(r.items.map((l) => ({ id: l.id, codigo: l.codigo }))))
+      .catch(() => setLotesOpc([]));
+  }, [puedeVerLotes, recarga]);
+
   // Facetas (opciones de los filtros) y, solo sin enlace (HU #13452), las compañías de Empresa gestora.
   useEffect(() => {
     // Si falla, los filtros quedan sin opciones (el de Concesión se oculta) y la página avisa con reintento.
@@ -146,11 +177,14 @@ export default function FlitoTramites() {
   const refrescar = () => setRecarga((n) => n + 1);
   /**
    * Lo MARCADO y lo ACCIONABLE no son lo mismo (HU #11910, AC1): `ids()` es lo que se descarga (aplica a
-   * todas) e `idsAccionables()` lo que reciben «Solicitar …» y «Entregar».
+   * todas); «Solicitar …» recibe `idsSoportes()` (estado que habilita soportes, Épica #14596).
    */
   const ids = () => [...seleccion];
-  const seleccionAccionable = filas.filter((x) => seleccion.has(x.tramiteId) && esAccionable(x));
-  const idsAccionables = () => seleccionAccionable.map((x) => x.tramiteId);
+  const seleccionSoportes = filas.filter((x) => seleccion.has(x.tramiteId) && puedeSolicitarSoportes(x));
+  const idsSoportes = () => seleccionSoportes.map((x) => x.tramiteId);
+  // Épica #14713, regla 11: «Solicitar Impuestos» no cuenta las de impuesto «No aplica» / «Verificar» / «Sin factura»
+  // (siguen marcables). Lo enviado no cambia: van todas las de soportes y el servidor excluye.
+  const nImpuestos = seleccionSoportes.filter((f) => !impuestoExcluidoPorCondicion(f)).length;
   const limpiar = () => setSeleccion(new Set());
   const descargaZip = useDescargaZip(ZIP_TRAMITES); // siempre: regla de los hooks; el render decide si existe
 
@@ -172,19 +206,11 @@ export default function FlitoTramites() {
   const idFlitDe = (tramiteIds: string[]) => (tramiteIds.length === 1 ? filas.find((x) => x.tramiteId === tramiteIds[0])?.idFlit ?? null : null);
   const solicitarImpuestosLote = (tramiteIds: string[]) => ejecutar('impuestos', idFlitDe(tramiteIds),
     async () => ({ tipo: 'impuestos', impuestos: await api.post<ResImpuestos>('/flito/tramites/solicitar-impuestos', { tramiteIds }) }));
-  const entregar = (tramiteIds: string[]) => ejecutar('entregar', idFlitDe(tramiteIds),
-    async () => ({ tipo: 'entrega', entrega: await api.post<ResEntrega>('/flito/tramites/entregar', { tramiteIds }) }));
 
-  // Factura de venta de FLIT: el nombre lo pone el SERVIDOR (HU #11910, AC5); el cliente valida la forma.
-  const verFactura = async (fila: TramiteFila) => {
-    try {
-      const { blob, nombre } = await api.getBlobNamed(`/flito/impuestos/${fila.impuesto!.id}/factura-venta`, nombreFacturaVenta(fila.idFlit), esNombrePlacaOrganismo);
-      setFactura({ url: URL.createObjectURL(blob), nombre });
-    } catch {
-      toastError(`No se pudo abrir la factura de venta del trámite ${fila.idFlit}. Intenta de nuevo.`, () => { void verFactura(fila); });
-    }
-  };
-  const cerrarFactura = () => { if (factura) URL.revokeObjectURL(factura.url); setFactura(null); };
+  // Factura de venta de FLIT (Épica #14713, bloque 6): el visor abre AL INSTANTE y pide el archivo él mismo; la
+  // carga y los errores (404 incluido) se ven dentro del visor, ya no en un toast detrás.
+  const verFactura = (fila: TramiteFila) => setFactura(fila);
+  const cerrarFactura = () => setFactura(null);
 
   const hayTramitesSistema = facetas.estados.length > 0 || total > 0;
   const sinNada = data !== null && !hayTramitesSistema && !f.hayFiltros && !f.buscar.trim();
@@ -193,7 +219,7 @@ export default function FlitoTramites() {
   return (
     <div className="space-y-4">
       <PageHeaderCard title="Gestión Trámites" icono="flito-tramites" miga={[]}
-        subtitle="Solicita SOAT e impuestos de los trámites Asignados y entrégalos cuando estén listos."
+        subtitle="Solicita SOAT e impuestos de los trámites Asignados, Entregados o Aprobados; los que quedan listos se entregan en Entregas a FLIT 2."
         actions={esOperaciones && sinEnlace ? (
           <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
             onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
@@ -205,7 +231,7 @@ export default function FlitoTramites() {
       {/* Cambiar Orden recarga como cualquier filtro y por eso limpia la selección; Columnas solo muestra u oculta
           celdas y la conserva. Ninguno se deshabilita con selección: así se comportan los filtros de al lado. */}
       {errorFacetas && <AvisoConcesiones onReintentar={() => setReintentoFacetas((n) => n + 1)} />}
-      <FiltrosTramites f={f} facetas={facetas} empresasOpc={sinEnlace ? empresasOpc : null}
+      <FiltrosTramites f={f} facetas={facetas} empresasOpc={sinEnlace ? empresasOpc : null} lotesOpc={puedeVerLotes ? lotesOpc : []}
         herramientas={(
           <>
             <PanelColumnas vc={vc} esAdmin={hasFuncion('tramites.vistas_columnas.administrar')} />
@@ -223,9 +249,9 @@ export default function FlitoTramites() {
       <div>
         <BarraTablaTramites
           seleccion={seleccionModo ? {
-            n: seleccion.size, nAccionables: seleccionAccionable.length, puedePedirSoat, enProceso,
+            n: seleccion.size, nSoportes: seleccionSoportes.length, nImpuestos, puedePedirSoat, enProceso,
             onSolicitarSoat: () => setDialogo('soat'), onSolicitarAmbos: () => setDialogo('ambos'),
-            onSolicitarImpuestos: () => solicitarImpuestosLote(idsAccionables()), onEntregar: () => entregar(idsAccionables()),
+            onSolicitarImpuestos: () => solicitarImpuestosLote(idsSoportes()),
             // Ocupa el mismo sitio que el viejo «Descargar facturas (zip)» (HU #11910).
             descargar: <DescargarSoportesZip superficie={ZIP_TRAMITES} ids={ids()} ocupado={descargaZip.ocupado} onDescargar={descargaZip.descargar} />,
             onLimpiar: limpiar,
@@ -278,7 +304,8 @@ export default function FlitoTramites() {
                     onHistorial={(fila) => det.abrir(fila, 'historial')} onFactura={verFactura} onDesbloqueo={setDesbloqueo} onCrearEmpresa={setCrearEmpresa}
                     onSolicitarSoat={puedePedirSoat ? () => { setFilaSolicitud(x); setDialogo('soat'); } : undefined}
                     onSolicitarImpuesto={esOperaciones ? () => solicitarImpuestosLote([x.tramiteId]) : undefined}
-                    onSoportes={() => setSoportesDe({ tramiteId: x.tramiteId, idFlit: x.idFlit, placa: x.vehiculo.placa })} onVer={() => det.abrir(x)} ver={vc.ver} />
+                    onSoportes={() => setSoportesDe({ tramiteId: x.tramiteId, idFlit: x.idFlit, placa: x.vehiculo.placa })} onVer={() => det.abrir(x)} ver={vc.ver}
+                    enlazarLote={puedeVerLotes} />
                 ))}
               </tbody>
             </FlitTable>
@@ -290,10 +317,10 @@ export default function FlitoTramites() {
       </div>
 
       {dialogo && (
-        <DialogoProveedor tipo={dialogo} n={filaSolicitud ? 1 : seleccionAccionable.length} proveedores={proveedores} enProceso={enProceso}
+        <DialogoProveedor tipo={dialogo} n={filaSolicitud ? 1 : seleccionSoportes.length} proveedores={proveedores} enProceso={enProceso}
           onCancelar={() => { setDialogo(null); setFilaSolicitud(null); }}
           onConfirmar={(proveedorSoatId) => {
-            const tramiteIds = filaSolicitud ? [filaSolicitud.tramiteId] : idsAccionables();
+            const tramiteIds = filaSolicitud ? [filaSolicitud.tramiteId] : idsSoportes();
             const idFlit = filaSolicitud?.idFlit ?? idFlitDe(tramiteIds);
             const tipo = dialogo;
             setDialogo(null); setFilaSolicitud(null);
@@ -309,11 +336,13 @@ export default function FlitoTramites() {
         <ModalDetalleTramite nav={det} recarga={recarga} suspendido={!!dialogo || !!resultado} enProceso={enProceso} errorAccion={errorAccion}
           acciones={{ soat: puedePedirSoat ? (id) => { setFilaSolicitud(filas.find((x) => x.tramiteId === id) ?? det.actual); setDialogo('soat'); } : undefined,
             ambos: puedePedirSoat ? (id) => { setFilaSolicitud(filas.find((x) => x.tramiteId === id) ?? det.actual); setDialogo('ambos'); } : undefined,
-            impuestos: esOperaciones ? (id) => solicitarImpuestosLote([id]) : undefined,
-            entregar: esOperaciones ? (id) => entregar([id]) : undefined }} />
+            impuestos: esOperaciones ? (id) => solicitarImpuestosLote([id]) : undefined }} />
       )}
       {resultado && <ModalResultado resultado={resultado} onCerrar={() => setResultado(null)} />}
-      {factura && <ModalFacturaVenta url={factura.url} nombre={factura.nombre} onCerrar={cerrarFactura} />}
+      {factura && (
+        <ModalFacturaVenta ruta={`/flito/tramites/${factura.tramiteId}/factura-venta`} referencia={factura.idFlit}
+          placa={factura.vehiculo.placa} puedeDescargar={hasFuncion('tramites.soportes.descargar')} onCerrar={cerrarFactura} />
+      )}
       {soportesDe && (
         <VisorSoportes ruta={`/flito/tramites/${soportesDe.tramiteId}/soportes`} titulo={soportesDe.idFlit} onClose={() => setSoportesDe(null)}
           // Épica #14783: modo gestión (franja, evidencia y, con `tramites.soportes.cambiar`, Reemplazar/Eliminar). Solo sin enlace

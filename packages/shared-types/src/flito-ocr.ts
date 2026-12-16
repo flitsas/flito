@@ -165,6 +165,8 @@ export const CampoDerechoTramite = {
   NUMERO_RADICADO: 'numeroRadicado',
   ORGANISMO: 'organismo',
   TIPO_TRAMITE: 'tipoTramite',
+  /** Bug #15068: clase del vehículo (MOTOCICLETA, AUTOMOVIL…) si el documento la trae; evidencia para corregir la placa de moto. */
+  CLASE: 'clase',
 } as const;
 
 export type CampoDerechoTramite = (typeof CampoDerechoTramite)[keyof typeof CampoDerechoTramite];
@@ -328,6 +330,7 @@ export const CAMPO_DERECHO_TRAMITE_LABEL: Record<CampoDerechoTramite, string> = 
   numeroRadicado: 'Radicado del trámite',
   organismo: 'Organismo emisor',
   tipoTramite: 'Tipo de trámite (concepto)',
+  clase: 'Clase de vehículo',
 };
 
 /**

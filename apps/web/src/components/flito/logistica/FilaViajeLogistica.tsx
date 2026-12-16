@@ -1,29 +1,44 @@
-// Una línea de la sección «Viajes adicionales» del detalle del trámite: número, precio, forma de
-// fijación, motivo, autor, fecha y —si se puede— la confirmación EN FILA de «Quitar» con su DELETE
-// (HU #12620, Feature #12617). Diseño: `docs/ux/flito-logistica-viajes.md`.
+// Una fila de la sección «Viajes adicionales» del detalle del trámite: motivo, quién hizo el viaje, valor, cómo se fijó,
+// quién y cuándo lo registró, y —si se puede— la confirmación EN FILA de «Quitar» con su DELETE (HU #12620; Épica #15055,
+// B3, ADR-0065). Diseño: `docs/ux/logistica-viajes-mes-proveedor-15055-slim.md` §3.
 //
-// La confirmación no es un diálogo: ya estamos dentro de uno (el detalle) y un segundo FlitModal
-// sería trampa de foco sobre trampa de foco. El bloque SUSTITUYE a la fila —no se apila debajo—,
-// así que la lista no salta. Calca `finanzas/FilaServicioAdicional`.
+// La confirmación no es un diálogo: ya estamos dentro de uno (el detalle) y un segundo FlitModal sería trampa de foco sobre
+// trampa de foco. El bloque SUSTITUYE a la fila —no se apila debajo—, así que la lista no salta.
 
 import { useEffect, useRef, useState } from 'react';
-import type { ViajeLogistica } from '@operaciones/shared-types';
+import { nombreMotivoViaje, type ViajeLogistica } from '@operaciones/shared-types';
 import { api } from '../../../lib/api';
 import { pesos } from '../../../lib/pesos';
 import {
-  etiquetaFijacion, falloDeEscritura, rutaViajesDeTramite, textoConfirmarQuitar, textoMotivo, type FalloEscritura,
+  SIN_REGISTRAR, TEXTO_BLOQUEO, etiquetaFijacion, falloDeEscritura, quienLoHizo, rutaViajesDeTramite, textoConfirmarQuitar,
+  type FalloEscritura,
 } from '../../../lib/viajesLogistica';
-import { flitBtnDanger, flitBtnSecondarySm, flitBtnSecondaryStyle } from '../../flit/flitPageKit';
+import { flitBtnDanger, flitBtnSecondarySm } from '../../flit/flitPageKit';
+import { Icono } from '../../flit/kit/Icono';
+import { TINTA_1, TINTA_2 } from './hoy/piezasHoy';
 
-const MUTED = { color: 'var(--color-text-tertiary)' } as const;
+const FILA = 'border-b border-[color:var(--color-divider)] py-3 last:border-b-0';
+
+function LoHizo({ viaje }: { viaje: ViajeLogistica }) {
+  const { nombre, tercero } = quienLoHizo(viaje);
+  return (
+    <p className={`m-0 mt-0.5 ${TINTA_1}`}>
+      <span className={TINTA_2}>Lo hizo: </span>
+      {nombre ? <>{nombre}{tercero && <span className={TINTA_2}> (tercero)</span>}</> : <span className={TINTA_2}>{SIN_REGISTRAR}</span>}
+    </p>
+  );
+}
 
 export default function FilaViajeLogistica({
-  viaje, tramiteId, puedeQuitar, abierta, fecha, onAbrir, onCancelar, onQuitado, onFallo,
+  viaje, tramiteId, puedeQuitar, bloqueo, verQuienLoHizo, abierta, fecha, onAbrir, onCancelar, onQuitado, onFallo,
 }: {
   viaje: ViajeLogistica;
   tramiteId: string;
   /** `logistica.viajes.quitar` Y el trámite editable. Sin las dos, el botón NO existe. */
   puedeQuitar: boolean;
+  /** Donde iba «Quitar», el candado con la causa. */
+  bloqueo: 'liquidado' | 'facturado' | null;
+  verQuienLoHizo: boolean;
   /** Solo una confirmación abierta a la vez: el estado vive en la sección. */
   abierta: boolean;
   /** El `fecha()` de la página, para que la fila se lea como la bitácora de al lado. */
@@ -37,11 +52,11 @@ export default function FilaViajeLogistica({
   const [enviando, setEnviando] = useState(false);
   const quitarRef = useRef<HTMLButtonElement>(null);
   const cancelarRef = useRef<HTMLButtonElement>(null);
-  // Al abrir la confirmación el botón que la abrió deja de existir: el foco entra en «Cancelar»,
-  // nunca por defecto sobre lo que no tiene vuelta.
+  // Al abrir la confirmación el botón que la abrió deja de existir: el foco entra en «Cancelar», nunca por defecto sobre lo
+  // que no tiene vuelta.
   useEffect(() => { if (abierta) cancelarRef.current?.focus(); }, [abierta]);
-  // Al CANCELAR el foco vuelve a su «Quitar». `quitada` separa cancelar de conseguir quitarlo: entre
-  // el 204 y el GET la fila sigue montada y sin la guarda robaría el foco para dejarlo en <body>.
+  // Al CANCELAR el foco vuelve a su «Quitar». `quitada` separa cancelar de conseguir quitarlo: entre el 204 y el GET la fila
+  // sigue montada y sin la guarda robaría el foco para dejarlo en <body>.
   const estuvoAbierta = useRef(false);
   const quitada = useRef(false);
   useEffect(() => {
@@ -64,20 +79,15 @@ export default function FilaViajeLogistica({
 
   if (abierta) {
     return (
-      <li className="py-2" data-id={viaje.id}
-        // `useEscape` escucha en `window`: parar la propagación aquí hace que Esc cancele la
-        // confirmación y NO cierre el detalle.
+      <li className={FILA} data-id={viaje.id}
+        // `useEscape` escucha en `window`: parar la propagación aquí hace que Esc cancele la confirmación y NO cierre el detalle.
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancelar(); } }}>
-        <div className="rounded-[9px] border border-[color:var(--color-border-control)] p-2">
-          <p className="text-sm">{textoConfirmarQuitar(viaje)}</p>
-          <div className="mt-2 flex flex-wrap justify-end gap-2">
-            <button type="button" ref={cancelarRef} className={flitBtnSecondarySm} style={flitBtnSecondaryStyle}
-              disabled={enviando} onClick={onCancelar}>
-              Cancelar
-            </button>
-            <button type="button" className={flitBtnDanger}
-              disabled={enviando} onClick={confirmar}>
-              Quitar viaje
+        <div className="rounded-[9px] border border-[color:var(--color-border-control)] p-3">
+          <p className={`m-0 text-sm ${TINTA_1}`}>{textoConfirmarQuitar(viaje)}</p>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <button type="button" ref={cancelarRef} className={flitBtnSecondarySm} disabled={enviando} onClick={onCancelar}>Cancelar</button>
+            <button type="button" className={flitBtnDanger} disabled={enviando} onClick={() => { void confirmar(); }}>
+              {enviando ? 'Quitando…' : 'Quitar viaje'}
             </button>
           </div>
         </div>
@@ -85,24 +95,27 @@ export default function FilaViajeLogistica({
     );
   }
 
+  const detalle = viaje.motivoDetalle?.trim();
   return (
-    <li className="py-2" data-id={viaje.id}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm">
-          <span className="font-semibold">Viaje {viaje.numero}</span>
-          <span> · </span>
-          <span className="tabular-nums">{pesos(viaje.valor)}</span>
-          <span style={MUTED}> · {etiquetaFijacion(viaje)}</span>
-        </span>
-        {puedeQuitar && (
-          <button type="button" ref={quitarRef} className={flitBtnSecondarySm} style={flitBtnSecondaryStyle}
-            aria-label={`Quitar viaje ${viaje.numero}`} onClick={onAbrir}>
-            Quitar
-          </button>
-        )}
+    <li className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm ${FILA}`} data-id={viaje.id}>
+      <div className="min-w-0">
+        <p className={`m-0 font-semibold ${TINTA_1}`}>Viaje {viaje.numero} · {nombreMotivoViaje(viaje)}</p>
+        {detalle && <p className={`m-0 break-words ${TINTA_1}`}>{detalle}</p>}
+        {verQuienLoHizo && <LoHizo viaje={viaje} />}
+        <p className={`m-0 mt-0.5 text-xs ${TINTA_2}`}>
+          {etiquetaFijacion(viaje)} · {viaje.registradoPorNombre ? `${viaje.registradoPorNombre}, ` : ''}{fecha(viaje.registradoEn)}
+        </p>
       </div>
-      <div className="mt-0.5 text-xs" style={MUTED}>
-        {textoMotivo(viaje)} · {viaje.registradoPorNombre ?? '—'} · {fecha(viaje.registradoEn)}
+      <div className="flex flex-col items-end gap-2">
+        <span className={`font-semibold tabular-nums ${TINTA_1}`}>{pesos(viaje.valor)}</span>
+        {bloqueo && (
+          <span className={`inline-flex items-center gap-1.5 py-1 text-[0.8125rem] ${TINTA_2}`}>
+            <Icono nombre="candado" size={14} />{TEXTO_BLOQUEO[bloqueo].chip}
+          </span>
+        )}
+        {puedeQuitar && (
+          <button type="button" ref={quitarRef} className={flitBtnSecondarySm} aria-label={`Quitar viaje ${viaje.numero}`} onClick={onAbrir}>Quitar</button>
+        )}
       </div>
     </li>
   );

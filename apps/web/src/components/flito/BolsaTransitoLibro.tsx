@@ -11,15 +11,15 @@ import {
 } from '@operaciones/shared-types';
 import { bolsasApi } from '../../lib/api';
 import {
-  abrirSoporteBolsa, cobroTransito, errorBolsa, etiquetaPeriodo, fechaDia, fechaHora, nombreSecretaria, pesos,
+  cobroTransito, errorBolsa, etiquetaPeriodo, fechaDia, fechaHora, nombreSecretaria, pesos,
   saldoConSigno, ultimosPeriodos,
 } from '../../lib/bolsas';
+import EnlaceTramite from './EnlaceTramite';
+import SoportesMovimiento from './SoportesMovimiento';
 import FlitModal from '../flit/FlitModal';
 import { toastOk } from '../flit/ToastFlito';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitInp } from '../flit/flitPageKit';
 import GradientButton from '../flit/GradientButton';
-
-const ENLACE = 'flit-focus rounded-sm font-semibold underline transition-colors hover:text-[color:var(--color-action)]';
 
 /** Meses que ofrece «Cerrar un mes»: los 12 anteriores al actual (el mes en curso no se cierra). */
 const MESES_CERRABLES = 12;
@@ -130,10 +130,7 @@ export function MovimientosTransito({ bolsaId, nonce, siguientePaso }: {
                 <td className="px-4 py-2 text-sm">{tipoMovimiento(m)}</td>
                 <td className="px-4 py-2 text-sm">{m.organismoCodigo ? nombreSecretaria(m.organismoCodigo) : '—'}</td>
                 <td className="px-4 py-2 text-sm tabular-nums">
-                  {m.tramiteId
-                    ? <a className={ENLACE} style={{ color: 'var(--color-action)' }}
-                        href={`/flito/tramites/${m.tramiteId}`}>{m.idFlit ?? 'Ver trámite'}</a>
-                    : '—'}
+                  <EnlaceTramite tramiteId={m.tramiteId} idFlit={m.idFlit} placa={m.placa} />
                 </td>
                 <td className="whitespace-nowrap px-4 py-2 text-right text-sm font-semibold tabular-nums"
                   style={{ color: m.tipo === 'entrada' ? 'var(--kit-verde-texto)' : 'var(--color-text-primary)' }}>
@@ -142,15 +139,8 @@ export function MovimientosTransito({ bolsaId, nonce, siguientePaso }: {
                 <td className="whitespace-nowrap px-4 py-2 text-right text-sm tabular-nums">{saldoConSigno(m.saldoResultante)}</td>
                 <td className="px-4 py-2 text-xs">{m.registradoPorNombre}</td>
                 <td className="px-4 py-2 text-center">
-                  {m.soporteId ? (
-                    <button type="button" className={`${ENLACE} text-xs`} style={{ color: 'var(--color-action)' }}
-                      aria-label={`Abrir el soporte del movimiento del ${fechaDia(m.fecha)}`}
-                      onClick={() => abrirSoporteBolsa(m.soporteId!)}>
-                      Ver soporte
-                    </button>
-                  ) : (
-                    <span className="text-xs italic" style={{ color: 'var(--color-text-tertiary)' }}>Sin soporte</span>
-                  )}
+                  <SoportesMovimiento movimientoId={m.id} soportes={m.soportesComprobante ?? []}
+                    soporteId={m.soporteId} fecha={fechaDia(m.fecha)} />
                 </td>
               </FlitTr>
             ))}

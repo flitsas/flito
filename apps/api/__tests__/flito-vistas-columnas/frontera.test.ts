@@ -3,8 +3,8 @@
 // Un proveedor de SOAT veía la cola (`GET /api/flito/soat` 200) y recibía 403 «Sin permisos» en
 // `GET /api/flito/vistas-columnas/flito-soat`: el montaje no declaraba módulo y `guardiaFrontera` lo cerraba a todo
 // enlace antes de `exigirFuncion`. Ahora la frontera es POR TABLA (`moduloFrontera` del catálogo, aplicada por
-// `vistasColumnasConFrontera`): la misma del módulo que pinta la tabla (en `release` no hay tablas de lotes: llegan
-// con la Épica #14782). Compartidas y predeterminada general siguen siendo de quien administra, y nunca de un enlace.
+// `vistasColumnasConFrontera`): la misma del módulo que pinta la tabla. Las de lotes no declaran módulo y siguen
+// cerradas a todo enlace; compartidas y predeterminada general siguen siendo de quien administra, y nunca de un enlace.
 //
 // App REAL (`createApp()`), `authMiddleware` y `exigirFuncion` reales con permisos sembrados; se doblan la base y el
 // servicio de vistas (sus reglas las prueba `servicio.pg.test.ts`). Aquí se prueba quién llega a la ruta.
@@ -48,7 +48,7 @@ vi.mock('../../src/modules/flito-vistas-columnas/flito-vistas-columnas.service.j
 
 const BASE = '/api/flito/vistas-columnas';
 const ADMINISTRAR = 'tramites.vistas_columnas.administrar';
-const VER_COLAS = ['soat.cola.ver', 'tramites.cola.ver', 'impuestos.cola.ver'];
+const VER_COLAS = ['soat.cola.ver', 'tramites.cola.ver', 'impuestos.cola.ver', 'tramites.lotes.ver'];
 const SIN_PERMISOS = { error: 'Sin permisos' };
 const VISTA_PERSONAL = { nombre: 'Mi vista', alcance: 'personal', columnas: ['vehiculo', 'concesion'] };
 
@@ -126,6 +126,14 @@ describe('cada tabla con la frontera de SU módulo', () => {
     }
   });
 
+  it.each(['compania', 'proveedor'] as const)('%s ⇒ las tres tablas de lotes 403 (cerradas a todo enlace)', async (enlace) => {
+    const auth = await usuario(enlace, VER_COLAS);
+    for (const tabla of ['flito-lotes', 'flito-lotes-pendientes', 'flito-entregas-listos']) {
+      const r = await request(app).get(`${BASE}/${tabla}`).set('Authorization', auth);
+      expect([r.status, r.body], tabla).toEqual([403, SIN_PERMISOS]);
+    }
+  });
+
   it('enlace + tabla desconocida ⇒ 403 de la frontera (no revela el catálogo con un 404)', async () => {
     const auth = await usuario('compania', VER_COLAS);
     const r = await request(app).get(`${BASE}/no-existe`).set('Authorization', auth);
@@ -151,9 +159,9 @@ describe('configuración global: solo sin enlace y con la función de administra
 });
 
 describe('sin enlace: sin cambios', () => {
-  it('impuestos 200, general 200 con la función, y administra', async () => {
+  it('lotes 200, general 200 con la función, y administra', async () => {
     const auth = await usuario('ninguno', [...VER_COLAS, ADMINISTRAR]);
-    expect((await request(app).get(`${BASE}/flito-impuestos`).set('Authorization', auth)).status).toBe(200);
+    expect((await request(app).get(`${BASE}/flito-lotes`).set('Authorization', auth)).status).toBe(200);
     const general = await request(app).put(`${BASE}/flito-tramites/predeterminada/general`).set('Authorization', auth)
       .send({ vistaId: 7 });
     expect(general.status).toBe(200);

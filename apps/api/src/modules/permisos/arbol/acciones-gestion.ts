@@ -8,8 +8,8 @@
 // concede al rol/usuario que tenía TODAS. `apoyo` se expande pero no es predecesor (no exige tenerla
 // para recibir la acción). `lectura` (PO, 2026-10-13): la acción solo consulta y se recibe con ALGUNA
 // de sus operaciones. `opcionales` (P-9 revisada): ni predecesor ni expansión; siguen concediéndose
-// directo (`logistica.actas.operar_ajenas`: entregar actas AJENAS sigue siendo aparte). Las claves de página (`pagina.flito_compuerta`) son códigos que la acción
-// también expande: la compuerta deja de ser ítem y su pantalla la abre «Entregar trámites» (P-10).
+// directo (`logistica.actas.operar_ajenas`: entregar actas AJENAS sigue siendo aparte). Las claves de página son códigos que la acción
+// también expande (la compuerta, `pagina.flito_compuerta`, se retiró en la Épica #14782 con «Entregar trámites»).
 //
 // Lo que NO está aquí, y por qué (P-9, decisiones del 2026-10-09): `soat.solicitud.subsanar`,
 // `soat.revision.validar/rechazar` y `soat.causales.ver` no existen como operación en el código (no
@@ -86,8 +86,19 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['tramites.soportes.cambiar'],
   },
-  'accion.tramites.entregar': {
-    operaciones: ['tramites.tramite.entregar', 'compuerta.cola.ver', 'compuerta.tramite.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta'],
+  // Épica #14782 (ADR-0057, 0340): «Entregar trámites» se retira (FLITO arma el lote, FLIT 2 lo aplica). Nacen después de
+  // la siembra, molde de `cambiar_soportes`: operaciones nacidas absorbidas, por `apoyo`, sin predecesores. El reparto
+  // (admin, calco desde quien tenía «Entregar trámites», y el auditor solo «Ver») lo hace la 0340.
+  'accion.tramites.generar_lote_entrega': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.lotes.generar'],
+  },
+  'accion.tramites.ver_lotes_entrega': {
+    lectura: true,
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.lotes.ver'],
   },
   // ── SOAT ──
   'accion.soat.ver_listado': { lectura: true, operaciones: ['soat.cola.ver', 'soat.cola.filtrar', 'soat.solicitud.ver', 'soat.solicitud.ver_historial'] },
@@ -132,6 +143,14 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['impuestos.certificacion_directa.gestionar'],
   },
+  // Épica #14713 (ADR-0056, 0330): nace después de la siembra, mismo molde que `certificar_sin_tramite`: la operación
+  // nace absorbida (`OPERACIONES_NACIDAS_EN_EL_ARBOL`, no se siembra), la acción la concede por `apoyo` y no hay
+  // predecesores (nadie la tenía): solo `admin` la recibe. NO es de lectura (el auditor no la recibe).
+  'accion.impuestos.editar_clases_bajo_cilindraje': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['impuestos.clases_bajo_cilindraje.editar'],
+  },
   'accion.impuestos.cargar_recibo_caja': { operaciones: ['impuestos.recibos.cargar_caja'] },
   'accion.impuestos.reemplazar_comprobante': { operaciones: ['impuestos.recibos.reemplazar'] },
   'accion.impuestos.corregir_direccion': { operaciones: ['impuestos.tramite.corregir_direccion'] },
@@ -147,7 +166,7 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
   'accion.revisiones.ver': { lectura: true, operaciones: ['revisiones.cola.ver', 'revisiones.campos.ver'], opcionales: ['revisiones.soporte.descargar'] },
   'accion.revisiones.revisar_lecturas': { operaciones: ['revisiones.revision.resolver', 'revisiones.revision.descartar'] },
   // ── Logística ──
-  'accion.logistica.ver_consola': { lectura: true, operaciones: ['logistica.consola.ver', 'logistica.consola.filtrar', 'logistica.documento.ver'], opcionales: ['logistica.motivos.gestionar'] }, // + gestionar motivos de llegada (HU #14119): se concede aparte
+  'accion.logistica.ver_consola': { lectura: true, operaciones: ['logistica.consola.ver', 'logistica.consola.filtrar', 'logistica.documento.ver'], opcionales: ['logistica.motivos.gestionar', 'logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar', 'logistica.direcciones.ver', 'logistica.direcciones.gestionar'] }, // + gestionar motivos de llegada (HU #14119); + la recogida del día: ver, operar y asignar (Épica #15021, 0360); + la libreta de direcciones: ver y gestionar (Épica #15021, 0366). Se conceden aparte
   'accion.logistica.registrar_viajes': { operaciones: ['logistica.viajes.ver', 'logistica.viajes.registrar', 'logistica.viajes.quitar'] },
   'accion.logistica.generar_actas': { operaciones: ['logistica.lt.validar'] },
   'accion.logistica.ver_actas': { lectura: true, operaciones: ['logistica.actas.listar', 'logistica.actas.ver'], opcionales: ['logistica.actas.descargar', 'logistica.actas.ver_documento_firmante'] }, // + ver_documento_firmante (HU #14110): PII, se concede aparte
@@ -155,7 +174,7 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     // PO 2026-10-13: despachar y operar ajenas son OPCIONALES: el mensajero recibe la acción (entregar y
     // devolver) sin despachar ni operar actas ajenas; quien las tenía las conserva como marca directa.
     operaciones: ['logistica.actas.entregar', 'logistica.actas.devolver'],
-    opcionales: ['logistica.actas.despachar', 'logistica.actas.operar_ajenas', 'logistica.actas.firmar_flit', 'logistica.traslado.anular'], // + firmar la llegada a FLIT (HU #14122): el mensajero no la recibe; + anular viaje (ADR-0040 §2): el proveedor no tiene reversar_paso
+    opcionales: ['logistica.actas.despachar', 'logistica.actas.operar_ajenas', 'logistica.actas.firmar_flit', 'logistica.traslado.anular', 'logistica.flit.recibir'], // + firmar la llegada a FLIT (HU #14122): el mensajero no la recibe; + anular viaje (ADR-0040 §2): el proveedor no tiene reversar_paso; + recibir en FLIT (Épica #15021, N2, 0368): solo `admin`, el resto por el panel
   },
   'accion.logistica.cerrar_lote': { operaciones: ['logistica.lote.cerrar'] },
   'accion.logistica.reversar_paso': { operaciones: ['logistica.documento.reversar'], opcionales: ['logistica.documento.resolver_tramite', 'logistica.traslado.anular'] }, // + resolver el trámite (HU #14143); + anular viaje (HU #14115): se conceden aparte

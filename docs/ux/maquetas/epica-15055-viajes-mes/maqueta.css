@@ -1,0 +1,5 @@
+/* Maqueta descartable (Épica #15055, B3): el CSS de entrada REAL de la app (Tailwind 4 + kit) y las fuentes del kit.
+   Las @source hacen que Tailwind genere las utilidades de los componentes reales, aunque la raíz de Vite sea esta carpeta. */
+@import '../../../../apps/web/src/index.css';
+@source '../../../../apps/web/src';
+@source './';

@@ -9,8 +9,8 @@ consultas:
   - qué puede hacer cada rol
   - cómo doy acceso a una pantalla
   - por qué no puedo marcar una función en un rol
-version: 1.5
-fecha: 2026-11-25
+version: 1.6
+fecha: 2026-12-09
 ---
 ## Qué es
 

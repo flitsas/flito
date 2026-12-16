@@ -102,6 +102,9 @@ export const organismosTransitoConfig = pgTable('organismos_transito_config', {
    * innecesariamente irreversible— y su DROP irá en una migración posterior.
    */
   flitoLlevaBolsa: boolean('flito_lleva_bolsa').notNull().default(false),
+  // Épica #15021 (ADR-0062, 0359): el mensajero pasa por este organismo. `false` = sus documentos «llegan por correo»
+  // (situación derivada al leer, sin fila de exclusión) y el envío los rechaza con `organismo_fuera_de_ruta`.
+  logisticaEnRuta: boolean('logistica_en_ruta').notNull().default(true),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -367,6 +370,8 @@ export const flitoTramites = pgTable('flito_tramites', {
   // Orden cronológico y filtros de antigüedad (HU #10959): antes se ordenaba por created_at sin índice.
   fechaCreacionFlitIdx: index('idx_flito_tramites_fecha_creacion_flit').on(t.fechaCreacionFlit),
   createdAtIdx: index('idx_flito_tramites_created_at').on(t.createdAt),
+  // Épica #14712 (0347): bandeja del envío de soportes y elegibilidad por compañía, más recientes primero.
+  companiaCreadoIdx: index('idx_flito_tramites_compania_creado').on(t.companiaId, t.createdAt),
   // Épica #14590 (0303): Torre de Control — aprobados por compañía y periodo, por organismo, inicio con respaldo y placa.
   torreCompaniaAprobIdx: index('idx_flito_tramites_compania_aprobacion').on(t.companiaId, t.fechaAprobacion).where(sql`${t.fechaAprobacion} IS NOT NULL`),
   torreAprobIdx: index('idx_flito_tramites_fecha_aprobacion').on(t.fechaAprobacion).where(sql`${t.fechaAprobacion} IS NOT NULL`),

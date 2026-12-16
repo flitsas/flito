@@ -11,9 +11,10 @@ import type { PageSlug } from '../../lib/permissions';
 //     el **Tablero** de General (`/`). Cuelga de `flito_tablero` porque «Ver el tablero» lo expande
 //     junto con la función que pinta ese contenido; `dashboard` lo tiene también quien ve el inicio
 //     genérico.
-//   · La antigua «Compuerta de entrega» no es un ítem del menú: «Entregar trámites» es una acción de
-//     Gestión Trámites y se explica en su ficha. `/flito/ayuda/flito_compuerta` cae en «Esta ficha no
-//     existe», como cualquier clave fuera del catálogo.
+//   · La antigua «Compuerta de entrega» se retiró (Épica #14782, ADR-0057; su `PageSlug` también): «Entregar
+//     trámites» es ahora el lote para FLIT 2, que se arma en Gestión Trámites y se explica en su ficha (la página
+//     de lotes es una sub-ruta de esa pantalla, sin ficha propia). `/flito/ayuda/flito_compuerta` cae en «Esta
+//     ficha no existe», como cualquier clave fuera del catálogo.
 //
 // `siigo_credenciales` cuelga de su propio PageSlug (HU #12872; antes, del nombre del rol).
 // Prohibido aliasarla a `siigo_parametrizacion`: Financiera tiene parametrización y no debe ver el
@@ -23,6 +24,8 @@ export type AyudaGrupo = 'general' | 'torre' | 'gestion' | 'transito' | 'finanza
 
 export type ClaveAyuda =
   | 'flito_tramites'
+  | 'flito_informes'
+  | 'flito_informes_modelos'
   | 'soat'
   | 'flito_impuestos'
   | 'flito_derechos'
@@ -50,7 +53,8 @@ export type ClaveAyuda =
   | 'drive'
   | 'dashboard'
   | 'torre_explorador'
-  | 'transito_organismos';
+  | 'transito_organismos'
+  | 'procesos_automaticos';
 
 export interface EntradaAyuda {
   clave: ClaveAyuda;
@@ -97,6 +101,9 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'torre_explorador', grupo: 'torre', etiqueta: 'Torre de Control', to: '/flito/torre/explorador', permiso: 'torre_explorador' },
   { clave: 'clients', grupo: 'gestion', etiqueta: 'Clientes y proveedores', to: '/clients', permiso: 'clients' },
   { clave: 'flito_tramites', grupo: 'gestion', etiqueta: 'Gestión Trámites', to: '/flito/tramites', permiso: 'flito_tramites' },
+  // Épica #14911 (PR b): informes a clientes en PDF y sus modelos (orden del menú: tras Cliente 360).
+  { clave: 'flito_informes', grupo: 'gestion', etiqueta: 'Informes', to: '/flito/informes', permiso: 'flito_informes' },
+  { clave: 'flito_informes_modelos', grupo: 'gestion', etiqueta: 'Modelos de informe', to: '/flito/informes/modelos', permiso: 'flito_informes_modelos' },
   { clave: 'flito_derechos', grupo: 'gestion', etiqueta: 'Derechos', to: '/flito/derechos', permiso: 'flito_derechos' },
   { clave: 'flito_revisiones', grupo: 'gestion', etiqueta: 'Revisiones OCR', to: '/flito/revisiones', permiso: 'flito_revisiones' },
   { clave: 'flito_bitacora', grupo: 'gestion', etiqueta: 'Bitácora', to: '/flito/bitacora', permiso: 'flito_bitacora' },
@@ -128,4 +135,6 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'drive', grupo: 'administracion', etiqueta: 'Google Drive', to: '/drive', permiso: 'drive' },
   { clave: 'privacy', grupo: 'administracion', etiqueta: 'Privacidad y datos', to: '/privacy', permiso: 'privacy' },
   { clave: 'siigo_credenciales', grupo: 'administracion', etiqueta: 'Integración con Siigo', to: '/siigo/credenciales', permiso: 'siigo_credenciales' },
+  // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT, mudados desde Trámites › Sincronización.
+  { clave: 'procesos_automaticos', grupo: 'administracion', etiqueta: 'Procesos automáticos', to: '/admin/procesos-automaticos', permiso: 'procesos_automaticos' },
 ];
