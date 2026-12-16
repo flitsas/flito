@@ -155,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // N3 y N7 (Épica #15021): el borrado de los datos de campo que un cierre de sesión dejó a medias (falló el import o la
       // BD) se termina aquí, sin esperarlo. Borra solo lo creado hasta ese cierre: la cola que un 401 posterior conservó
       // queda. Con una sesión abierta no se hace (el arranque con token no llega aquí, y la purga no borra si ya hay
-      // token); también se termina al arrancar con un token que ya no sirve y al iniciar sesión (`aplicarSesion`).
+      // token); también se termina al arrancar con un token que ya no sirve y al iniciar sesión (`login`).
       void completarPurgaCampo();
       setFunciones(null);
       setTipoEnlace(null);
