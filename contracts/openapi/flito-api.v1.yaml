@@ -2,7 +2,7 @@
 openapi: "3.1.0"
 info:
   title: "FLITO — API de operaciones"
-  version: "1.0.0"
+  version: "1.0.1"
   description: "API HTTP de FLITO (Express en apps/api). Contrato generado desde el código con scripts/contratos/generar-openapi.mjs: las\nrutas salen del Express real y los cuerpos, de los esquemas de Zod y de los tipos de TypeScript. Lo que no se pudo derivar del código\nlleva [por verificar] en su descripción: no es una garantía de forma, es un pendiente. Interna: la consume la web de FLITO con un Bearer\nJWT (/api/auth/login); lo compartible con terceros va en flit2-integracion.v1.yaml. El CI falla si una ruta de Express no está aquí."
   contact:
     name: Equipo FLIT
