@@ -106,7 +106,9 @@ describe('0198 — análisis estático', () => {
     expect(cfg.indexes.map((i) => i.config.name).sort()).toEqual(INDICES_HOY.sort());
     expect(cfg.indexes.find((i) => i.config.name === 'idx_flito_comprobantes_valor_documental_td_lg')!.config.unique).toBe(true);
     // HU #13903: + `flito_comprobantes_sa_previo_chk` de la 0251 (estado previo de la puente de SA, AC11).
-    expect(cfg.checks.map((c) => c.name).sort()).toEqual([...CHECKS, 'flito_comprobantes_servicio_tipo_chk', 'flito_comprobantes_sa_previo_chk'].sort());
+    // Épica #15147 (ADR-0066): la 0378 añade `flito_comprobantes_origen_chk` y `flito_comprobantes_correo_chk` (origen de la carga).
+    expect(cfg.checks.map((c) => c.name).sort()).toEqual([...CHECKS, 'flito_comprobantes_servicio_tipo_chk', 'flito_comprobantes_sa_previo_chk',
+      'flito_comprobantes_origen_chk', 'flito_comprobantes_correo_chk'].sort());
     const fks = cfg.foreignKeys.map((fk) => {
       const r = fk.reference();
       return { col: r.columns[0]!.name, tabla: r.foreignTable[Symbol.for('drizzle:Name') as unknown as keyof typeof r.foreignTable] as unknown as string, onDelete: fk.onDelete };
