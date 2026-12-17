@@ -21,8 +21,9 @@
 // del universal (misma llave por ítem) y no vuelven a cobrar.
 //
 // Bug #15068 residual: si FLITO no gestiona el impuesto (organismo autogestionado y/o compañía; Épica #14713
-// no crea fila), `guardaImpuesto` admite el apply y `pagarEnTx` crea la fila en la misma tx → `conciliar` la
-// deja `pagado`. No abre solicitud ni registro manual (esos siguen bloqueados con AUTOGESTIONADO).
+// no crea fila), `guardaImpuesto` admite el apply y `pagarEnTx` pide el alta al dueño (`altaImpuestoAlAplicar`
+// en flito-impuestos) → `conciliar` deja `pagado`. Comprobantes no escribe destinos (AC6). No abre solicitud
+// ni registro manual (siguen bloqueados con AUTOGESTIONADO).
 //
 // Ningún log lleva contenido leído (Habeas Data).
 
@@ -38,11 +39,12 @@ import {
   clients, flitoImpuestos, flitoSoat, flitoTramites, organismosTransitoConfig, vehicles,
 } from '../../db/schema.js';
 import { aplicarFacturaSoat } from '../flito-revisiones/flito-revisiones.service.js';
-import { candidatoPorImpuestoId, conciliar, remarcarConfiable, type Candidato } from '../flito-impuestos/flito-recibos.service.js';
+import {
+  altaImpuestoAlAplicar, candidatoPorImpuestoId, conciliar, remarcarConfiable, type Candidato,
+} from '../flito-impuestos/flito-recibos.service.js';
 import { anioGravableEnCurso, impuestoBloqueantePorVehiculo } from '../flito-impuestos/impuesto-por-vehiculo.js';
 import { derechoDeTramite, registrarDesdeRevision, TIPO_SOPORTE_DERECHO } from '../flito-derechos/flito-derechos.service.js';
 import { modalidadVigente, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
-import { registrarCambio } from '../../shared/historial/estado-historial.js';
 import type { Tx } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
 import { ComprobanteError, type ComprobanteCtx } from './flito-comprobantes.service.js';
 
@@ -68,8 +70,8 @@ export interface DestinoPago {
   /** Solo impuesto: el `Candidato` que `conciliar` necesita. */
   candidato: Candidato | null;
   /**
-   * Bug #15068 residual: alta de `flito_impuestos` dentro de `pagarEnTx` cuando no había fila
-   * (FLITO no gestiona: organismo autogestionado y/o compañía). La guarda previa solo valida.
+   * Bug #15068 residual: pedir alta al dueño (`altaImpuestoAlAplicar`) cuando no había fila
+   * (FLITO no gestiona). La guarda previa solo valida; la escritura vive en flito-impuestos (AC6).
    */
   altaImpuesto?: { modalidad: ModalidadOrganismo };
 }
@@ -219,24 +221,8 @@ export async function pagarEnTx(tx: Tx, destino: DestinoPago, a: PagoArgs): Prom
   if (destino.concepto !== ConceptoCosto.IMPUESTO || !destino.candidato) return null;
   const cand = destino.candidato;
   if (destino.altaImpuesto) {
-    // Alta en la misma tx que conciliar (rollback limpio si falla). No habilita solicitud ni registro manual.
-    await tx.insert(flitoImpuestos).values({
-      id: cand.impuestoId,
-      tramiteId: a.tramiteId,
-      estado: EstadoImpuesto.SOLICITADO,
-      organismoCodigo: cand.organismoCodigo,
-      companiaId: cand.companiaId,
-      modalidadAplicada: destino.altaImpuesto.modalidad,
-    });
-    await registrarCambio(tx, {
-      concepto: 'impuesto',
-      registroId: cand.impuestoId,
-      estadoAnterior: null,
-      estadoNuevo: EstadoImpuesto.SOLICITADO,
-      motivo: 'Alta al aplicar comprobante (sin gestión FLITO; Bug #15068).',
-      usuarioId: a.ctx.userId,
-      usuarioEmail: a.ctx.username,
-    });
+    // Dueño escribe la fila (AC6: comprobantes no hace insert/update de flitoImpuestos).
+    await altaImpuestoAlAplicar(tx, cand, destino.altaImpuesto.modalidad, a.ctx);
   }
   const extraccion = remarcarConfiable(a.extraccionDestino as ExtraccionImpuesto, umbralPara(null));
   // Bug #14815: 'universal' — la bolsa la descuenta `aplicarEnTx` justo después, atada al comprobante (y su llave por ítem).
