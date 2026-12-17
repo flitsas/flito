@@ -50,9 +50,9 @@ beforeEach(() => {
 describe('solicitarSoat — deduplica por SOAT (RN-01) y clasifica', () => {
   it('dos trámites del mismo VIN comparten soatId → se envía una vez', async () => {
     selectMock.mockReturnValueOnce(chain([
-      { soatId: 'soat-A', soatAutogestionable: false },
-      { soatId: 'soat-A', soatAutogestionable: false },
-      { soatId: 'soat-B', soatAutogestionable: false },
+      { flitEstado: 'Asignado', soatId: 'soat-A', soatAutogestionable: false },
+      { flitEstado: 'Asignado', soatId: 'soat-A', soatAutogestionable: false },
+      { flitEstado: 'Asignado', soatId: 'soat-B', soatAutogestionable: false },
     ]));
     enviarSoatMock.mockResolvedValueOnce({ enviados: ['soat-A', 'soat-B'], yaEnviados: [] });
     const r = await solicitarSoat(['t1', 't2', 't3'], 'prov1', ctx);
@@ -63,9 +63,9 @@ describe('solicitarSoat — deduplica por SOAT (RN-01) y clasifica', () => {
 
   it('cuenta autogestionados y sin registro sin mandarlos al gestor', async () => {
     selectMock.mockReturnValueOnce(chain([
-      { soatId: null, soatAutogestionable: true },
-      { soatId: null, soatAutogestionable: false },
-      { soatId: 'soat-C', soatAutogestionable: false },
+      { flitEstado: 'Asignado', soatId: null, soatAutogestionable: true },
+      { flitEstado: 'Asignado', soatId: null, soatAutogestionable: false },
+      { flitEstado: 'Asignado', soatId: 'soat-C', soatAutogestionable: false },
     ]));
     enviarSoatMock.mockResolvedValueOnce({ enviados: ['soat-C'], yaEnviados: [] });
     const r = await solicitarSoat(['t1', 't2', 't3'], 'prov1', ctx);
@@ -77,15 +77,54 @@ describe('solicitarSoat — deduplica por SOAT (RN-01) y clasifica', () => {
   });
 });
 
+// Bug #15126: SOAT e impuestos solo se solicitan con el trámite en «Asignado». Fuera de él el trámite se OMITE (sin 409)
+// y se cuenta en `fueraDeAsignado`, como subconjunto de `sinRegistro` / `noEnviables` (igual que `noVigentes`).
+describe('Bug #15126 — solicitar solo en Asignado: el resto se omite y se cuenta', () => {
+  it('solicitarSoat: Entregado/Aprobado/null no van al gestor; cuentan en fueraDeAsignado y en sinRegistro', async () => {
+    selectMock.mockReturnValueOnce(chain([
+      { flitEstado: 'Asignado', soatId: 'soat-A', soatAutogestionable: false },
+      { flitEstado: 'Entregado', soatId: 'soat-B', soatAutogestionable: false },
+      { flitEstado: ' aprobado ', soatId: 'soat-C', soatAutogestionable: false },
+      { flitEstado: null, soatId: 'soat-D', soatAutogestionable: false },
+    ]));
+    enviarSoatMock.mockResolvedValueOnce({ enviados: ['soat-A'], yaEnviados: [] });
+    const r = await solicitarSoat(['t1', 't2', 't3', 't4'], 'prov1', ctx);
+    expect(enviarSoatMock.mock.calls[0][0]).toEqual(['soat-A']);
+    expect(r).toEqual({ enviados: 1, yaEnviados: 0, autogestionados: 0, sinRegistro: 3, noVigentes: 0, fueraDeAsignado: 3 });
+  });
+
+  it('solicitarSoat: el fuera-de-Asignado gana sobre autogestionado y un muerto se cuenta como no vigente, no como fuera de Asignado', async () => {
+    selectMock.mockReturnValueOnce(chain([
+      { flitEstado: 'Entregado', soatId: 'soat-A', soatAutogestionable: true },
+      { flitEstado: 'Anulado', estado: 'anulado', soatId: 'soat-B', soatAutogestionable: false },
+    ]));
+    const r = await solicitarSoat(['t1', 't2'], 'prov1', ctx);
+    expect(r).toMatchObject({ autogestionados: 0, sinRegistro: 2, noVigentes: 1, fueraDeAsignado: 1, enviados: 0 });
+  });
+
+  it('solicitarImpuestos: Entregado/Aprobado no van al gestor; cuentan en fueraDeAsignado y en noEnviables', async () => {
+    selectMock.mockReturnValueOnce(chain([
+      { flitEstado: 'Asignado', tramiteId: 't1', idFlit: 'F1', placa: 'AAA111', impuestoId: 'i1', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Entregado', tramiteId: 't2', idFlit: 'F2', placa: 'BBB222', impuestoId: 'i2', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Aprobado', tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Anulado', estado: 'anulado', tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: 'i4', impuestoEstado: EstadoImpuesto.DESCARTADO },
+    ]));
+    enviarImpuestosMock.mockResolvedValueOnce({ enviados: ['i1'], yaEnviados: [], excluidos: [], fueraDeAsignado: [] });
+    const r = await solicitarImpuestos(['t1', 't2', 't3', 't4'], ctx);
+    expect(enviarImpuestosMock.mock.calls[0][0]).toEqual(['i1']);
+    expect(r).toMatchObject({ enviados: 1, noEnviables: 3, noVigentes: 1, fueraDeAsignado: 2 });
+  });
+});
+
 // ───────────────────────────── solicitarImpuestos — clasificación ───────────
 
 describe('solicitarImpuestos — solo los Pendientes van al gestor; el resto se reporta', () => {
   it('solo Pendiente es enviable; el resto (ya solicitado/pagado/exento) es no enviable', async () => {
     selectMock.mockReturnValueOnce(chain([
-      { tramiteId: 't1', idFlit: 'F1', placa: 'AAA111', impuestoId: 'i1', impuestoEstado: EstadoImpuesto.PENDIENTE },
-      { tramiteId: 't2', idFlit: 'F2', placa: 'BBB222', impuestoId: 'i2', impuestoEstado: EstadoImpuesto.SOLICITADO },
-      { tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PAGADO },
-      { tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: null, impuestoEstado: null }, // exento: sin registro
+      { flitEstado: 'Asignado', tramiteId: 't1', idFlit: 'F1', placa: 'AAA111', impuestoId: 'i1', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Asignado', tramiteId: 't2', idFlit: 'F2', placa: 'BBB222', impuestoId: 'i2', impuestoEstado: EstadoImpuesto.SOLICITADO },
+      { flitEstado: 'Asignado', tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PAGADO },
+      { flitEstado: 'Asignado', tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: null, impuestoEstado: null }, // exento: sin registro
     ]));
     enviarImpuestosMock.mockResolvedValueOnce({ enviados: ['i1'], yaEnviados: [], excluidos: [] });
     const r = await solicitarImpuestos(['t1', 't2', 't3', 't4'], ctx);
@@ -98,12 +137,12 @@ describe('solicitarImpuestos — solo los Pendientes van al gestor; el resto se 
   // id se traduce al del TRÁMITE. Los tres grupos NO entran en `noEnviables`.
   it('cuenta noAplica/verificar/sinFactura desde los excluidos de enviarAlGestor y devuelve el id del trámite', async () => {
     selectMock.mockReturnValueOnce(chain([
-      { tramiteId: 't1', idFlit: 'F1', placa: 'AAA111', impuestoId: 'i1', impuestoEstado: EstadoImpuesto.PENDIENTE },
-      { tramiteId: 't2', idFlit: 'F2', placa: 'BBB222', impuestoId: 'i2', impuestoEstado: EstadoImpuesto.PENDIENTE },
-      { tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PENDIENTE },
-      { tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: 'i4', impuestoEstado: EstadoImpuesto.PENDIENTE },
-      { tramiteId: 't5', idFlit: 'F5', placa: 'EEE555', impuestoId: 'i5', impuestoEstado: EstadoImpuesto.PENDIENTE },
-      { tramiteId: 't6', idFlit: 'F6', placa: 'FFF666', impuestoId: 'i6', impuestoEstado: EstadoImpuesto.PAGADO },
+      { flitEstado: 'Asignado', tramiteId: 't1', idFlit: 'F1', placa: 'AAA111', impuestoId: 'i1', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Asignado', tramiteId: 't2', idFlit: 'F2', placa: 'BBB222', impuestoId: 'i2', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Asignado', tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Asignado', tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: 'i4', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Asignado', tramiteId: 't5', idFlit: 'F5', placa: 'EEE555', impuestoId: 'i5', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { flitEstado: 'Asignado', tramiteId: 't6', idFlit: 'F6', placa: 'FFF666', impuestoId: 'i6', impuestoEstado: EstadoImpuesto.PAGADO },
     ]));
     enviarImpuestosMock.mockResolvedValueOnce({
       enviados: ['i1'], yaEnviados: [],
@@ -117,7 +156,7 @@ describe('solicitarImpuestos — solo los Pendientes van al gestor; el resto se 
     const r = await solicitarImpuestos(['t1', 't2', 't3', 't4', 't5', 't6'], ctx);
     expect(enviarImpuestosMock.mock.calls[0][0]).toEqual(['i1', 'i2', 'i3', 'i4', 'i5']);
     expect(r).toEqual({
-      enviados: 1, yaEnviados: 0, noEnviables: 1, noVigentes: 0, noAplica: 2, verificar: 1, sinFactura: 1,
+      enviados: 1, yaEnviados: 0, noEnviables: 1, noVigentes: 0, fueraDeAsignado: 0, noAplica: 2, verificar: 1, sinFactura: 1,
       excluidos: [
         { id: 't2', condicion: 'no_aplica', motivo: 'bajo_cilindraje' },
         { id: 't3', condicion: 'no_aplica', motivo: 'servicio_publico' },

@@ -35,9 +35,9 @@ const { enviarAlGestor, condicionesColaImpuestos } = await import('../../src/mod
 const CTX = { userId: 5, username: 'u@x.io', role: 'admin', organismos: [], alcance: { enlace: 'ninguno' as const } };
 const ID = (n: number) => `00000000-0000-0000-0000-0000000000${String(n).padStart(2, '0')}`;
 
-/** Fila bloqueada por el `FOR UPDATE`: id + los campos de la condición. Por defecto, habilitada. */
+/** Fila bloqueada por el `FOR UPDATE`: id + estado FLIT del trámite + los campos de la condición. Por defecto, habilitada y en Asignado. */
 const fila = (n: number, over: Record<string, unknown> = {}) => ({
-  id: ID(n), analizadoEn: null, tipoServicio: 'Particular', cilindraje: '1600', claseEnListaBlanca: false,
+  id: ID(n), analizadoEn: null, flitEstado: 'Asignado', tipoServicio: 'Particular', cilindraje: '1600', claseEnListaBlanca: false,
   facturaVentaFlitId: 'FV-1', ...over,
 });
 
@@ -92,7 +92,7 @@ describe('enviarAlGestor — solo los habilitados se envían; el resto vuelve en
   it('sin factura de venta NO se envía (defecto corregido): ni UPDATE ni auditoría', async () => {
     const { txUpdate, inserts } = montarTx([fila(1, { facturaVentaFlitId: null })]);
     const r = await enviarAlGestor([ID(1)], CTX);
-    expect(r).toEqual({ enviados: [], yaEnviados: [], excluidos: [{ id: ID(1), condicion: 'sin_factura', motivo: 'sin_factura' }] });
+    expect(r).toEqual({ enviados: [], yaEnviados: [], excluidos: [{ id: ID(1), condicion: 'sin_factura', motivo: 'sin_factura' }], fueraDeAsignado: [] });
     expect(txUpdate).not.toHaveBeenCalled();
     expect(inserts).toHaveLength(0);
   });
@@ -104,8 +104,36 @@ describe('enviarAlGestor — solo los habilitados se envían; el resto vuelve en
     expect(r.excluidos).toEqual([]);
   });
 
+  // Bug #15126: el impuesto solo se pide con el trámite en Asignado; el resto se omite y se cuenta aparte.
+  it('Bug #15126: lote con trámites Entregado y Aprobado → se omiten y salen en `fueraDeAsignado`, no en enviados, excluidos ni yaEnviados', async () => {
+    const { sets, inserts } = montarTx([
+      fila(1),
+      fila(2, { flitEstado: 'Entregado' }),
+      fila(3, { flitEstado: ' aprobado ' }),
+      fila(4, { flitEstado: 'Entregado', facturaVentaFlitId: null }), // fuera de Asignado gana sobre la condición (sin factura)
+    ]);
+    const r = await enviarAlGestor([ID(1), ID(2), ID(3), ID(4), ID(5)], CTX);
+
+    expect(r.enviados).toEqual([ID(1)]);
+    expect(r.fueraDeAsignado).toEqual([ID(2), ID(3), ID(4)]);
+    expect(r.excluidos).toEqual([]);
+    expect(r.yaEnviados).toEqual([ID(5)]); // solo lo que el FOR UPDATE no devolvió
+    expect(sets).toHaveLength(1);
+    const auditados = inserts.flat().filter((v) => (v as Record<string, unknown>).resource === 'flito_impuesto');
+    expect(auditados.map((v) => (v as Record<string, unknown>).resourceId)).toEqual([ID(1)]);
+    expect(encolarMock).toHaveBeenCalledWith([ID(1)]);
+  });
+
+  it('Bug #15126: si TODO el lote está fuera de Asignado → no hay UPDATE ni auditoría y todo va a `fueraDeAsignado`', async () => {
+    const { txUpdate, inserts } = montarTx([fila(1, { flitEstado: 'Aprobado' }), fila(2, { flitEstado: null })]);
+    const r = await enviarAlGestor([ID(1), ID(2)], CTX);
+    expect(r).toEqual({ enviados: [], yaEnviados: [], excluidos: [], fueraDeAsignado: [ID(1), ID(2)] });
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(inserts).toHaveLength(0);
+  });
+
   it('lote vacío → forma completa sin abrir transacción', async () => {
-    expect(await enviarAlGestor([], CTX)).toEqual({ enviados: [], yaEnviados: [], excluidos: [] });
+    expect(await enviarAlGestor([], CTX)).toEqual({ enviados: [], yaEnviados: [], excluidos: [], fueraDeAsignado: [] });
     expect(transactionMock).not.toHaveBeenCalled();
   });
 });
@@ -122,7 +150,7 @@ describe('POST /api/flito/impuestos/enviar — responde `excluidos` (id del impu
     const r = await request(app).post('/api/flito/impuestos/enviar').set('Authorization', `Bearer ${token}`).send({ ids: [ID(1), ID(2)] });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
-      enviados: [ID(1)], yaEnviados: [], excluidos: [{ id: ID(2), condicion: 'no_aplica', motivo: 'bajo_cilindraje' }],
+      enviados: [ID(1)], yaEnviados: [], excluidos: [{ id: ID(2), condicion: 'no_aplica', motivo: 'bajo_cilindraje' }], fueraDeAsignado: [],
     });
   });
 });

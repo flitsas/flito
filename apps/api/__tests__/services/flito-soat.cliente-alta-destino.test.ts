@@ -471,7 +471,8 @@ describe('AC2e — el destino del SOAT POR TRÁMITE no depende de la configuraci
     const { enviarAlGestor } = await import('../../src/modules/flito-soat/flito-soat.service.js');
     kdb.when.scenario({
       clients: [{ id: COMPANIA, proveedorId: GESTOR, activo: true }],
-      flito_soat: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
+      // Bug #15126: el envío relee el estado del trámite enlazado; en «Asignado» el SOAT procede.
+      flito_soat: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', flitEstado: 'Asignado' }],
       // HU #13959 (RN-PROV-5): el envío relee el proveedor elegido `FOR SHARE`; activo y vigente.
       flito_proveedores_soat: [{ id: OTRO_GESTOR, nombre: 'Otro', activo: true, deletedAt: null }],
       flito_proveedores: [{ id: OTRO_GESTOR, nombre: 'Otro', activo: true, deletedAt: null }], // R11: padre y perfil, los dos FOR SHARE.

@@ -14,6 +14,7 @@ import {
   DescargarSoportesZip, ZIP_SOAT, type EstadoDescargaZip,
 } from './DescargarSoportesZip';
 import { SOAT_REINTENTO, mensajeSelectorSoat, type CatalogoSelector } from '../clientes/proveedoresDatos';
+import AvisoSeleccionPersistente from './AvisoSeleccionPersistente';
 
 /** Lo único que la barra necesita saber de un proveedor de SOAT. */
 
@@ -106,14 +107,21 @@ export function textoErrorEnvio(e: unknown): string {
  * página en un toast, y en el error la selección se conserva para reintentar. `onQuitar` vacía la
  * selección sin viajar hasta la casilla de cabecera.
  */
+/**
+ * Bug #15126: `marcadas` cuenta TODA la selección, incluida la de otras páginas (la selección ya no
+ * se vacía al paginar). `fueraDePagina` dice cuántas de ellas no se ven, y `excedido`/`limite` avisan
+ * de que una selección no cupo en el tope: la barra no calla ninguna de las dos cosas.
+ */
 export default function BarraEnvioSoat({
   marcadas, enviables, descargables, puedeEnviar, puedeDescargar, proveedores, zip, onEnviado, onError, onQuitar,
+  fueraDePagina = 0, excedido = false, limite = 0,
 }: {
   marcadas: number; enviables: string[]; descargables: string[]; puedeEnviar: boolean;
   puedeDescargar: boolean; proveedores: CatalogoSelector;
   zip: Pick<EstadoDescargaZip, 'ocupado' | 'descargar'>;
   onEnviado: (enviados: number, aOperaciones: boolean) => void; onError: (texto: string, e?: unknown) => void;
   onQuitar: () => void;
+  fueraDePagina?: number; excedido?: boolean; limite?: number;
 }) {
   const [destino, setDestino] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -142,7 +150,7 @@ export default function BarraEnvioSoat({
   return (
     <div className="barra-accion !mb-0 !block" data-kit="barra-accion">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-[color:var(--color-action)]">{marcadas} seleccionado(s)</span>
           <button type="button" className={flitBtnSecondarySm} onClick={onQuitar}>
             <Icono nombre="cerrar" size={16} className="shrink-0" />
@@ -195,6 +203,8 @@ export default function BarraEnvioSoat({
           />
         )}
       </div>
+      {/* Lo que la selección lleva fuera de la vista (otras páginas, otro filtro) y el tope: siempre visible. */}
+      <AvisoSeleccionPersistente fuera={fueraDePagina} excedido={excedido} limite={limite} />
       {/* Un solo párrafo de desajuste para las dos acciones; la frase del ZIP lleva su propio id
           para que el botón la anuncie (`aria-describedby`) sin arrastrar la del envío. */}
       {(desajuste || motivoZip) && (

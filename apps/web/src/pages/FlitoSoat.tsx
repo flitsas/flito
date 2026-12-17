@@ -7,8 +7,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  ANS_OPERATIVO, EstadoSoat, type FiltroVigenciaCola, type SolicitudIncompletaFila,
+  ANS_OPERATIVO, EstadoSoat, ZIP_SOPORTES_MAX_REGISTROS, type FiltroVigenciaCola, type SolicitudIncompletaFila,
 } from '@operaciones/shared-types';
+import { useSeleccionFilas } from '../hooks/useSeleccionFilas';
 import { api, errorMessage, esTramiteNoVigente } from '../lib/api';
 import { puedeSolicitarSoat, useAuth } from '../lib/auth';
 import { TarjetaCanalDeshabilitado } from '../components/flito/soat-cliente/TarjetaCanal';
@@ -36,7 +37,7 @@ import AvisosUsuario, { copyColaNoVigente } from '../components/flit/AvisosUsuar
 // Las piezas de la cola viven en `components/flito/soat/` desde la HU 12819 (techo de 800 líneas).
 import {
   ESTADOS_ADMIN, ESTADOS_CLIENTE, ESTADOS_GESTOR, esPastillaIncompleta,
-  type ColaSoat, type FacetasSoat, type FiltroEstadoSoat,
+  type ColaSoat, type FacetasSoat, type FiltroEstadoSoat, type SoatItem,
 } from '../components/flito/soat/tipos';
 import BarraFiltrosSoat, { type PresetSoat } from '../components/flito/soat/BarraFiltrosSoat';
 import TablaColaSoat from '../components/flito/soat/TablaColaSoat';
@@ -57,6 +58,8 @@ const ACCION_CABECERA = 'w-full justify-center sm:w-auto';
 /** Cabecera del módulo (UI Kit 2026): ícono del mapa FLITO y miga del grupo del dock. */
 const ICONO_SOAT = 'flito-soat';
 const MIGA_SOAT = [{ etiqueta: 'Impuestos y SOAT' }];
+/** Función de módulo (identidad estable) para `useSeleccionFilas`. */
+const idSoat = (f: SoatItem) => f.id;
 
 export default function FlitoSoat() {
   const { user, hasFuncion, funciones, tipoEnlace } = useAuth();
@@ -110,7 +113,10 @@ export default function FlitoSoat() {
   const buscar = useDebounce(texto, 300);
   const [data, setData] = useState<ColaSoat | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  // Bug #15126: la selección guarda FILAS y sobrevive a paginar, buscar y filtrar. Solo se vacía al
+  // terminar una acción con éxito o con «Quitar selección». Tope = el del ZIP del servidor (300): no hay
+  // «seleccionar todas las páginas».
+  const seleccion = useSeleccionFilas<SoatItem>({ idDe: idSoat, limite: ZIP_SOPORTES_MAX_REGISTROS });
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const [cargaMasiva, setCargaMasiva] = useState(false);
   const [recarga, setRecarga] = useState(0);
@@ -234,7 +240,7 @@ export default function FlitoSoat() {
   useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel]);
 
   useEffect(() => {
-    setError(null); setSeleccion(new Set());
+    setError(null);
     // En «Por validar» / «Descartadas» la cola de SOAT no pinta nada: no se pide.
     if (vistaIncompletas) return;
     const q = new URLSearchParams();
@@ -366,27 +372,32 @@ export default function FlitoSoat() {
   const errorVista = vistaIncompletas ? incompletas.error : !!error || incompletas.error;
   const lista = (vistaIncompletas || !!data) && (!incActivo || !!incompletas.resp);
   const hayFilas = filas.length + incFilas.length > 0;
-  /**
-   * Qué filas se pueden MARCAR: **todas las visibles** (HU 11910, AC1). Antes eran solo las
-   * Pendiente, porque la casilla existía para una sola acción; ahora existe también para llevarse
-   * los soportes, y un Pagado es justo la fila que tiene la evidencia que alguien va a buscar.
-   */
-  const seleccionables = filas;
+  // Qué filas se pueden MARCAR: **todas las visibles** (HU 11910, AC1). Antes eran solo las Pendiente,
+  // porque la casilla existía para una sola acción; ahora existe también para llevarse los soportes, y
+  // un Pagado es justo la fila que tiene la evidencia que alguien va a buscar.
+  //
+  // Bug #15126: tras recargar la cola, las filas marcadas que reaparecen se refrescan (un SOAT marcado
+  // como Pendiente pudo pasar a Solicitado) para que la barra decida con el estado vigente.
+  const { reconciliar } = seleccion;
+  useEffect(() => { reconciliar(filas); }, [filas, reconciliar]);
   /**
    * Qué filas del marcado se pueden ENVIAR. **Es lo que viaja en el cuerpo del POST**, y por eso se
    * deriva aquí y no dentro de la barra: abrir la casilla sin acotar el envío convertiría «marqué 40
    * y pulsé enviar» en «el servidor envió 6 y no dijo nada de las otras 34». El servidor ya filtra
    * por estado dentro del `SELECT … FOR UPDATE` —no hay agujero de autorización—; lo que se evita
    * aquí es el descarte SILENCIOSO disfrazado de éxito.
+   *
+   * Bug #15126: sale de la SELECCIÓN (`seleccion.filas`, con las de otras páginas), no de la página
+   * visible: marcar en la página 1 y pasar a la 2 no puede dejar la barra ciega a lo marcado antes.
    */
   const enviables = useMemo(
-    () => filas.filter((f) => seleccion.has(f.id) && f.estado === EstadoSoat.PENDIENTE),
-    [filas, seleccion],
+    () => seleccion.filas.filter((f) => f.estado === EstadoSoat.PENDIENTE),
+    [seleccion.filas],
   );
   /** Las marcadas PAGADAS: las únicas con comprobante (RN-03), y lo único que viaja en el ZIP. */
   const descargables = useMemo(
-    () => filas.filter((f) => seleccion.has(f.id) && f.estado === EstadoSoat.PAGADO).map((f) => f.id),
-    [filas, seleccion],
+    () => seleccion.filas.filter((f) => f.estado === EstadoSoat.PAGADO).map((f) => f.id),
+    [seleccion.filas],
   );
   const detalle = filas.find((f) => f.id === detalleId) ?? null;
   const refrescar = () => setRecarga((n) => n + 1);
@@ -415,10 +426,6 @@ export default function FlitoSoat() {
     });
   }, [incompletas.resp, focoTick, incActivo]);
   const consultandoDesdeFila = Object.values(enVuelo).includes('fila') && !detalleIncompleta;
-
-  const toggle = (id: string) => setSeleccion((s) => {
-    const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
-  });
 
   // Acciones de la cabecera: la carga masiva (primaria del día) y, solo cliente, «Solicitar SOAT».
   const primariaCabecera = (
@@ -573,16 +580,17 @@ export default function FlitoSoat() {
         <div className="sticky top-[calc(var(--kit-alto-barra)+0.5rem)] z-20">
           <BarraEnvioSoat marcadas={seleccion.size} enviables={enviables.map((f) => f.id)} descargables={descargables}
             puedeEnviar={puedeEnviarProveedor} puedeDescargar={puedeDescargar} proveedores={proveedores} zip={descargaZip}
-            onQuitar={() => setSeleccion(new Set())}
+            fueraDePagina={seleccion.fueraDePagina(filas)} excedido={seleccion.excedido} limite={seleccion.limite}
+            onQuitar={seleccion.limpiar}
             onEnviado={(n, aOperaciones) => {
               toastOk(`${n} SOAT enviados ${aOperaciones ? 'a Operaciones' : 'al gestor'}.`);
-              setSeleccion(new Set()); refrescar();
+              seleccion.limpiar(); refrescar();
             }}
             // El error NO toca el estado de la página: la selección se conserva para reintentar.
             // Épica #14707 §6: 409 de trámite no vigente → copy propio y la cola se refresca (sin reintento).
             onError={(texto, e) => {
               if (!esTramiteNoVigente(e)) { toastError(texto); return; }
-              toastError(copyColaNoVigente('soat', enviables.length)); setSeleccion(new Set()); refrescar();
+              toastError(copyColaNoVigente('soat', enviables.length)); seleccion.limpiar(); refrescar();
             }} />
         </div>
       )}
@@ -632,8 +640,7 @@ export default function FlitoSoat() {
       {lista && !errorVista && pagina && hayFilas && (
         <TablaColaSoat data={pagina} filas={filas} totalPaginas={totalPaginas}
           onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => p + 1)}
-          conCasillas={conCasillas && !vistaIncompletas} seleccion={seleccion} setSeleccion={setSeleccion}
-          seleccionables={seleccionables} toggle={toggle} esCliente={esCliente}
+          conCasillas={conCasillas && !vistaIncompletas} seleccion={seleccion} esCliente={esCliente}
           conCompania={!esCliente || (facetas?.companias.length ?? 0) > 1}
           ver={vc.ver}
           puedeDescargar={puedeDescargar} descargaComprobante={descargaComprobante} onVer={setDetalleId}

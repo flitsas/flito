@@ -5,6 +5,9 @@
 //
 // Fase 3: carga de factura (POST /:id/factura, POST /facturas) — única vía a Pagado (RN-03),
 // sobre el motor OCR Anthropic (modules/flito-ocr) y storage S3.
+// Excepción a RN-03 (Bug #15126): la carga MANUAL de contingencia desde un trámite (`POST /api/flito/tramites/:id/soat-manual`,
+// `flito-tramites.registro-manual.ts`) también deja el SOAT en `pagado`, pero por el mismo embudo (`pagarEnTx`: bolsa, historial,
+// auditoría) y sin pasar por `solicitado` ni exigir veredicto OCR; solo en Asignado/Entregado/Aprobado y con función propia.
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';

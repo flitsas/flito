@@ -238,8 +238,8 @@ async function sincronizarUno(tx: Tx, tf: TramiteFlit, r: ResultadoSync): Promis
   else if (huboCambios) r.tramitesActualizados += 1;
   else r.tramitesSinCambios += 1;
 
-  // SOAT/impuestos requieren compañía y organismo emparejados y un estado que habilita soportes (Asignado,
-  // Entregado, Aprobado: `habilitaSoportes`); nunca para un retenido ni para una compañía inactiva (HU #13946, RN-RET-1/3).
+  // SOAT/impuestos requieren compañía y organismo emparejados y un estado que habilita soportes (solo Asignado:
+  // `habilitaSoportes`, Bug #15126); nunca para un retenido ni para una compañía inactiva (HU #13946, RN-RET-1/3).
   if (habilitaSoportes(tf.estadoFlit) && compania && organismo && !retenido && !companiaInactiva) {
     await arrancarSoatEImpuesto(tx, tf, { tramiteId, soatId, vehiculoId, compania, organismoCodigo: organismo.codigo }, r);
   }
