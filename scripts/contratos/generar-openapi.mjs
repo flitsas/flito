@@ -22,7 +22,7 @@ const RAIZ = path.resolve(import.meta.dirname, '../..');
 const API = path.join(RAIZ, 'apps/api');
 const SALIDA = path.join(RAIZ, 'contracts/openapi/flito-api.v1.yaml');
 const METODOS = new Set(['get', 'post', 'put', 'patch', 'delete']);
-const VERSION_CONTRATO = '1.0.0';
+const VERSION_CONTRATO = '1.0.1';
 
 // ── Programa de TypeScript ───────────────────────────────────────────────────────────────────────────────────────────
 const config = ts.getParsedCommandLineOfConfigFile(path.join(API, 'tsconfig.json'), {}, {
