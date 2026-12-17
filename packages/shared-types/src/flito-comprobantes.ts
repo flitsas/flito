@@ -8,6 +8,7 @@
 import { MotivoRevision, MOTIVO_REVISION_LABEL, type CampoExtraido } from './flito-ocr.js';
 import type { ConceptoCosto } from './flito-conceptos.js';
 import type { DescuentoBolsaDto } from './flito-bolsas.js';
+import type { OrigenCargaComprobante } from './flito-outlook-ingesta.js';
 
 /**
  * Qué documento es. Catálogo CERRADO: el normalizador del OCR devuelve `null` ante cualquier literal
@@ -286,6 +287,12 @@ export interface ComprobanteListaDto {
   /** null si está pendiente o fue automático (LEFT JOIN a `users` por id, sin columna nueva). */
   aplicadoPorNombre: string | null;
   descartadoPorNombre: string | null;
+  /** Épica #15147: cómo llegó. NULL en BD (carga manual histórica) → `'manual'`. */
+  origenCarga: OrigenCargaComprobante;
+  /** Épica #15147 (PII): remitente del correo. Solo con valor si `origenCarga === 'correo'`; si no, null. Nunca en URL ni logs. */
+  correoRemitente: string | null;
+  /** Épica #15147 (PII): asunto del correo. Solo con valor si `origenCarga === 'correo'`; si no, null. Nunca en URL ni logs. */
+  correoAsunto: string | null;
 }
 
 export interface CampoComprobanteDto {

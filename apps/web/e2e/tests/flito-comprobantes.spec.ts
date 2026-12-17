@@ -391,7 +391,8 @@ test.describe('HU #12612 · AC4 — la cola agrupada por carga con filtros', () 
     await expect(consolidado).toContainText('Sin identificar');
     await expect(consolidado).toContainText('Sin decidir');
     await expect(consolidado).toContainText(`leído: …${VIN_COMPLETO.slice(-6)}`);
-    await expect(consolidado.getByRole('cell').nth(4)).toHaveText('—');
+    await expect(consolidado.locator('td[data-etiqueta="Origen"]')).toHaveText('Manual'); // Épica #15147: sin chip
+    await expect(consolidado.locator('td[data-etiqueta="Valor"]')).toHaveText('—');
     await expect(consolidado.getByRole('button', { name: 'Asociar consolidado.pdf p. 3-4' })).toBeVisible();
     await expect(consolidado).toContainText('El documento cruza con más de un trámite');
     const recibo = tabla.getByRole('row', { name: /recibo\.pdf/ });
