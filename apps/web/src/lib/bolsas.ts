@@ -220,16 +220,17 @@ export function cobroTransito(concepto: string): string {
 }
 
 /**
- * Aviso de autogestión de impuestos en tránsito (AC9 de la HU #13908). `null` si no hay nada que avisar.
- * Conserva literal el texto del AC desde «este organismo es autogestionado…».
+ * Aviso de autogestión de impuestos en tránsito (AC9 de la HU #13908; residual Bug #15068).
+ * Autogestión = no se solicita el impuesto; al aplicar comprobante o recuperar, sí pueden llegar
+ * movimientos si la bolsa cubre. `null` si no hay secretarías que avisar.
  */
 export function avisoAutogestionTransito(secretarias: string[]): string | null {
   const unicas = [...new Set(secretarias)];
   if (unicas.length === 0) return null;
   if (unicas.length === 1) {
-    return `${unicas[0]}: este organismo es autogestionado para impuestos: no llegarán movimientos de impuesto a la bolsa salvo excepciones.`;
+    return `${unicas[0]}: este organismo es autogestionado para impuestos: no se solicitan desde FLITO. Al aplicar un comprobante o recuperar movimientos, sí pueden llegar a la bolsa cuando hay cobertura.`;
   }
-  return `Estos organismos son autogestionados para impuestos: ${unicas.join(', ')}. No llegarán movimientos de impuesto a la bolsa salvo excepciones.`;
+  return `Estos organismos son autogestionados para impuestos: ${unicas.join(', ')}. No se solicitan desde FLITO; al aplicar un comprobante o recuperar movimientos, sí pueden llegar a la bolsa cuando hay cobertura.`;
 }
 
 // ── Varias bolsas por compañía (Bug #14815) ──────────────────────────────────────────────────────

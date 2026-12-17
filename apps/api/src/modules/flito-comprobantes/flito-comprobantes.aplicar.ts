@@ -60,7 +60,10 @@ import {
   asignacionPreviaDe, bloquearTramite, bloquearTramiteVivo, fijarDesdeComprobante, tipoActivoDe, TramiteNoEncontradoError, type Ejecutor, type TipoCatalogo, type Tx,
 } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
 import { columnasDeLectura, ComprobanteError, detalle, type ComprobanteCtx } from './flito-comprobantes.service.js';
-import { comprobarDestinoPago, pagarEnTx, pagarTrasCommit, tieneDueno, type DestinoPago, type PagoArgs } from './flito-comprobantes.duenos.js';
+import {
+  asegurarAltaImpuesto, comprobarDestinoPago, pagarEnTx, pagarTrasCommit, tieneDueno,
+  type DestinoPago, type PagoArgs,
+} from './flito-comprobantes.duenos.js';
 import { CARPETA_COMPROBANTES, esHonorario } from './flito-comprobantes.expr.js';
 import { exigirNoLiquidado, traducirDuplicado, valorDocumentalDe, valorRequerido, type ValorDocumental } from './flito-comprobantes.honorarios.js';
 // HU #13902 (Q2): el gancho de la bolsa de la compañía. La lógica vive en `flito-bolsas`; aquí solo las llamadas.
@@ -380,6 +383,8 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
     const tipoServicio = servicioTipoId ? await exigirTipoServicio(tx, servicioTipoId) : null;
     const enTx = conceptoDueno ? await comprobarDestinoPago(tx, tramite.id, conceptoDueno, tipoDocumento) : null;
     destinoPago = enTx;
+    // Bug #15068: alta de impuesto SIN fila ANTES de atar `flito_soportes.impuesto_id` (FK).
+    if (enTx) await asegurarAltaImpuesto(tx, enTx, ctx);
     const fk = enTx ? enTx.fk : await fkDestino(tx, tramite.id, body.concepto);
     const tipoSoporte = enTx?.tipoSoporte ?? (honorario ? TipoSoporte.COMPROBANTE_PAGO : TipoSoporte.DOCUMENTO_TRAMITE);
     const soporteAplicadoId = opciones.reutilizarSoporteAplicadoId
