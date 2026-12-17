@@ -577,3 +577,52 @@ describe('HU #12632 — auto-aplicación con COMPROBANTES_AUTO_APLICAR', () => {
     expect(JSON.stringify(logLineas.at(-2))).not.toContain('ABC123');
   });
 });
+
+// ═════════════════ Épica #15147 (ADR-0066 D3) · meta de origen «correo» ═══════════════════════════
+describe('Épica #15147 — cargarLote con meta de origen', () => {
+  const META = { origenCarga: 'correo' as const, correoRemitente: 'ana@proveedor.com', correoAsunto: 'Pago de la póliza' };
+
+  it('con meta: el INSERT del comprobante lleva origen_carga, correo_remitente y correo_asunto (misma inserción, sin UPDATE posterior)', async () => {
+    await cargarLote([archivo('pol.pdf', PDF)], LOTE, CTX, META);
+    const comp = espia.insertsEn(T_COMP);
+    expect(comp).toHaveLength(1);
+    expect(comp[0]!.datos).toMatchObject({ origenCarga: 'correo', correoRemitente: 'ana@proveedor.com', correoAsunto: 'Pago de la póliza', loteId: LOTE, estado: 'pendiente' });
+    expect(espia.updatesEn(T_COMP).some((u) => 'origenCarga' in u.datos)).toBe(false);
+    // El soporte no lleva columnas de origen.
+    expect(espia.insertsEn(T_SOP)[0]!.datos.origenCarga).toBeUndefined();
+  });
+
+  it('consolidado: TODAS las filas de comprobante del archivo llevan el mismo origen', async () => {
+    particionarMock.mockResolvedValue({
+      documentos: [sub(PDF, 'c p1.pdf', [1]), sub(PDF_B, 'c p2.pdf', [2])], paginasNoLeidas: [], metodo: 'paginas' as const,
+    });
+    await cargarLote([archivo('c.pdf', PDF)], LOTE, CTX, META);
+    const comp = espia.insertsEn(T_COMP);
+    expect(comp).toHaveLength(2);
+    for (const c of comp) expect(c.datos).toMatchObject({ origenCarga: 'correo', correoRemitente: 'ana@proveedor.com' });
+  });
+
+  it('sin meta (carga manual): ninguna de las tres columnas se escribe (quedan NULL) y el comportamiento es el de siempre, imágenes incluidas', async () => {
+    const res = await cargarLote([archivo('pol.pdf', PDF), archivo('foto.jpg', JPG, 'image/jpeg')], LOTE, CTX);
+    expect(res.fallidos).toHaveLength(0);
+    const comp = espia.insertsEn(T_COMP);
+    expect(comp.length).toBeGreaterThanOrEqual(2);
+    for (const c of comp) {
+      for (const k of ['origenCarga', 'correoRemitente', 'correoAsunto']) expect(c.datos[k]).toBeUndefined();
+    }
+  });
+
+  it('recorta el remitente a 320 y el asunto a 500 antes de insertar (un asunto largo no tumba el INSERT)', async () => {
+    await cargarLote([archivo('pol.pdf', PDF)], LOTE, CTX, { origenCarga: 'correo', correoRemitente: 'r'.repeat(400), correoAsunto: 'a'.repeat(900) });
+    const d = espia.insertsEn(T_COMP)[0]!.datos;
+    expect((d.correoRemitente as string).length).toBe(320);
+    expect((d.correoAsunto as string).length).toBe(500);
+  });
+
+  it('el remitente y el asunto no aparecen en los logs del archivo cargado (Habeas Data)', async () => {
+    await cargarLote([archivo('pol.pdf', PDF)], LOTE, CTX, META);
+    const todo = JSON.stringify(logLineas);
+    expect(todo).not.toContain('ana@proveedor.com');
+    expect(todo).not.toContain('Pago de la póliza');
+  });
+});
