@@ -91,7 +91,8 @@ describe('Bug #12869 — transiciones por id: fuera del alcance del enlace = 404
 });
 
 describe('Bug #12869 — enviarAlGestor (lote): el bloqueo lleva la frontera del enlace', () => {
-  const pendiente = { id: SOAT_ID };
+  // Bug #15126: el envío relee el estado del trámite enlazado (`separarSoatPorAsignado`); en «Asignado» el SOAT procede.
+  const pendiente = { id: SOAT_ID, flitEstado: 'Asignado' };
   // HU #13959 (RN-PROV-5): el envío relee padre y perfil `FOR SHARE` dentro de su tx; aquí es activo y vigente.
   beforeEach(() => {
     kdb.when.select('flito_proveedores', [{ nombre: 'P', activo: true, deletedAt: null }])
@@ -111,7 +112,7 @@ describe('Bug #12869 — enviarAlGestor (lote): el bloqueo lleva la frontera del
     kdb.when.select('flito_soat', [pendiente]).update('flito_soat', []);
     const nada: SoatCtx = { ...ctxAdmin, role: 'transito', alcance: 'nada' };
     const r = await svc.enviarAlGestor([SOAT_ID], nada, { proveedorSoatId: PROV });
-    expect(r).toEqual({ enviados: [], yaEnviados: [SOAT_ID] });
+    expect(r).toEqual({ enviados: [], yaEnviados: [SOAT_ID], fueraDeAsignado: [] });
     expect(espia.updatesEn('flito_soat')).toHaveLength(0);
   });
 

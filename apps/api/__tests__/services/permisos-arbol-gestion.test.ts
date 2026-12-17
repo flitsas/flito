@@ -28,7 +28,7 @@ const { filtrarPorFuncion } = await import('../../src/shared/permisos-efectivos.
 
 /** El catálogo aprobado (Discussion de #13416, decisiones del PO del 2026-10-09), ítem → acciones. */
 const APROBADO: Record<string, string[]> = {
-  'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'generar_lote_entrega', 'administrar_vistas_columnas', 'cambiar_soportes', 'ver_lotes_entrega'], // + Épica #14560 (0305) + Épica #14783 (0324 provisional); Épica #14782 (0340): «entregar» → «generar_lote_entrega» en su sitio, + «ver_lotes_entrega»
+  'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'generar_lote_entrega', 'administrar_vistas_columnas', 'cambiar_soportes', 'ver_lotes_entrega', 'registrar_soportes_manual'], // + Épica #14560 (0305) + Épica #14783 (0324 provisional) + Bug #15126 (0375); Épica #14782 (0340): «entregar» → «generar_lote_entrega» en su sitio, + «ver_lotes_entrega»
   'pagina.flito_soat': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'cambiar_proveedor', 'solicitar_sin_tramite', 'gestionar_solicitudes', 'ver_por_validar', 'descargar_zip', 'ver_documentos_adicionales', 'cargar_documentos_adicionales', 'eliminar_documentos_adicionales'],
   'pagina.flito_impuestos': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'descargar_zip', 'gestionar_solicitudes', 'certificar_runt', 'cargar_recibo_caja', 'reemplazar_comprobante', 'corregir_direccion', 'descargar_certificado', 'certificar_sin_tramite', 'editar_clases_bajo_cilindraje'], // + Épica #14713 (0330)
   'pagina.flito_derechos': ['ver_listado', 'cargar', 'procesar_drive', 'ver_soportes'],
@@ -121,7 +121,7 @@ describe('AC1 — el catálogo de Gestión y Tránsito es la lista aprobada', ()
   it('el catálogo del código emite las 60 acciones (nivel 3, padre en la base) y marca nivel 2 a los 9 ítems', () => {
     const cat = catalogoCompleto();
     const acciones = cat.filter((f) => f.tipo === 'accion' && DE_GESTION.has(f.codigo));
-    expect(ACCIONES_APROBADAS).toHaveLength(60); // + cambiar_soportes (Épica #14783) + editar_clases_bajo_cilindraje (Épica #14713) + ver_lotes_entrega (Épica #14782; generar_lote_entrega sustituye a entregar)
+    expect(ACCIONES_APROBADAS).toHaveLength(61); // + registrar_soportes_manual (Bug #15126) + cambiar_soportes (Épica #14783) + editar_clases_bajo_cilindraje (Épica #14713) + ver_lotes_entrega (Épica #14782; generar_lote_entrega sustituye a entregar)
     expect(acciones.map((f) => f.codigo).sort()).toEqual(ACCIONES_APROBADAS);
     expect(Object.keys(ACCIONES_GESTION).sort()).toEqual(ACCIONES_APROBADAS);
     for (const a of acciones) {

@@ -27,7 +27,8 @@ const B = '00000000-0000-0000-0000-00000000000b';
 const CTX = { userId: 5, username: 'u@x.io', role: 'admin', organismos: [], alcance: { enlace: 'ninguno' as const } };
 const render = (w: SQL) => new PgDialect().sqlToQuery(w);
 // Épica #14713: `enviarAlGestor` solo envía lo `habilitado`; sin factura de venta la fila queda excluida.
-const FV = { facturaVentaFlitId: 'FV-1' };
+// Bug #15126: además solo se envía el trámite en «Asignado» (`flitEstado`); otro estado se omite a `fueraDeAsignado`.
+const FV = { facturaVentaFlitId: 'FV-1', flitEstado: 'Asignado' };
 
 function montarTx(locked: unknown[]) {
   const sets: Record<string, unknown>[] = [];
@@ -55,7 +56,7 @@ describe('enviarAlGestor → análisis post-envío', () => {
 
     const r = await enviarAlGestor([A, B], CTX);
 
-    expect(r).toEqual({ enviados: [A, B], yaEnviados: [], excluidos: [] });
+    expect(r).toEqual({ enviados: [A, B], yaEnviados: [], excluidos: [], fueraDeAsignado: [] });
     expect(txUpdate).toHaveBeenCalledTimes(2); // el cambio de estado + el en_curso, en la MISMA tx
     expect(sets[1]).toMatchObject({ analisisEstado: 'en_curso', analisisReencolados: 0 });
     expect(sets[1].analisisEncoladoEn).toBeInstanceOf(Date);
@@ -81,7 +82,7 @@ describe('enviarAlGestor → análisis post-envío', () => {
   it('nada que enviar (ya enviados) → no toca el análisis', async () => {
     const { txUpdate } = montarTx([]);
     const r = await enviarAlGestor([A], CTX);
-    expect(r).toEqual({ enviados: [], yaEnviados: [A], excluidos: [] });
+    expect(r).toEqual({ enviados: [], yaEnviados: [A], excluidos: [], fueraDeAsignado: [] });
     expect(txUpdate).not.toHaveBeenCalled();
     expect(encolarMock).toHaveBeenCalledWith([]);
   });

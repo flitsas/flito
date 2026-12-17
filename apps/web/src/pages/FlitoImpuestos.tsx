@@ -7,7 +7,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ESTADO_IMPUESTO_LABEL, ESTADOS_IMPUESTO_CERTIFICABLES, EstadoImpuesto, ResultadoCertificacion, TOPE_LOTE_CERTIFICACION,
+  ZIP_SOPORTES_MAX_REGISTROS,
 } from '@operaciones/shared-types';
+import { useSeleccionFilas } from '../hooks/useSeleccionFilas';
 import { ApiError, api, errorMessage, esTramiteNoVigente } from '../lib/api';
 import {
   AccionCertificacion, ModalResultadoCertificacion, ModalResultadoLote,
@@ -51,6 +53,7 @@ import {
 import type { ImpuestoItem } from '../components/flito/ImpuestoCola';
 import { opcionesConcesion, parametrosConcesion, parametrosConcesionCuerpo, textoConcesion } from '../components/flito/concesionFiltro';
 import { AvisoConcesiones } from '../components/flito/concesionAvisos';
+import { fraseFueraDePagina, fraseSeleccionExcedida } from '../components/flito/AvisoSeleccionPersistente';
 import { useVistasColumnas } from '../components/flito/vistas-columnas/useVistasColumnas';
 import PanelColumnas from '../components/flito/vistas-columnas/PanelColumnas';
 import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistasColumnas';
@@ -76,6 +79,8 @@ const ESTADOS_OPERACIONES: EstadoImpuesto[] = [
 const ESTADOS_GESTOR: EstadoImpuesto[] = [EstadoImpuesto.SOLICITADO, EstadoImpuesto.PAGADO];
 /** Acciones de cabecera: a ancho completo por debajo de `sm`, la primaria primero (como en SOAT). */
 const ACCION_CABECERA = 'w-full justify-center sm:w-auto';
+/** Función de módulo (identidad estable) para `useSeleccionFilas`. */
+const idImpuesto = (f: ImpuestoItem) => f.id;
 
 /**
  * Traduce el fallo de un intento de certificación al desenlace que se le muestra al gestor.
@@ -112,7 +117,10 @@ export default function FlitoImpuestos() {
   const [data, setData] = useState<ColaImpuestos | null>(null);
   const urlCola = useRef('');
   const [error, setError] = useState<string | null>(null);
-  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  // Bug #15126: la selección guarda FILAS y sobrevive a paginar, buscar y filtrar. Solo se vacía al
+  // terminar una acción con éxito o con «Quitar selección». Tope = el del ZIP del servidor (300): no hay
+  // «seleccionar todas las páginas».
+  const seleccion = useSeleccionFilas<ImpuestoItem>({ idDe: idImpuesto, limite: ZIP_SOPORTES_MAX_REGISTROS });
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const [validacionId, setValidacionId] = useState<string | null>(null); // HU #12831: modal del semáforo
   const [cargaRecibos, setCargaRecibos] = useState(false);
@@ -203,7 +211,7 @@ export default function FlitoImpuestos() {
   useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas]);
 
   useEffect(() => {
-    setError(null); setSeleccion(new Set());
+    setError(null);
     const q = new URLSearchParams();
     if (estado !== 'todos') q.set('estado', estado);
     if (buscar.trim()) q.set('buscar', buscar.trim());
@@ -302,6 +310,11 @@ export default function FlitoImpuestos() {
   const puedeExportar = esOperaciones || esGestor;
 
   const filas = data?.items ?? [];
+  // Bug #15126: las marcadas que reaparecen tras recargar o parchear la cola (certificar, análisis) se
+  // refrescan para que la barra decida con el estado vigente. Depende de `data`, no de `filas` (un `[]`
+  // nuevo en cada render mientras no hay datos).
+  const { reconciliar } = seleccion;
+  useEffect(() => { reconciliar(data?.items ?? []); }, [data, reconciliar]);
   const totalPaginas = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   // DESCARGAR el certificado (fila y ZIP) cuelga de su función (HU #13206, AC4); CERTIFICAR sigue
   // con su guarda de rol y depende además del estado. Van separadas para que quitar la descarga no
@@ -339,10 +352,6 @@ export default function FlitoImpuestos() {
   const detalle = filas.find((f) => f.id === detalleId) ?? null;
   const validacion = filas.find((f) => f.id === validacionId) ?? null;
   const refrescar = () => setRecarga((n) => n + 1);
-
-  const toggle = (id: string) => setSeleccion((s) => {
-    const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
-  });
 
   /**
    * Certificación contra el RUNT (HU #11168).
@@ -396,10 +405,11 @@ export default function FlitoImpuestos() {
     ver: vc.ver,
     // Cuelga del PERMISO, no de «hay filas accionables» (AC7).
     seleccion: puedeSeleccionar ? {
-      todas: seleccion.size > 0 && seleccion.size === filas.length,
-      onTodas: (marcar) => setSeleccion(marcar ? new Set(filas.map((f) => f.id)) : new Set()),
-      marcada: (f) => seleccion.has(f.id),
-      onFila: (f) => toggle(f.id),
+      // «Todas» actúa sobre la PÁGINA visible: marcar o quitarla no toca lo marcado en otras páginas.
+      todas: seleccion.todasEnPagina(filas),
+      onTodas: (marcar) => (marcar ? seleccion.marcarPagina(filas) : seleccion.quitarPagina(filas)),
+      marcada: (f) => seleccion.tiene(f.id),
+      onFila: (f) => seleccion.alternar(f),
     } : null,
     accionCertificacion: (f) => (
       <AccionesTramite fila={f} onAbrir={() => setValidacionId(f.id)}>
@@ -525,15 +535,19 @@ export default function FlitoImpuestos() {
           Qué acción se ofrece lo decide la propia barra según lo seleccionado. */}
       {puedeSeleccionar && seleccion.size > 0 && (
         <BarraSeleccion
-          filasSeleccionadas={filas.filter((f) => seleccion.has(f.id))}
+          filasSeleccionadas={seleccion.filas}
+          fueraDePagina={seleccion.fueraDePagina(filas)}
+          excedido={seleccion.excedido}
+          limite={seleccion.limite}
           puedeEnviarFila={puedeEnviarFila}
           puedeCertificarFila={puedeCertificarFila}
-          onListo={() => { setSeleccion(new Set()); refrescar(); }}
+          onListo={() => { seleccion.limpiar(); refrescar(); }}
+          onQuitar={seleccion.limpiar}
           onEnviados={setEnvioAnalisis}
           // Épica #14707 §6: un 409 de trámite no vigente es un toast cerrable sin el error crudo y la cola se refresca.
           onError={(m, e) => {
             if (!esTramiteNoVigente(e)) { setError(m); return; }
-            toastError(copyColaNoVigente('impuesto', seleccion.size)); setSeleccion(new Set()); refrescar();
+            toastError(copyColaNoVigente('impuesto', seleccion.size)); seleccion.limpiar(); refrescar();
           }}
           descargas={puedeDescargarSoportes && puedeDescargarCertificados
             ? 'Descargar soportes y certificados usan'
@@ -543,7 +557,7 @@ export default function FlitoImpuestos() {
               {puedeDescargarSoportes && (
                 <DescargarSoportesZip
                   superficie={ZIP_IMPUESTOS}
-                  ids={[...seleccion]}
+                  ids={seleccion.ids}
                   ocupado={descargaZip.ocupado}
                   onDescargar={descargaZip.descargar}
                   llenaEnMovil
@@ -551,10 +565,10 @@ export default function FlitoImpuestos() {
               )}
               {puedeDescargarCertificados && (
                 <DescargarCertificadosZip
-                  ids={[...seleccion]}
+                  ids={seleccion.ids}
                   ocupado={descargaCert.ocupado}
                   onDescargar={(ids) => descargaCert.descargar(
-                    ids, (id) => filas.find((f) => f.id === id)?.placa ?? null)}
+                    ids, (id) => seleccion.filas.find((f) => f.id === id)?.placa ?? null)}
                   llenaEnMovil
                 />
               )}
@@ -667,8 +681,17 @@ export default function FlitoImpuestos() {
  * gestor lo determina el organismo del trámite, así que «al gestor» no admite elección y los dos
  * destinos van como botones explícitos que dicen a dónde va cada uno.
  */
-function BarraSeleccion({ filasSeleccionadas, puedeEnviarFila, puedeCertificarFila, onListo, onEnviados, onError, descarga, descargas }: {
+function BarraSeleccion({
+  filasSeleccionadas, fueraDePagina, excedido, limite, puedeEnviarFila, puedeCertificarFila, onListo, onQuitar, onEnviados,
+  onError, descarga, descargas,
+}: {
+  /** TODA la selección, también la de otras páginas (Bug #15126): es lo que viaja en cada acción. */
   filasSeleccionadas: ImpuestoItem[];
+  /** Cuántas de las marcadas no están en la página visible, y si una selección no cupo en `limite`. */
+  fueraDePagina: number;
+  excedido: boolean;
+  limite: number;
+  onQuitar: () => void;
   puedeEnviarFila: (f: ImpuestoItem) => boolean;
   puedeCertificarFila: (f: ImpuestoItem) => boolean;
   onListo: () => void;
@@ -757,9 +780,18 @@ function BarraSeleccion({ filasSeleccionadas, puedeEnviarFila, puedeCertificarFi
           )}
 
           {descarga}
+
+          {/* Con la selección persistente (Bug #15126) quitarla es una acción de primera: ya no se vacía sola
+              al paginar. `ghost` y de la misma altura que el resto de la barra. */}
+          <GradientButton variant="ghost" disabled={ocupado} onClick={onQuitar}>
+            <Icono nombre="cerrar" size={16} className="shrink-0" />
+            Quitar selección
+          </GradientButton>
         </div>
       )}>
         <strong>{marcadas} seleccionado(s)</strong>
+        {fueraDePagina > 0 && <span className="block">{fraseFueraDePagina(fueraDePagina)}</span>}
+        {excedido && <span className="block">{fraseSeleccionExcedida(limite)}</span>}
         {sobreElTope && (
           <span className="block">
             Máximo {TOPE_LOTE_CERTIFICACION} por lote. De las {marcadas} marcadas, {certificables.length} se certifican.

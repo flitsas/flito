@@ -22,6 +22,11 @@ vi.mock('../../src/db/client.js', () => ({
   getPoolStats: vi.fn(),
 }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
+// Bug #15126: la compuerta «solo Asignado» del envío hace una lectura más en la tx; este archivo cuenta las lecturas del
+// proveedor (RN-PROV-5), así que la compuerta se aísla (la prueba `flito-soat.fuera-de-asignado.test.ts`).
+vi.mock('../../src/modules/flito-soat/flito-soat-fuera-de-asignado.js', () => ({
+  separarSoatPorAsignado: vi.fn(async (_e: unknown, ids: string[]) => ({ aptos: ids, fuera: new Set<string>() })),
+}));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
 beforeEach(() => { selectMock.mockReset(); updateMock.mockReset(); transactionMock.mockReset(); });
@@ -128,7 +133,7 @@ describe.each(['solicitar-soat', 'solicitar-ambos'])('POST /flito/tramites/%s �
   const solicitar = async () => request(await appTramites()).post(`/api/flito/tramites/${ruta}`)
     .set('Authorization', await auth()).send({ tramiteIds: [TRAMITE_ID], proveedorSoatId: P });
 
-  beforeEach(() => { selectMock.mockReturnValue(chain([{ soatId: SOAT_ID, soatAutogestionable: false }])); });
+  beforeEach(() => { selectMock.mockReturnValue(chain([{ soatId: SOAT_ID, soatAutogestionable: false, flitEstado: 'Asignado' }])); });
 
   it.each(NO_UTILIZABLES)('$caso → 409 con el mensaje del error, no el genérico, y no se envía nada', async ({ padre, perfil, error }) => {
     const { txUpdate, txInsert } = montarTx(padre, perfil);

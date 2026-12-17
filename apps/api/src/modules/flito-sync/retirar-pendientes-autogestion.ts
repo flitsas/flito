@@ -22,6 +22,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { db } from '../../db/client.js';
 import type { RetiroReconciliacion } from '@operaciones/shared-types';
 import { CLAVE_CANDADO_ARRANQUE } from './flito-sync.service.js';
+import { ESTADOS_FLIT_CON_SOPORTES } from '../flito-tramites/flito-tramites.soportes.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -40,12 +41,10 @@ export interface PedidoRetiro {
   actor: ActorRetiro;
 }
 
-/** Estados FLIT que habilitan el arranque (`habilitaSoportes`), normalizados. */
-const ESTADOS_FLIT_ALCANCE = ['asignado', 'entregado', 'aprobado'] as const;
-
 /**
- * Alcance de trámite común al arranque y al retiro (ida y vuelta simétricas): vivo, estado FLIT Asignado/Entregado/
- * Aprobado y creado en el año gravable `anio` (rango sobre `COALESCE(fecha_creacion_flit, created_at)`).
+ * Alcance de trámite común al arranque y al retiro (ida y vuelta simétricas): vivo, estado FLIT que habilita el arranque
+ * (`ESTADOS_FLIT_CON_SOPORTES` de flito-tramites.soportes.ts; Bug #15126: solo Asignado) y creado en el año gravable
+ * `anio` (rango sobre `COALESCE(fecha_creacion_flit, created_at)`).
  * `alias` es el alias SQL de `flito_tramites` en la consulta que lo usa.
  */
 /** Alias SQL de `flito_tramites` admitidos (van con `sql.raw`: nunca un string libre). */
@@ -54,7 +53,7 @@ export type AliasTramite = 'flito_tramites' | 't';
 export function alcanceTramiteSql(alias: AliasTramite, anio: number): SQL {
   const t = sql.raw(alias);
   return sql`(${t}.estado IS DISTINCT FROM 'anulado'
-    AND lower(btrim(${t}.flit_estado)) IN (${sql.join(ESTADOS_FLIT_ALCANCE.map((e) => sql`${e}`), sql`, `)})
+    AND lower(btrim(${t}.flit_estado)) IN (${sql.join(ESTADOS_FLIT_CON_SOPORTES.map((e) => sql`${e}`), sql`, `)})
     AND COALESCE(${t}.fecha_creacion_flit, ${t}.created_at) >= make_timestamptz(${anio}::int, 1, 1, 0, 0, 0, 'America/Bogota'))`;
 }
 

@@ -51,7 +51,8 @@ const CON_GESTIONAR = ['accion.impuestos.gestionar_solicitudes'];
 
 /** Igual que en SOAT: el helper `chain` no registra argumentos, así que se envuelve para capturarlos. */
 // Épica #14713: la fila bloqueada trae la condición; con factura de venta → habilitado (se envía).
-function montarTx(filasBloqueadas: { id: string }[] = [{ id: IMP_ID, facturaVentaFlitId: 'FV-1' } as { id: string }], filaActualizada: unknown = { id: IMP_ID }) {
+// Bug #15126: y el trámite debe estar en «Asignado» (`flitEstado`), si no la fila se omite.
+function montarTx(filasBloqueadas: { id: string }[] = [{ id: IMP_ID, facturaVentaFlitId: 'FV-1', flitEstado: 'Asignado' } as { id: string }], filaActualizada: unknown = { id: IMP_ID }) {
   const sets: Record<string, unknown>[] = [];
   const inserts: unknown[] = [];
   const txSelect = vi.fn().mockReturnValue(chain(filasBloqueadas));

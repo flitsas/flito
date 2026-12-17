@@ -72,12 +72,12 @@ describe('estadoEnumDesdeFlit', () => {
   });
 });
 
-describe('habilitaSoportes — gating de SOAT/impuestos (Bloque 3, Épica #14596)', () => {
-  it('Asignado, Entregado y Aprobado habilitan (tolerante a mayúsculas/espacios); Borrador no', () => {
+describe('habilitaSoportes — gating de SOAT/impuestos (Bloque 3, Épica #14596; Bug #15126: solo Asignado)', () => {
+  it('solo Asignado habilita (tolerante a mayúsculas/espacios); Entregado, Aprobado y Borrador no', () => {
     expect(habilitaSoportes('Asignado')).toBe(true);
     expect(habilitaSoportes('  asignado ')).toBe(true);
-    expect(habilitaSoportes('Entregado')).toBe(true);
-    expect(habilitaSoportes('Aprobado')).toBe(true);
+    expect(habilitaSoportes('Entregado')).toBe(false);
+    expect(habilitaSoportes('Aprobado')).toBe(false);
     expect(habilitaSoportes('Borrador')).toBe(false);
     expect(habilitaSoportes('Anulado')).toBe(false);
   });
