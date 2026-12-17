@@ -39,7 +39,7 @@ import { and, inArray } from 'drizzle-orm';
 import {
   CABECERAS_ZIP_SOPORTES, CODIGO_ZIP_DEMASIADO_GRANDE, CODIGO_ZIP_DEMASIADOS_REGISTROS,
   CODIGO_ZIP_SIN_SOPORTES, ORDEN_TIPOS_SOPORTE_ZIP, TipoSoporte, TipoSoporteZip,
-  ZIP_SOPORTES_MAX_REGISTROS,
+  ZIP_SOPORTES_MAX_REGISTROS, type TipoZipTorreCliente,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoSoportes } from '../../db/schema.js';
@@ -214,7 +214,8 @@ export interface EntradaZip {
    */
   nombreRegistro: string;
   /** `consolidado` solo lo usan las entradas que arma `soportes-zip-consolidar.ts` (un PDF por registro). */
-  tipo: TipoSoporteZip | 'consolidado';
+  /** `TipoZipTorreCliente`: los dos tipos propios del ZIP público (RN-TC-T12), que no son `TipoSoporteZip`. */
+  tipo: TipoSoporteZip | TipoZipTorreCliente | 'consolidado';
   /**
    * De QUÉ registro marcado salió este documento.
    *

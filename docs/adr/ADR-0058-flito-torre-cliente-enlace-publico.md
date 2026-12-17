@@ -176,7 +176,7 @@ Al mismo tiempo, el repo prohíbe tokens en URLs de páginas web y en logs (AGEN
 **D14. Abuso.** Hay un limitador nuevo y dos reutilizados:
 - La lista usa `torreClienteDetalleLimiter` (20/min por IP), compartiendo el cupo con el panel de detalle: es la misma naturaleza, filas con placa paginadas.
 - La descarga individual usa `torreClienteSoporteLimiter`, **nuevo**: 60 cada 15 min por IP, en Redis, con `llavePublica` y `frenoConRastro`. Va aparte porque es egreso binario y no debe consumir el cupo de navegación.
-- El ZIP usa `torreClienteExportLimiter` (5 cada 15 min), compartido con el Excel: los dos son salidas masivas.
+- El ZIP usa `torreClienteExportLimiter` (**15 cada 15 min** desde el addendum de D12; eran 5), compartido con el Excel: los dos son salidas masivas.
 - Topes: `tamano` ≤ 100, 24 meses de rango, `ZIP_SOPORTES_MAX_REGISTROS` y bytes del ZIP.
 
 **Para `william` (acepta o rechaza explícitamente):**
@@ -192,3 +192,18 @@ Al mismo tiempo, el repo prohíbe tokens en URLs de páginas web y en logs (AGEN
   - hay una segunda lectura de soportes, por lote y sin firmar, junto a `soportesDeTramite`, atada a ella por paridad y centinela;
   - los bytes de las descargas pasan por la API;
   - `TipoSoporteZip` es un contrato compartido por 4 rutas y 3 pantallas. Los tipos nuevos amplían el tipo TS, aunque ninguna superficie interna los acepte; los mapas del web y del API sobre ese catálogo son `Record<string, …>` o `Partial`, no exhaustivos.
+
+## Addendum 2026-12-17 — D12 revisada: el ZIP sale de la misma fuente que la lista (Bug del ZIP incompleto)
+
+**Problema.** El ZIP armaba sus propias anclas (`registrosZipCliente` → `resolverEntradasZip` → `consolidarPorRegistro`), mientras que la lista usa `soportesPublicosDeTramites`. Esa función incluye los impuestos COMPARTIDOS entre trámites y los SOAT heredados; el ZIP no. Además la consolidación descartaba en silencio los documentos ilegibles. Resultado: el visitante veía N soportes en la lista y el ZIP traía menos; la descarga individual sí los traía.
+
+**Decisión (David, 2026-12-17). Sustituye lo dicho en D12 sobre «un PDF por trámite» y sobre el catálogo del ZIP:**
+1. **Misma fuente.** El ZIP llama a `soportesPublicosDeTramites` (la función de la lista) y filtra por los tipos pedidos. Lo listado y lo zipeado coinciden por construcción. Ya no se usan `registrosZipCliente`, `resolverEntradasZip`, `consolidarPorRegistro` ni `emitirZipConsolidado` en este módulo.
+2. **Un archivo por soporte**, en una carpeta por trámite (`<placa> - <idFlit>`), con su nombre original y extensión real. Ya no se fusionan PDFs. Esto **revoca** «se mantiene un PDF por trámite».
+3. **Catálogo del ZIP ampliado a 7 tipos**, derivados de la lista blanca D10 (mapa `SOPORTES_POR_TIPO_ZIP_TORRE_CLIENTE` en `shared-types`): se añaden `factura_venta_soporte` (la `factura_venta` del vehículo sobre `soat_id`/`impuesto_id`) y `recibo_caja_impuesto`. Esto **revoca** «no van en el ZIP» (Q1). No cambia lo que es dinero de FLIT: la factura de venta de FLIT sigue sin existir en `flito_soportes`. Un test fija el mapa contra la lista blanca en ambos sentidos.
+4. **Omitidos visibles.** Los documentos que se encuentran pero no se pueden leer se sondean ANTES de emitir y se cuentan en `X-Soportes-Incluidos` / `X-Soportes-Omitidos` / `X-Soportes-Registros`. Si ninguno es legible → 409 `zip_sin_soportes`.
+5. **Selección de todo el periodo.** Endpoint nuevo `POST /api/public/torre-cliente/tramites/seleccion` (público, token en el body, `.strict()`, `torreClienteDetalleLimiter`): devuelve los trámites del filtro (rango + placa opcional) que tienen al menos un soporte ZIP-able, hasta 300 filas, con `total` y `truncado`. Registra `pii_access_log` fallo-cerrado (`… · seleccion · filas=X/Y`). Tope de revisión: 3000 trámites.
+6. **Límite 15 cada 15 min** en `torreClienteExportLimiter`.
+7. **PII:** el motivo del ZIP pasa a `… · zip · tipos=<…> · registros=N · documentos=M · omitidos=K` (sin token ni placa). Sigue siendo `logPiiAccessOrThrow` antes de la primera cabecera.
+
+Reglas en las cabeceras de módulo: RN-TC-T12 (ZIP) y RN-TC-T13 (selección).

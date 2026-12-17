@@ -1,6 +1,6 @@
 # UX — «Mis trámites» en la torre pública del cliente (Épica #14682, slim)
 
-Autor: `adiris` (2026-12-11). Decisiones cerradas por David el 2026-12-11: **L1** (bloque al final con atajo), **Z1** (tipos del ZIP en modal), **Q1** factura de venta y recibo de caja **solo uno a uno** (fuera del ZIP), **Q2** «Sin soportes» en cerrados no aprobados.
+Autor: `adiris` (2026-12-11). Decisiones cerradas por David el 2026-12-11: **L1** (bloque al final con atajo), **Z1** (tipos del ZIP en modal), **Q1** ~~factura de venta y recibo de caja solo uno a uno~~ (**revocada el 2026-12-17**: ahora van en el ZIP, ver «Ajuste del ZIP»), **Q2** «Sin soportes» en cerrados no aprobados.
 Contrato API: PR #947 (`packages/shared-types/src/flito-torre-cliente-tramites.ts`, diseño §13 en `docs/diseno/epica-14682-torre-cliente-enlace.md`).
 Maqueta: `docs/ux/maquetas/epica-14682-mis-tramites/`.
 
@@ -71,38 +71,39 @@ Toque un soporte para descargarlo, o marque varios trámites para descargar sus 
 | origen / tipo (API) | Chip | etiquetaLarga | ZIP (`TipoZipTorreCliente`) |
 |---|---|---|---|
 | soat / `factura_soat` | SOAT | el SOAT | `factura_soat` «SOAT» |
-| soat / `factura_venta` | Factura de venta | la factura de venta | **no** (Q1: uno a uno) |
+| soat / `factura_venta` | Factura de venta | la factura de venta | `factura_venta_soporte` «Factura de venta» |
 | impuesto / `recibo_impuesto_sin_marca_agua` | Liquidación impuesto | la liquidación del impuesto | `liquidacion_impuesto` |
 | impuesto / `recibo_impuesto` | Pago impuesto | el pago del impuesto | `pago_impuesto` |
-| impuesto / `recibo_caja_impuesto` | Recibo de caja | el recibo de caja del impuesto | **no** (Q1) |
-| impuesto / `factura_venta` | Factura de venta | la factura de venta | **no** (Q1) |
+| impuesto / `recibo_caja_impuesto` | Recibo de caja | el recibo de caja del impuesto | `recibo_caja_impuesto` «Recibo de caja» |
+| impuesto / `factura_venta` | Factura de venta | la factura de venta | `factura_venta_soporte` |
 | derecho / `derecho_tramite` | Derecho de tránsito | el recibo del derecho de tránsito | `derecho_transito` |
 | logistica / `acta_entrega` | Acta de entrega | el acta de entrega | `logistica_entrega` |
 | otro (defensa) | Soporte | el soporte | no |
 
-Vive en `components/torre-cliente/soportesTorreCliente.ts` (chips + conteos del modal).
+Vive en `components/torre-cliente/soportesTorreCliente.ts` (chips + conteos del modal); el tipo de ZIP sale de `tipoZipDeSoporteTorreCliente` (shared-types), la misma tabla del API, para que chip y ZIP no diverjan.
 
 ## 4. Modal del ZIP (Z1, `FlitModal`)
 
 ```
 ┌ Mis trámites ───────────────────────────────────── ✕ ┐
 │ Descargar soportes en ZIP                             │
-│ 18 trámites seleccionados. Recibirá un ZIP con un PDF │
-│ por trámite, con los soportes que marque.             │
+│ 18 trámites seleccionados. Recibirá un ZIP con un     │
+│ archivo por soporte, en una carpeta por trámite, con  │
+│ los tipos que marque.                                 │
 │ ┌ Qué soportes incluir ──────────────────────────────┐ │
 │ │ ☑ SOAT                         en 15 de los 18     │ │
+│ │ ☑ Factura de venta             en 10 de los 18     │ │
 │ │ ☑ Liquidación del impuesto     en 12 de los 18     │ │
 │ │ ☑ Pago del impuesto            en 9 de los 18      │ │
+│ │ ☑ Recibo de caja               en 6 de los 18      │ │
 │ │ ☑ Derecho de tránsito          en 4 de los 18      │ │
 │ │ ⊘ Acta de entrega   Ninguno de los seleccionados lo tiene │
 │ └────────────────────────────────────────────────────┘ │
-│ ⓘ La factura de venta y el recibo de caja no van en el │
-│   ZIP. Descárguelos uno por uno desde su trámite.      │
 │                          [Cancelar] [⤓ Descargar ZIP]  │
 └───────────────────────────────────────────────────────┘
 ```
 
-Por defecto marcados los tipos con conteo > 0; los de 0 deshabilitados. Conteos en cliente sobre la selección completa. Envío: `tramiteIds` + `tipos`. Descargando: «Preparando ZIP…» (`GradientButton ocupado`, `aria-busy`) + «Puede tardar hasta un minuto si son muchos trámites. No cierre esta página.»; un pedido a la vez; «Cancelar» aborta. Éxito: cierra, toast, la selección se mantiene. Al cerrar, el foco vuelve a «Descargar ZIP». Errores: `InlineAlert` danger dentro del modal. 404 → estado de página «Este enlace no es válido.». La nota ⓘ solo aparece si algún marcado tiene factura de venta o recibo de caja.
+Por defecto marcados los tipos con conteo > 0; los de 0 deshabilitados. Conteos en cliente sobre la selección completa. Envío: `tramiteIds` + `tipos`. Descargando: «Preparando ZIP…» (`GradientButton ocupado`, `aria-busy`) + «Puede tardar hasta un minuto si son muchos trámites. No cierre esta página.»; un pedido a la vez; «Cancelar» aborta. Éxito: cierra, toast, la selección se mantiene. Al cerrar, el foco vuelve a «Descargar ZIP». Errores: `InlineAlert` danger dentro del modal. 404 → estado de página «Este enlace no es válido.». Ya no hay nota de «uno por uno»: las 7 opciones van en el ZIP (orden: SOAT, Factura de venta, Liquidación, Pago, Recibo de caja, Derecho, Acta). Éxito sin faltantes: cierra y toast corto; con faltantes: cierra y aviso persistente (§ «Ajuste del ZIP»).
 
 ## 5. Copy (usted)
 
@@ -113,10 +114,10 @@ Por defecto marcados los tipos con conteo > 0; los de 0 deshabilitados. Conteos 
 - «Filas por página». Columnas: casilla · «Placa» · «Trámite» · «Estado» · «Soportes».
 - «Radicado {idFlit} · creado el {fecha}». «En gestión» / «Sin soportes».
 - Pie «Sin cédulas, propietarios ni valores. La placa nunca viaja en la dirección de la página.»
-- Selección: cabecera `aria-label` «Seleccionar los trámites de esta página» (móvil visible «Seleccionar esta página»); fila «Seleccionar {placa}, {trámite}»; deshabilitada «{placa}: todavía no tiene soportes para el ZIP» / «{placa}: sus soportes se descargan uno por uno».
+- Selección: cabecera `aria-label` «Seleccionar los trámites de esta página» (móvil visible «Seleccionar esta página»); fila «Seleccionar {placa}, {trámite}»; deshabilitada «{placa}: todavía no tiene soportes para el ZIP» / «{placa}: sus soportes se descargan uno por uno» (solo para un tipo de soporte que el web no conozca).
 - Barra: «{n} trámites seleccionados» (n=1 «1 trámite seleccionado») + « · {m} fuera de esta vista» · «Quitar selección» (foco → casilla de cabecera) · «Descargar ZIP».
 - Tope «Llegó al máximo de 300 trámites por ZIP. Quite algunos para marcar otros.» Periodo «Se quitó la selección porque cambió el periodo.»
-- Modal: antetítulo «Mis trámites»; título «Descargar soportes en ZIP»; leyenda «Qué soportes incluir»; opciones «SOAT», «Liquidación del impuesto», «Pago del impuesto», «Derecho de tránsito», «Acta de entrega»; «en {k} de los {n}»; «Ninguno de los seleccionados lo tiene»; validación «Marque al menos un tipo de soporte.»; «Cancelar» · «Descargar ZIP» → «Preparando ZIP…»; éxito «Listo: se descargó el ZIP con los soportes de {n} trámites.»
+- Modal: antetítulo «Mis trámites»; título «Descargar soportes en ZIP»; leyenda «Qué soportes incluir»; opciones «SOAT», «Factura de venta», «Liquidación del impuesto», «Pago del impuesto», «Recibo de caja», «Derecho de tránsito», «Acta de entrega»; «en {k} de los {n}»; «Ninguno de los seleccionados lo tiene»; validación «Marque al menos un tipo de soporte.»; «Cancelar» · «Descargar ZIP» → «Preparando ZIP…»; éxito «Listo: se descargó el ZIP con los soportes de {n} trámites.»
 
 Errores del ZIP (en el modal):
 
@@ -163,3 +164,17 @@ David dio el «ok» a la maqueta (`docs/ux/maquetas/epica-14682-mis-tramites/cap
 
 - **Estados con mapa de etiquetas:** texto fijo con tilde (p. ej. `en_tramite` → «En trámite», `con_novedad` → «Con novedad»); la regla mecánica (capitalizar + `_`→espacio) solo para estados fuera del mapa.
 - Desviaciones de la maqueta aceptadas para PR3: controles a 44 px (altura del kit), «Seleccionar esta página» visible por debajo de `lg` (el modo tarjetas del kit dura hasta 1023 px), `forwardRef` en `GradientButton` / `id`+`tabIndex` en `TituloSeccion` / regla del kit para `tr[aria-selected="true"]` en lugar de los parches inline de la maqueta.
+
+## 7. Ajuste del ZIP y «Seleccionar todos los del periodo» (2026-12-17, decidido por David; sin HU nueva)
+
+- **Q1 revocada.** El ZIP sale de la misma fuente que la lista (incluye los impuestos compartidos y los SOAT heredados). Es **un archivo por soporte en una carpeta por trámite** (`<placa> - <idFlit>/…`), ya no un PDF por trámite; la factura de venta y el recibo de caja **sí** van. Límite compartido con el Excel: **15 descargas cada 15 min** por IP. Copy del 429 del ZIP: «Llegó al límite de 15 descargas en 15 minutos (ZIP y Excel cuentan juntos). Espere unos minutos e intente de nuevo.»
+- **Botón «Seleccionar todos los del periodo»** (secundario, 44 px, junto a «Seleccionar esta página»; la barra envuelve en móvil y el botón va a todo el ancho <`sm`). Pide `POST /tramites/seleccion` con el periodo y la placa vigentes (token y placa en el body) y **reemplaza** la selección con las filas devueltas (hasta 300). Estados: ocupado «Seleccionando…» (`aria-busy`, deshabilitado mientras responde; cambiar periodo o placa lo cancela y borra el resultado); error `InlineAlert` danger con «Reintentar» (429: «Hizo muchas selecciones seguidas. Espere un minuto e intente de nuevo.», otro limitador que el del ZIP); resultado:
+  - `total > marcadas`: aviso info persistente «Marcamos los primeros 300 de {total} trámites con soportes. Descargue este ZIP y repita con otro periodo o con una placa.» (con «Cerrar aviso»).
+  - `truncado` sin más total que mostrar (se revisó solo una parte del periodo): «Marcamos {n} trámites con soportes, pero el periodo tiene más de los que pudimos revisar. Descargue este ZIP y repita con otro periodo o con una placa.»
+  - vacío: «Ningún trámite de este periodo tiene soportes para el ZIP.» (con placa: «…de este periodo con esa placa…»); la selección existente no se toca.
+  - completo: sin aviso visible; anuncio `aria-live` «Marcamos {n} trámites con soportes del periodo.»
+  Se respeta el tope de 300 y cambiar el periodo borra la selección con el aviso de siempre.
+- **Aviso tras el ZIP (estado persistente de página, `InlineAlert` warn, no toast).** El cliente lee `X-Soportes-Incluidos`, `X-Soportes-Registros` y `X-Soportes-Omitidos`; los trámites que no aportaron nada son `seleccionados − registros` (el API no distingue por qué). Si todo entró: toast corto como antes. Si faltó algo:
+  - «Incluimos los soportes de {registros} de {seleccionados} trámites ({incluidos} archivos). {n} no se pudieron incluir; descárguelos uno por uno desde la lista.» (n=1: «1 no se pudo incluir; descárguelo…»).
+  - Si además `omitidos > 0`: « Además, {k} documentos no se pudieron leer y quedaron fuera del ZIP.» (k=1: «un documento no se pudo leer y quedó fuera del ZIP»). Si solo hay omitidos: «El ZIP lleva los soportes de {registros} trámites ({incluidos} archivos), pero {k} … Descárguelo uno por uno desde la lista.»
+  - Se cierra con «Cerrar aviso» o al cambiar la selección (marcar/desmarcar, «Quitar selección», seleccionar todos, cambio de periodo).
