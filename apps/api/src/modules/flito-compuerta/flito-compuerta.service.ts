@@ -8,6 +8,10 @@
 // conserva: `decidir()` la usa la bandeja (`listoParaEntregar`) y `elegibleParaLote()` la generación del lote para
 // FLIT 2. Su espejo SQL vive en `flito-lotes/flito-lotes.elegibilidad.ts` (`MOTIVO_LOTE`): si cambias una rama aquí,
 // cámbiala allá; la paridad la cubre `__tests__/services/flito-lotes.elegibilidad.test.ts`.
+//
+// Bug #15143 (RN-LOT-01): `decidir()` conserva «resuelto = pagado» (semáforo y `listoParaEntregar` de la bandeja);
+// la entrada al lote es otra regla: cada concepto que FLITO gestiona en `solicitado` o `pagado`. Esa regla vive en
+// `motivoLote()` / `elegibleParaLote()` y ya no consulta `decidir()`.
 
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
@@ -191,8 +195,29 @@ const esFlitEstadoAsignado = (flitEstado: string | null | undefined): boolean =>
   (flitEstado ?? '').trim().toLowerCase() === 'asignado';
 
 /**
- * Épica #14782 §1 (+ R1): motivo único de entrada al lote, con la precedencia de `MOTIVO_LOTE` (SQL). `elegible` =
- * entra. Desbloquear solo la logística no cuenta: hace falta al menos un concepto FLITO y todos resueltos.
+ * Bug #15143 (enmienda al ADR-0057 §1): el concepto SOAT no frena la entrada al lote. Autogestionado sin excepción
+ * no cuenta; en lo demás basta `solicitado` o `pagado` (antes, solo `pagado`). Espejo de `SOAT_LISTO_PARA_LOTE`.
+ */
+function soatListoParaLote(f: FilaCompuerta): boolean {
+  if (f.soatAutogestionable && !f.soatExcepcion) return true;
+  return f.soatEstado === EstadoSoat.SOLICITADO || f.soatEstado === EstadoSoat.PAGADO;
+}
+
+/**
+ * Bug #15143: el concepto impuesto no frena la entrada al lote si no hay fila (`estado` nulo), está `solicitado` o
+ * `pagado`, o está `pendiente` con condición «No aplica» (Épica #14713). `pendiente` con otra condición, `con_novedad`
+ * y `descartado` sí frenan. Espejo de `IMPUESTO_LISTO_PARA_LOTE`.
+ */
+function impuestoListoParaLote(f: FilaCompuerta): boolean {
+  if (!f.impuestoEstado) return true;
+  if (f.impuestoEstado === EstadoImpuesto.SOLICITADO || f.impuestoEstado === EstadoImpuesto.PAGADO) return true;
+  return f.impuestoEstado === EstadoImpuesto.PENDIENTE && !!impuestoNoAplica(f.impuestoEstado, f);
+}
+
+/**
+ * Épica #14782 §1 (+ R1, Bug #15143): motivo único de entrada al lote, con la precedencia de `MOTIVO_LOTE` (SQL).
+ * `elegible` = entra. Desbloquear solo la logística no cuenta: hace falta al menos un concepto FLITO y que cada
+ * concepto que FLITO gestiona esté solicitado o pagado. `soat_pendiente` / `impuesto_pendiente` = «falta solicitar».
  */
 export function motivoLote(f: FilaCompuerta): MotivoLote {
   if (!f.idFlit2) return 'no_flit2';
@@ -200,15 +225,17 @@ export function motivoLote(f: FilaCompuerta): MotivoLote {
   if (!esFlitEstadoAsignado(f.flitEstado)) return 'flit2_no_asignado';
   if (f.enLoteAbierto) return 'en_lote_abierto';
   if (f.companiaId == null || !tieneConceptoFlito(f)) return 'sin_concepto_flito';
-  const v = decidir(f);
-  if (!v.soatResuelto) return 'soat_pendiente';
-  if (!v.impuestosResueltos) return 'impuesto_pendiente';
+  if (!soatListoParaLote(f)) return 'soat_pendiente';
+  if (!impuestoListoParaLote(f)) return 'impuesto_pendiente';
   return 'elegible';
 }
 
-/** Épica #14782: el trámite entra al lote «entregado» para FLIT 2. Revalidación en TS de `ELEGIBLE_LOTE`. */
+/**
+ * Épica #14782: el trámite entra al lote «entregado» para FLIT 2. Revalidación en TS de `ELEGIBLE_LOTE`. Bug #15143:
+ * ya no pasa por `decidir().habilitado` (exige pagado): `motivoLote()` ya verifica el estado `asignado`.
+ */
 export function elegibleParaLote(f: FilaCompuerta): boolean {
-  return motivoLote(f) === 'elegible' && decidir(f).habilitado;
+  return motivoLote(f) === 'elegible';
 }
 
 /**
