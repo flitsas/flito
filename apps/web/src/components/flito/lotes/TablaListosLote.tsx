@@ -2,8 +2,9 @@
 // «Listos para entregar».
 //
 // `GET /flito/tramites?listosLote=1&orden=antiguos` (50 por página) con los cuatro filtros de `useFiltrosListos`. La
-// regla de qué está listo es del servidor: de FLIT 2, en Asignado aquí y allá, con SOAT e impuestos resueltos y sin otro
-// lote abierto. Por eso «Resuelto en FLITO» solo pinta estados resueltos (Pagado / No aplica / Autogestión).
+// regla de qué está listo es del servidor: de FLIT 2, en Asignado aquí y allá, con el SOAT y los impuestos que FLITO
+// gestiona ya solicitados o pagados (Bug #15143) y sin otro lote abierto. Por eso «Resuelto en FLITO» solo pinta
+// conceptos cumplidos (Solicitado / Pagado / No aplica / Autogestión), nunca «Pendiente».
 //
 // Una sola primaria, en la barra de la sección: sin selección «Generar lote con los N listos» (modo `filtro`, todas las
 // páginas); con k marcados «Generar lote con los k marcados» (modo `ids`). Con selección la barra queda fija
@@ -43,16 +44,21 @@ const fechaCorta = (iso: string | null | undefined) => (iso
   ? new Date(iso).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }).replace('.', '')
   : '—');
 
-/** Resolución de un concepto de un trámite listo: nunca «pendiente» (un listo no lo tiene). */
+/**
+ * Cómo está un concepto de un trámite listo (Bug #15143): «Solicitado» y «Pagado» son cumplidos y se pintan igual
+ * (verde); «No aplica» queda neutro. Un listo no tiene el concepto «Pendiente»; si llegara uno (otro estado), se
+ * muestra con su etiqueta y en neutro, nunca como cumplido.
+ */
+const cumplido = (estado: string) => estado === 'solicitado' || estado === 'pagado';
 function resolucionSoat(f: TramiteFila): { texto: string; resuelto: boolean } {
   if (f.soatAutogestionado) return { texto: 'Autogestión', resuelto: true };
   if (!f.soat) return { texto: 'No aplica', resuelto: false };
-  return { texto: f.soat.estado === 'pagado' ? 'Pagado' : ESTADO_SOAT_LABEL[f.soat.estado], resuelto: true };
+  return { texto: ESTADO_SOAT_LABEL[f.soat.estado], resuelto: cumplido(f.soat.estado) };
 }
 function resolucionImpuesto(f: TramiteFila): { texto: string; resuelto: boolean } {
   if (f.impuestosAutogestionado || f.impuestosAutogestionadoOrganismo) return { texto: 'Autogestión', resuelto: true };
   if (!f.impuesto || (f.impuesto.estado === 'pendiente' && f.impuesto.condicion === 'no_aplica')) return { texto: 'No aplica', resuelto: false };
-  return { texto: f.impuesto.estado === 'pagado' ? 'Pagado' : ESTADO_IMPUESTO_LABEL[f.impuesto.estado], resuelto: true };
+  return { texto: ESTADO_IMPUESTO_LABEL[f.impuesto.estado], resuelto: cumplido(f.impuesto.estado) };
 }
 const chipConcepto = (nombre: string, r: { texto: string; resuelto: boolean }) => (
   <StatusChip tone={r.resuelto ? 'success' : 'neutral'}>{nombre}: {r.texto}</StatusChip>
@@ -160,7 +166,7 @@ export default function TablaListosLote({ puedeGenerar, onGenerar }: {
                 Listos para entregar{data !== null && !error && <> ({n})</>}
               </h2>
               <p className={`m-0 mt-1 text-sm ${secundario}`}>
-                De FLIT 2, en Asignado aquí y allá, con SOAT o impuestos resueltos y sin otro lote abierto.
+                De FLIT 2, en Asignado aquí y allá, con el SOAT y los impuestos que gestiona FLITO ya solicitados o pagados, y sin otro lote abierto.
               </p>
             </div>
             {conPrimaria && primaria}
@@ -210,7 +216,7 @@ export default function TablaListosLote({ puedeGenerar, onGenerar }: {
               <FlitEmpty>
                 <p className="m-0">
                   No hay trámites listos para entregar. Un trámite queda listo cuando está en Asignado en FLITO y en FLIT 2 y
-                  tiene su SOAT o sus impuestos resueltos: resuélvelos en Gestión Trámites. Los que ya van en un lote abierto
+                  tiene ya solicitados o pagados el SOAT y los impuestos que gestiona FLITO: solicítalos en Gestión Trámites. Los que ya van en un lote abierto
                   están abajo, en Lotes enviados.
                 </p>
                 <Link to="/flito/tramites"

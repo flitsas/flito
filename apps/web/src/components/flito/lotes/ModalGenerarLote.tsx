@@ -99,7 +99,7 @@ export default function ModalGenerarLote({ seleccion, onCerrar, onGenerado }: {
             {frase && <p className="m-0 text-base" data-testid="lote-k-de-n">{frase}</p>}
             {previa.k === 0 ? (
               <InlineAlert tono="info" titulo="Ningún trámite entra al lote.">
-                <p className="m-0">Solo entran trámites de FLIT 2 en Asignado, sin otro lote abierto y con al menos un concepto de FLITO (SOAT o impuestos) ya resuelto.</p>
+                <p className="m-0">Solo entran trámites de FLIT 2 en Asignado, sin otro lote abierto y con al menos un concepto de FLITO (SOAT o impuestos), todos los que FLITO gestiona ya solicitados o pagados.</p>
               </InlineAlert>
             ) : (
               <p className={`m-0 text-sm ${secundario}`}>

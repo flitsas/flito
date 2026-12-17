@@ -43,9 +43,23 @@ describe('motivoLote() — precedencia fija (RN-LOT-02)', () => {
     ['SOAT con excepción pagado', { soatAutogestionable: true, soatExcepcion: true }, 'elegible'],
     ['SOAT con excepción pendiente', { soatAutogestionable: true, soatExcepcion: true, soatEstado: 'pendiente' }, 'soat_pendiente'],
     ['SOAT pendiente', { soatEstado: 'pendiente' }, 'soat_pendiente'],
+    // Bug #15143: basta con «solicitado» en los conceptos que FLITO gestiona.
+    ['(d) SOAT pagado sigue siendo elegible', { soatEstado: 'pagado' }, 'elegible'],
+    ['(a) SOAT e impuesto solicitados → elegible', { soatEstado: 'solicitado', impuestoRegistroId: 'i', impuestoEstado: 'solicitado' }, 'elegible'],
+    ['(a2) SOAT solicitado e impuesto pagado → elegible', { soatEstado: 'solicitado', impuestoRegistroId: 'i', impuestoEstado: 'pagado' }, 'elegible'],
+    ['(b) SOAT solicitado e impuesto pendiente (gestiona ambos) → impuesto_pendiente', { soatEstado: 'solicitado', impuestoRegistroId: 'i', impuestoEstado: 'pendiente', tipoServicio: 'Particular', facturaVentaFlitId: null }, 'impuesto_pendiente'],
+    ['(b2) impuesto solicitado y SOAT pendiente (gestiona ambos) → soat_pendiente', { soatEstado: 'pendiente', impuestoRegistroId: 'i', impuestoEstado: 'solicitado' }, 'soat_pendiente'],
+    ['(c) gestiona solo SOAT y está solicitado → elegible (sin fila de impuesto)', { soatEstado: 'solicitado' }, 'elegible'],
+    ['(c2) gestiona solo impuesto (SOAT autogestionado) y está solicitado → elegible', { soatAutogestionable: true, soatRegistroId: null, soatEstado: null, impuestoRegistroId: 'i', impuestoEstado: 'solicitado' }, 'elegible'],
+    ['(e) SOAT con_novedad → soat_pendiente', { soatEstado: 'con_novedad' }, 'soat_pendiente'],
+    ['(e2) impuesto con_novedad con SOAT solicitado → impuesto_pendiente', { soatEstado: 'solicitado', impuestoRegistroId: 'i', impuestoEstado: 'con_novedad' }, 'impuesto_pendiente'],
+    ['SOAT descartado → soat_pendiente', { soatEstado: 'descartado' }, 'soat_pendiente'],
+    ['(f) impuesto «No aplica» + SOAT solicitado → elegible', { soatEstado: 'solicitado', impuestoRegistroId: 'i', impuestoEstado: 'pendiente', tipoServicio: 'Público' }, 'elegible'],
+    ['SOAT solicitado sigue sujeto a las demás condiciones (retenido)', { soatEstado: 'solicitado', retenido: true }, 'no_asignado'],
     ['solo impuesto (sin registro SOAT, compañía no autogestiona) → SOAT pendiente', { soatRegistroId: null, soatEstado: null, impuestoRegistroId: 'i', impuestoEstado: 'pagado' }, 'soat_pendiente'],
     ['impuesto pagado', { impuestoRegistroId: 'i', impuestoEstado: 'pagado' }, 'elegible'],
-    ['impuesto solicitado', { impuestoRegistroId: 'i', impuestoEstado: 'solicitado' }, 'impuesto_pendiente'],
+    ['impuesto solicitado (SOAT pagado) → elegible (Bug #15143)', { impuestoRegistroId: 'i', impuestoEstado: 'solicitado' }, 'elegible'],
+    ['impuesto con_novedad no entra', { impuestoRegistroId: 'i', impuestoEstado: 'con_novedad' }, 'impuesto_pendiente'],
     ['impuesto pendiente «No aplica» (servicio público) es resuelto', { impuestoRegistroId: 'i', impuestoEstado: 'pendiente', tipoServicio: 'Público' }, 'elegible'],
     ['impuesto pendiente sin factura no lo es', { impuestoRegistroId: 'i', impuestoEstado: 'pendiente', tipoServicio: 'Particular', facturaVentaFlitId: null }, 'impuesto_pendiente'],
   ])('%s → %s', (_n, o, esperado) => {
@@ -91,6 +105,25 @@ describe.skipIf(!URL_BASE)('MOTIVO_LOTE ↔ motivoLote() — paridad en Postgres
         caso('impuesto_sin_factura', sinFactura, 'impuesto_pendiente');
         const pag = await tramite(tx, { companiaId: autog, organismo: org }); await impuesto(tx, pag, 'pagado');
         caso('impuesto_pagado', pag, 'elegible');
+        // Bug #15143: «solicitado» basta en los conceptos que FLITO gestiona (paridad SQL↔TS de cada caso nuevo).
+        const ambosSol = await tramite(tx, { companiaId: normal, organismo: org }); await soat(tx, ambosSol, 'solicitado'); await impuesto(tx, ambosSol, 'solicitado');
+        caso('b15143_ambos_solicitados', ambosSol, 'elegible');
+        const soatSolImpPag = await tramite(tx, { companiaId: normal, organismo: org }); await soat(tx, soatSolImpPag, 'solicitado'); await impuesto(tx, soatSolImpPag, 'pagado');
+        caso('b15143_soat_solicitado_impuesto_pagado', soatSolImpPag, 'elegible');
+        const soatSolImpPend = await tramite(tx, { companiaId: normal, organismo: org, factura: null }); await soat(tx, soatSolImpPend, 'solicitado'); await impuesto(tx, soatSolImpPend, 'pendiente');
+        caso('b15143_soat_solicitado_impuesto_pendiente', soatSolImpPend, 'impuesto_pendiente');
+        const impSolSoatPend = await tramite(tx, { companiaId: normal, organismo: org }); await soat(tx, impSolSoatPend, 'pendiente'); await impuesto(tx, impSolSoatPend, 'solicitado');
+        caso('b15143_impuesto_solicitado_soat_pendiente', impSolSoatPend, 'soat_pendiente');
+        const soloSoatSol = await tramite(tx, { companiaId: normal, organismo: org }); await soat(tx, soloSoatSol, 'solicitado');
+        caso('b15143_solo_soat_solicitado', soloSoatSol, 'elegible');
+        const soloImpSol = await tramite(tx, { companiaId: autog, organismo: org }); await impuesto(tx, soloImpSol, 'solicitado');
+        caso('b15143_solo_impuesto_solicitado', soloImpSol, 'elegible');
+        const soatNovedad = await tramite(tx, { companiaId: normal, organismo: org }); await soat(tx, soatNovedad, 'con_novedad');
+        caso('b15143_soat_con_novedad', soatNovedad, 'soat_pendiente');
+        const impNovedad = await tramite(tx, { companiaId: normal, organismo: org }); await soat(tx, impNovedad, 'solicitado'); await impuesto(tx, impNovedad, 'con_novedad');
+        caso('b15143_impuesto_con_novedad', impNovedad, 'impuesto_pendiente');
+        const noAplicaSol = await tramite(tx, { companiaId: normal, organismo: org, tipoServicio: 'Público' }); await soat(tx, noAplicaSol, 'solicitado'); await impuesto(tx, noAplicaSol, 'pendiente');
+        caso('b15143_no_aplica_con_soat_solicitado', noAplicaSol, 'elegible');
         const soloImp = await tramite(tx, { companiaId: normal, organismo: org }); await impuesto(tx, soloImp, 'pagado');
         caso('solo_impuesto_sin_soat', soloImp, 'soat_pendiente');
         caso('flit1', await tramiteListo(tx, normal, org, { flit2: false }), 'no_flit2');

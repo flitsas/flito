@@ -43,6 +43,8 @@ La regla de qué trámites entran al lote es `decidir()`, que se conserva, más 
 - no estar en otro lote abierto;
 - tener al menos un concepto gestionado por FLITO.
 
+> **Enmienda 2026-12-17 (Bug #15143, acordada con el humano).** La entrada al lote ya no exige que los conceptos estén *pagados*: basta con que cada concepto que FLITO gestiona (SOAT / impuesto, según la compañía) esté en `solicitado` o `pagado`. `pendiente`, `con_novedad` y `descartado` en un concepto gestionado no dejan entrar. Un impuesto `pendiente` con condición «No aplica» y un SOAT autogestionado sin excepción siguen sin contar como pendientes. Por eso `elegibleParaLote()` ya no consulta `decidir().habilitado` (que sigue siendo «resuelto = pagado» para el semáforo y `listoParaEntregar` de la bandeja). Los motivos `soat_pendiente` / `impuesto_pendiente` conservan su clave y pasan a significar «falta solicitar» (textos «SOAT sin solicitar» / «Impuesto sin solicitar»). Los lotes ya generados no se tocan.
+
 ## Decisión
 
 1. **Módulo nuevo `flito-lotes`**, montado en `/api/flito/lotes` **sin** `conAlcance`.
