@@ -6,9 +6,11 @@
 //
 // Reglas:
 //   RN-R1 Candidatos: comprobantes `aplicado`, `es_pago`, con trámite, concepto y valor > 0, `aplicado_en` dentro
-//         del mes calendario actual (Colombia), que cubriría la bolsa (tránsito: secretaría + concepto de su
-//         cobertura; compañía: compañía del trámite + concepto de la bolsa) y sin movimiento vivo (`salida:%` /
-//         `consumo:%`, no reversado) de ese trámite × concepto o de ese comprobante en la bolsa.
+//         del mes calendario actual (Colombia), que cubriría la bolsa —**todos** los conceptos de su cobertura/
+//         conceptos (impuesto, soat, derecho, …; Bug #15068 residual: no solo derecho)— (tránsito: secretaría +
+//         concepto; compañía: compañía del trámite + concepto) y sin movimiento vivo (`salida:%` / `consumo:%`,
+//         no reversado) de ese trámite × concepto o de ese comprobante en la bolsa. Un impuesto aplicado en
+//         organismo autogestionado (alta vía comprobantes, sin solicitud) entra igual si la bolsa lo cubre.
 //   RN-R2 La vista previa decide con el gancho real dentro de una tx que se deshace (lo que ve es lo que aplica).
 //   RN-R3 Aplicar: UNA tx por comprobante (locks comprobante → trámite → bolsas, como el gancho). Idempotente por
 //         llave: reintentar no duplica. Un fallo deshace solo ese comprobante y se informa; los demás siguen.

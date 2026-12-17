@@ -744,7 +744,7 @@ test.describe('FLITO — Bolsas · bolsa de tránsito en el catálogo único (HU
       if (r.request().method() === 'PATCH') { cuerpo = r.request().postDataJSON(); return json(r, centro); }
       return json(r, centro);
     });
-    const AVISO = /este organismo es autogestionado para impuestos: no llegarán movimientos de impuesto a la bolsa salvo excepciones/i;
+    const AVISO = /este organismo es autogestionado para impuestos: no se solicitan desde FLITO\. Al aplicar un comprobante o recuperar movimientos, sí pueden llegar a la bolsa cuando hay cobertura/i;
     await page.goto('/flito/bolsas');
     const d = await abrirDetalle(page, 'Bolsa Centro');
     await expect(d.getByTestId('aviso-autogestion-transito')).toContainText(AVISO);
