@@ -20,7 +20,7 @@ vi.mock('../../src/db/client.js', () => ({
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
-const { decidir, registrarHabilitaciones } = await import('../../src/modules/flito-compuerta/flito-compuerta.service.js');
+const { decidir, registrarHabilitaciones, motivoLote, elegibleParaLote } = await import('../../src/modules/flito-compuerta/flito-compuerta.service.js');
 
 beforeEach(() => {
   selectMock.mockReset(); insertMock.mockReset(); updateMock.mockReset(); transactionMock.mockReset();
@@ -174,5 +174,36 @@ describe('registrarHabilitaciones — deja constancia solo de los habilitados (a
   it('carga vacía no consulta ni escribe', async () => {
     await registrarHabilitaciones({});
     expect(selectMock).not.toHaveBeenCalled();
+  });
+});
+
+// ─────────────── Bug #15143 — entrada al lote: solicitado basta, decidir() sigue en «pagado» ───────────────
+
+describe('Bug #15143 — elegibleParaLote() vs decidir()', () => {
+  const lote = (o: Record<string, unknown>) => ({
+    ...filaOk(), companiaId: 1, idFlit2: 'g', flitEstado: 'Asignado', retenido: false,
+    soatRegistroId: 's', impuestoRegistroId: 'i', ...o,
+  });
+
+  it('SOAT e impuesto solicitados: entran al lote aunque decidir() no los dé por resueltos', () => {
+    const f = lote({ soatEstado: EstadoSoat.SOLICITADO, impuestoEstado: EstadoImpuesto.SOLICITADO });
+    expect(motivoLote(f)).toBe('elegible');
+    expect(elegibleParaLote(f)).toBe(true);
+    expect(decidir(f).habilitado).toBe(false); // semáforo y `listoParaEntregar` de la bandeja siguen siendo «pagado»
+  });
+
+  it('pagado sigue entrando al lote', () => {
+    expect(elegibleParaLote(lote({}))).toBe(true);
+  });
+
+  it('SOAT solicitado e impuesto pendiente (FLITO gestiona ambos): no entra, falta solicitar el impuesto', () => {
+    const f = lote({ soatEstado: EstadoSoat.SOLICITADO, impuestoEstado: EstadoImpuesto.PENDIENTE, tipoServicio: 'Particular', facturaVentaFlitId: 'FV' });
+    expect(motivoLote(f)).toBe('impuesto_pendiente');
+    expect(elegibleParaLote(f)).toBe(false);
+  });
+
+  it('un trámite no asignado no entra aunque sus conceptos estén solicitados', () => {
+    const f = lote({ soatEstado: EstadoSoat.SOLICITADO, impuestoEstado: null, estadoTramite: EstadoTramiteFlito.ENTREGADO });
+    expect(elegibleParaLote(f)).toBe(false);
   });
 });

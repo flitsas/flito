@@ -21,7 +21,7 @@
     <text x="410" y="256" font-size="14">e impuestos (o ambos)</text>
     <rect x="300" y="360" width="220" height="80" rx="12" fill="#e6f6ec" stroke="#2f855a" stroke-width="2"/>
     <text x="410" y="394" font-size="17">Listo para entregar</text>
-    <text x="410" y="416" font-size="14">SOAT e impuestos resueltos</text>
+    <text x="410" y="416" font-size="14">solicitados o pagados</text>
     <rect x="570" y="360" width="220" height="80" rx="12" fill="#e6f6ec" stroke="#2f855a" stroke-width="2"/>
     <text x="680" y="394" font-size="17">Entregado</text>
     <text x="680" y="416" font-size="14">FLIT 2 aplica el lote</text>

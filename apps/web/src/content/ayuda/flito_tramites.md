@@ -17,8 +17,8 @@ consultas:
   - cómo anulo un lote
   - por qué no veo un trámite
   - cómo reenvío los soportes de un trámite por correo
-version: 4.3
-fecha: 2026-12-16
+version: 4.4
+fecha: 2026-12-17
 ---
 ## Qué es
 
@@ -50,7 +50,7 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 
 FLITO ya no marca los trámites como entregados: lo hace **FLIT 2**. En **Entregas a FLIT 2** usted ve los trámites listos, arma un **lote** y lo pega en FLIT 2, que es quien pasa cada trámite de Asignado a Entregado. FLITO lee FLIT 2 y le muestra cuánto se aplicó.
 
-1. Abra **Entregas a FLIT 2** (en **Operaciones**, debajo de **Gestión Trámites**, o con el chip **Listo para entregar** de una fila). **Listos para entregar (N)** muestra solo los trámites que hoy entran a un lote, los más antiguos primero: vienen de **FLIT 2**, están en **Asignado** (en FLITO y en FLIT 2), no están en otro lote abierto y tienen al menos un concepto de FLITO (SOAT o impuestos) con todo lo de FLITO ya resuelto. **Resuelto en FLITO** dice cómo quedó cada concepto (**Pagado**, **Autogestión** o **No aplica**). Un impuesto en **No aplica** cuenta como resuelto; **Verificar** y **Sin factura** lo frenan hasta que se corrijan en FLIT. Acote la lista con **Empresa gestora**, **Concesión**, **Tránsito** y **Antigüedad en Asignado**; **Limpiar** los quita. **Columnas** añade **Concesión**, **Tránsito** o **Asignado desde**.
+1. Abra **Entregas a FLIT 2** (en **Operaciones**, debajo de **Gestión Trámites**, o con el chip **Listo para entregar** de una fila). **Listos para entregar (N)** muestra solo los trámites que hoy entran a un lote, los más antiguos primero: vienen de **FLIT 2**, están en **Asignado** (en FLITO y en FLIT 2), no están en otro lote abierto y tienen al menos un concepto de FLITO (SOAT o impuestos) con todo lo que FLITO gestiona a la compañía ya **solicitado** o **pagado**: si FLITO gestiona el SOAT y los impuestos, deben estar ambos; si gestiona solo uno, basta ese. No hace falta esperar al pago. **Resuelto en FLITO** dice cómo está cada concepto (**Solicitado**, **Pagado**, **Autogestión** o **No aplica**). Un impuesto en **No aplica** y un concepto en **Autogestión** cuentan como cumplidos; uno **Pendiente** o **Con novedad**, **Verificar** y **Sin factura** lo frenan hasta que se solicite o se corrija. En **Gestión Trámites**, el detalle del trámite dice qué falta (**SOAT sin solicitar** o **Impuesto sin solicitar**). Acote la lista con **Empresa gestora**, **Concesión**, **Tránsito** y **Antigüedad en Asignado**; **Limpiar** los quita. **Columnas** añade **Concesión**, **Tránsito** o **Asignado desde**.
 2. Sin marcar nada, pulse **Generar lote con los N listos**: el lote lleva todos los que coinciden con los filtros, en todas las páginas. Para elegir, marque los trámites y pulse **Generar lote con los k marcados** (con uno, **Generar lote con el marcado**); mientras haya marcas, la barra queda fija arriba y **Quitar selección** la vacía. Cambiar de página o de filtro quita las marcas.
 3. Se abre la confirmación: dice cuántos entran (por ejemplo, **9 de los 12 trámites marcados entran al lote**) y, debajo, cuántos quedan fuera por cada motivo (por ejemplo, **Ya está en otro lote abierto**, si otro lote se lo llevó mientras usted elegía). Pulse **Generar lote** para crearlo, o **Cancelar**.
 4. Se abre la página del lote, **Lote LT-NNNN listo para FLIT 2**, con **Trámites**, **Compañías** y **Vence** (por ejemplo, **En 7 días**). Pulse **Copiar para FLIT 2**: el aviso breve le dice cuántas líneas copió. El texto lleva solo el ID de FLIT 2 y el radicado, sin cédulas, nombres ni placas. **Volver a Entregas a FLIT 2** lo regresa al módulo.
@@ -63,7 +63,7 @@ FLITO ya no marca los trámites como entregados: lo hace **FLIT 2**. En **Entreg
 
 **Nota:** la antigua acción **Entregar** y la pantalla **Compuerta de entrega** se retiraron, junto con el indicador **Habilitados para entrega** del Tablero. **Gestión Trámites** ya no genera lotes: la vista rápida **Listos para entregar**, **Generar lote con el filtro** y **Lotes enviados** pasaron a **Entregas a FLIT 2**.
 
-![Diagrama: el trámite llega de FLIT o FLIT 2; si no está Asignado, crear la empresa o emparejar la secretaría; asignado, solicitar SOAT e impuestos; resueltos, queda Listo para entregar, entra a un lote y FLIT 2 lo pasa a Entregado al pegar el lote](./flito_tramites/camino-a-entregar.svg)
+![Diagrama: el trámite llega de FLIT o FLIT 2; si no está Asignado, crear la empresa o emparejar la secretaría; asignado, solicitar SOAT e impuestos; solicitados o pagados, queda Listo para entregar, entra a un lote y FLIT 2 lo pasa a Entregado al pegar el lote](./flito_tramites/camino-a-entregar.svg)
 
 ## Estados
 
