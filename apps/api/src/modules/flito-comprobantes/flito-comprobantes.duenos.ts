@@ -211,6 +211,18 @@ export interface PagoArgs {
 }
 
 /**
+ * Bug #15068 residual (evidencias DEV): `flito_soportes.impuesto_id` referencia `flito_impuestos.id`.
+ * `aplicarEnTx` ata el soporte al FK del destino ANTES de `pagarEnTx`; si la fila aún no existe
+ * (alta al aplicar, organismo/compañía sin gestión) el UPDATE/INSERT del soporte revienta 23503 → 500.
+ * Hay que crear la fila del dueño ANTES de atar el soporte; `pagarEnTx` ya no la re-inserta.
+ */
+export async function asegurarAltaImpuesto(tx: Tx, destino: DestinoPago, ctx: ComprobanteCtx): Promise<void> {
+  if (!destino.altaImpuesto || !destino.candidato) return;
+  await altaImpuestoAlAplicar(tx, destino.candidato, destino.altaImpuesto.modalidad, ctx);
+  delete destino.altaImpuesto;
+}
+
+/**
  * Dentro de la tx del comprobante: solo el impuesto (`conciliar` recibe la `tx`). Devuelve lo que
  * `conciliar` calculó; `null` para los otros dueños. El umbral: el usuario de comprobantes no es gestor
  * de organismo (`organismos: []`), así que aplica el de Operaciones —lo mismo que `umbralDelCandidato`
@@ -222,6 +234,7 @@ export async function pagarEnTx(tx: Tx, destino: DestinoPago, a: PagoArgs): Prom
   const cand = destino.candidato;
   if (destino.altaImpuesto) {
     // Dueño escribe la fila (AC6: comprobantes no hace insert/update de flitoImpuestos).
+    // Preferible vía `asegurarAltaImpuesto` antes de atar el soporte; queda como red de seguridad.
     await altaImpuestoAlAplicar(tx, cand, destino.altaImpuesto.modalidad, a.ctx);
   }
   const extraccion = remarcarConfiable(a.extraccionDestino as ExtraccionImpuesto, umbralPara(null));
