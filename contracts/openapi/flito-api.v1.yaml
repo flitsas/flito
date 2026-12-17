@@ -115128,75 +115128,102 @@ paths:
                   filas:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        id:
-                          type: string
-                        placa:
-                          type:
-                            - string
-                            - "null"
-                        idFlit:
-                          type: string
-                        tipoTramite:
-                          type:
-                            - string
-                            - "null"
-                        estado:
-                          type:
-                            - string
-                            - "null"
-                        creadoEn:
-                          type: string
-                        compania:
-                          type:
-                            - string
-                            - "null"
-                        soportes:
-                          type: array
-                          items:
-                            type: object
-                            properties:
-                              id:
-                                type: string
-                              origen:
-                                type: string
-                                enum:
-                                  - soat
-                                  - logistica
-                                  - impuesto
-                                  - derecho
-                              tipo:
-                                type: string
-                              nombreArchivo:
-                                type: string
-                              subidoEn:
-                                type: string
-                              heredadoDeIdFlit:
-                                type:
-                                  - string
-                                  - "null"
-                            required:
-                              - id
-                              - origen
-                              - tipo
-                              - nombreArchivo
-                              - subidoEn
-                              - heredadoDeIdFlit
-                      required:
-                        - id
-                        - placa
-                        - idFlit
-                        - tipoTramite
-                        - estado
-                        - creadoEn
-                        - compania
-                        - soportes
+                      "$ref": "#/components/schemas/Forma-5885511f59"
                 required:
                   - rango
                   - pagina
                   - tamano
                   - total
+                  - filas
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - RANGO_EXCEDIDO
+                      - no_disponible
+                      - FILAS_EXCEDIDAS
+                required:
+                  - error
+  /api/public/torre-cliente/tramites/seleccion:
+    post:
+      operationId: post-api-public-torre-cliente-tramites-seleccion
+      tags:
+        - flito-torre-cliente
+      summary: POST /api/public/torre-cliente/tramites/seleccion
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.tramites.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                placa:
+                  type: string
+                token:
+                  type: string
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - token
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rango:
+                    type: object
+                    properties:
+                      desde:
+                        type: string
+                      hasta:
+                        type: string
+                    required:
+                      - desde
+                      - hasta
+                  total:
+                    type: number
+                  truncado:
+                    type: boolean
+                  filas:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-5885511f59"
+                required:
+                  - rango
+                  - total
+                  - truncado
                   - filas
         "429":
           description: Límite de peticiones superado.
@@ -115329,10 +115356,12 @@ paths:
                     type: string
                     enum:
                       - factura_soat
+                      - recibo_caja_impuesto
                       - derecho_transito
                       - liquidacion_impuesto
                       - pago_impuesto
                       - logistica_entrega
+                      - factura_venta_soporte
                   minItems: 1
               required:
                 - token
@@ -154096,6 +154125,36 @@ components:
         - activo
         - userCount
         - updatedAt
+    Forma-47afe131ea:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        origen:
+          type: string
+          enum:
+            - soat
+            - logistica
+            - impuesto
+            - derecho
+        tipo:
+          type: string
+        nombreArchivo:
+          type: string
+        subidoEn:
+          type: string
+        heredadoDeIdFlit:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - origen
+        - tipo
+        - nombreArchivo
+        - subidoEn
+        - heredadoDeIdFlit
     Forma-47ce7de06c:
       description: Forma que comparten varias operaciones.
       type: object
@@ -155046,6 +155105,45 @@ components:
         - nombreArchivo
         - url
         - subidoEn
+    Forma-5885511f59:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        placa:
+          type:
+            - string
+            - "null"
+        idFlit:
+          type: string
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        estado:
+          type:
+            - string
+            - "null"
+        creadoEn:
+          type: string
+        compania:
+          type:
+            - string
+            - "null"
+        soportes:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-47afe131ea"
+      required:
+        - id
+        - placa
+        - idFlit
+        - tipoTramite
+        - estado
+        - creadoEn
+        - compania
+        - soportes
     Forma-59ce6c5983:
       description: Forma que comparten varias operaciones.
       type: object

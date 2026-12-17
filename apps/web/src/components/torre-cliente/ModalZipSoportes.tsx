@@ -2,6 +2,8 @@
 //
 // Tipos marcados por defecto: los que tiene al menos un trámite seleccionado; los de conteo 0 van deshabilitados.
 // Conteos en cliente sobre la selección completa. Un pedido a la vez; «Cancelar» (o cerrar) aborta el pedido en curso.
+// El ZIP lleva un archivo por soporte en una carpeta por trámite (incluye factura de venta y recibo de caja). Las cifras
+// de las cabeceras suben a la página (`alListo`), que muestra el aviso persistente si faltó algo.
 // Errores dentro del modal (`InlineAlert`), con el copy de `mensajeErrorZipTorreCliente`; el 404 lo resuelve la página.
 // Reintentar = volver a tocar «Descargar ZIP» (los no reintentables piden cambiar tipos o selección antes).
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -10,16 +12,17 @@ import FlitModal from '../flit/FlitModal';
 import InlineAlert from '../flit/InlineAlert';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
 import { Icono } from '../flit/kit/Icono';
-import { descargarZipTorreCliente, mensajeErrorZipTorreCliente } from '../../lib/torreClientePublica';
+import { descargarZipTorreCliente, mensajeErrorZipTorreCliente, type ResultadoZipTorreCliente } from '../../lib/torreClientePublica';
 import { fmt } from './piezas';
-import { OPCIONES_ZIP, conteosZip, plural, tieneUnoAUno } from './soportesTorreCliente';
+import { OPCIONES_ZIP, conteosZip, plural } from './soportesTorreCliente';
 
 export default function ModalZipSoportes({ token, seleccion, volverA, alCerrar, alListo, alEnlaceNoValido }: {
   token: string;
   seleccion: readonly TramiteTorreCliente[];
   volverA: RefObject<HTMLElement | null>;
   alCerrar: () => void;
-  alListo: (n: number) => void;
+  /** Termina la descarga: cuántos trámites se pidieron y las cifras de las cabeceras (la página arma el aviso). */
+  alListo: (n: number, resultado: ResultadoZipTorreCliente) => void;
   alEnlaceNoValido: () => void;
 }) {
   const n = seleccion.length;
@@ -31,7 +34,6 @@ export default function ModalZipSoportes({ token, seleccion, volverA, alCerrar, 
   const [validacion, setValidacion] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ctrlRef = useRef<AbortController | null>(null);
-  const nota = seleccion.some(tieneUnoAUno);
 
   useEffect(() => () => ctrlRef.current?.abort(), []);
 
@@ -52,9 +54,9 @@ export default function ModalZipSoportes({ token, seleccion, volverA, alCerrar, 
     try {
       // Orden estable de `tipos` (el del modal), sin depender del orden en que se marcaron.
       const tipos = OPCIONES_ZIP.map((o) => o.tipo).filter((t) => marcados.has(t));
-      await descargarZipTorreCliente({ token, tramiteIds: seleccion.map((f) => f.id), tipos }, ctrl.signal);
+      const resultado = await descargarZipTorreCliente({ token, tramiteIds: seleccion.map((f) => f.id), tipos }, ctrl.signal);
       if (ctrl.signal.aborted) return;
-      alListo(n);
+      alListo(n, resultado);
     } catch (e) {
       if (ctrl.signal.aborted) return;
       const m = mensajeErrorZipTorreCliente(e);
@@ -71,7 +73,7 @@ export default function ModalZipSoportes({ token, seleccion, volverA, alCerrar, 
       <div className="flex flex-col gap-4" data-testid="modal-zip-soportes">
         <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
           <strong className="text-[color:var(--color-text-primary)]">{plural(n, 'trámite seleccionado', 'trámites seleccionados')}.</strong>{' '}
-          Recibirá un ZIP con un PDF por trámite, con los soportes que marque.
+          Recibirá un ZIP con un archivo por soporte, en una carpeta por trámite, con los tipos que marque.
         </p>
         <fieldset className="m-0 flex flex-col gap-1 rounded-[var(--radius-md)] border border-[var(--color-border)] px-4 pb-3 pt-1" disabled={preparando}
           aria-describedby={validacion ? 'zip-validacion' : undefined}>
@@ -94,9 +96,6 @@ export default function ModalZipSoportes({ token, seleccion, volverA, alCerrar, 
           })}
         </fieldset>
         {validacion && <p id="zip-validacion" role="alert" className="m-0 text-xs text-[color:var(--flit-danger-ink)]">Marque al menos un tipo de soporte.</p>}
-        {nota && (
-          <InlineAlert tono="info">La factura de venta y el recibo de caja no van en el ZIP. Descárguelos uno por uno desde su trámite.</InlineAlert>
-        )}
         <div aria-live="polite">
           {error && <InlineAlert tono="danger">{error}</InlineAlert>}
         </div>
