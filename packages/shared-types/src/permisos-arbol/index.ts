@@ -10,7 +10,7 @@
 import type { PageSlug } from '../permissions.js';
 import { ELEMENTOS_PERMISOS } from './elementos.js';
 import { ARBOL_ADMINISTRACION } from './administracion.js';
-import { ARBOL_FINANZAS } from './finanzas.js';
+import { ARBOL_COMPROBANTES_OUTLOOK, ARBOL_FINANZAS } from './finanzas.js';
 import { ARBOL_CLIENTES_360, ARBOL_CLIENTES_Y_BITACORA, ARBOL_ENVIO_SOPORTES, ARBOL_GESTION, ARBOL_INFORMES } from './gestion.js';
 import { ARBOL_GENERAL } from './general.js';
 import { ARBOL_LEGADO } from './legado.js';
@@ -86,7 +86,7 @@ export {
   ARBOL_CLIENTES_360, ARBOL_CLIENTES_Y_BITACORA, ARBOL_ENVIO_SOPORTES, ARBOL_GESTION, ARBOL_INFORMES, ITEMS_CLIENTES_360,
   ITEMS_CLIENTES_Y_BITACORA, ITEMS_ENVIO_SOPORTES, ITEMS_GESTION, ITEMS_INFORMES,
 } from './gestion.js';
-export { ARBOL_FINANZAS, ITEMS_FINANZAS } from './finanzas.js';
+export { ARBOL_COMPROBANTES_OUTLOOK, ARBOL_FINANZAS, ITEMS_COMPROBANTES_OUTLOOK, ITEMS_FINANZAS } from './finanzas.js';
 export { ARBOL_ADMINISTRACION, ITEMS_ADMINISTRACION } from './administracion.js';
 export { ARBOL_GENERAL, ITEMS_GENERAL } from './general.js';
 export { ARBOL_PERFIL, ITEMS_PERFIL } from './perfil.js';
@@ -96,7 +96,7 @@ export { ARBOL_LEGADO, ITEMS_LEGADO } from './legado.js';
 
 /** Ítems y acciones de todas las áreas (sin los `menu.*`), padres antes que hijos: lo que el API mapea. */
 export const ARBOL_ITEMS_Y_ACCIONES: readonly NodoArbolDef[] = [
-  ...ARBOL_GESTION, ...ARBOL_CLIENTES_Y_BITACORA, ...ARBOL_ENVIO_SOPORTES, ...ARBOL_CLIENTES_360, ...ARBOL_INFORMES, ...ARBOL_FINANZAS, ...ARBOL_ADMINISTRACION, ...ARBOL_GENERAL, ...ARBOL_DR_FLIT, ...ARBOL_TORRE, ...ARBOL_PERFIL, ...ARBOL_LEGADO,
+  ...ARBOL_GESTION, ...ARBOL_CLIENTES_Y_BITACORA, ...ARBOL_ENVIO_SOPORTES, ...ARBOL_CLIENTES_360, ...ARBOL_INFORMES, ...ARBOL_FINANZAS, ...ARBOL_COMPROBANTES_OUTLOOK, ...ARBOL_ADMINISTRACION, ...ARBOL_GENERAL, ...ARBOL_DR_FLIT, ...ARBOL_TORRE, ...ARBOL_PERFIL, ...ARBOL_LEGADO,
 ];
 
 /** El árbol entero, padres antes que hijos. */

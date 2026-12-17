@@ -89,6 +89,9 @@ export const FUERA_DE_ALCANCE: Readonly<Record<string, string>> = {
   'user_mfa.pendiente_cipher': 'Credencial de acceso (segundo factor), no PII (MFA_ENC_KEY)',
   'user_mfa.pendiente_iv': 'Credencial de acceso (segundo factor), no PII (MFA_ENC_KEY)',
   'user_mfa.pendiente_auth_tag': 'Credencial de acceso (segundo factor), no PII (MFA_ENC_KEY)',
+  'flito_outlook_conexiones.refresh_cipher': 'Credencial de acceso (token de Outlook), no PII (OUTLOOK_ENC_KEY)',
+  'flito_outlook_conexiones.refresh_iv': 'Credencial de acceso (token de Outlook), no PII (OUTLOOK_ENC_KEY)',
+  'flito_outlook_conexiones.refresh_tag': 'Credencial de acceso (token de Outlook), no PII (OUTLOOK_ENC_KEY)',
   'user_mfa_codigos_respaldo.codigo_hash': 'HMAC de un código de respaldo con llave derivada de MFA_ENC_KEY, no cifrado',
   // Épica #14682 (ADR-0058): el token del enlace público de la torre por cliente. Secreto de acceso, no dato del titular;
   // `encryptSecret` con la llave de `rndc_credenciales`. `token_hash` (SHA-256 del lookup) y `aad_nonce` no son cifrado.

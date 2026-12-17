@@ -36,7 +36,9 @@ const MAPA: Record<string, readonly string[]> = {
     'flito_informes', 'flito_informes_modelos', // Épica #14911 PR b (0354): nacen en el árbol después de la 0315
   ],
   'menu.financiera': ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'flito_bolsas', 'flito_tarifas', 'flito_servicios_adicionales',
-    'flito_comprobantes', 'flito_conciliacion', 'siigo_parametrizacion', 'siigo_operacion', 'siigo_credenciales'],
+    'flito_comprobantes', 'flito_conciliacion', 'siigo_parametrizacion', 'siigo_operacion', 'siigo_credenciales',
+    'flito_comprobantes_outlook', // Épica #15147 (0379): nace en el árbol después de la 0315
+  ],
   'menu.gerencial': ['dashboard', 'torre_360', 'torre_comercial', 'torre_operativa', 'torre_productos', 'torre_logistica', 'torre_financiera',
     'torre_explorador', 'torre_umbrales',
     'torre_detalle', // sin entrada de menú (lo abre cada cifra de la Torre): va con su familia
@@ -58,10 +60,11 @@ const MAPA: Record<string, readonly string[]> = {
  * Páginas nacidas en el árbol DESPUÉS de la 0315 bajo una de sus opciones nuevas (Épica #14712, la 0346). La 0315 no
  * las movió (no existían), así que no están en su mapa ni en el árbol de antes; sus acciones y operaciones tampoco.
  */
-const NACIDAS_TRAS_0315 = ['pagina.flito_envios', 'pagina.flito_envios_config', 'pagina.flito_clientes_360', 'pagina.flito_informes', 'pagina.flito_informes_modelos'];
+const NACIDAS_TRAS_0315 = ['pagina.flito_envios', 'pagina.flito_envios_config', 'pagina.flito_clientes_360', 'pagina.flito_informes', 'pagina.flito_informes_modelos', 'pagina.flito_comprobantes_outlook'];
 const nacidoTras0315 = (c: string) => NACIDAS_TRAS_0315.includes(c) || c.startsWith('accion.envios.') || c.startsWith('accion.envios_config.') || c.startsWith('envio_soportes.')
   || c.startsWith('accion.clientes_360.') || c.startsWith('clients.clientes_360.') // Épica #14911 (0351, 0355)
-  || c.startsWith('accion.informes.') || c.startsWith('accion.informes_modelos.') || c.startsWith('informes.'); // Épica #14911 PR b (0354)
+  || c.startsWith('accion.informes.') || c.startsWith('accion.informes_modelos.') || c.startsWith('informes.') // Épica #14911 PR b (0354)
+  || c.startsWith('accion.comprobantes_outlook.') || c.startsWith('outlook_ingesta.'); // Épica #15147 (0379)
 
 const hijosDe = (elemento: string) => ARBOL_PERMISOS.filter((n) => n.padre === elemento).map((n) => n.codigo).sort();
 

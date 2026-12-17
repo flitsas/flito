@@ -363,6 +363,15 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // exclusiva de `admin`); no se siembra.
       'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
       'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
+      // Épica #15147 (ADR-0066): las ocho de la conexión de Outlook nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`); no se siembran.
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /conexion',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /remitentes',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts POST /oauth/iniciar',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts POST /desconectar',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PATCH /conexion',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /remitentes',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /admin/conexiones',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /admin/conexiones/:id/remitentes',
     ]);
   });
 });

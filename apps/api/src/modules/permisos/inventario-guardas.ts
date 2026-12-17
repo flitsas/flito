@@ -165,6 +165,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'informes', fichero: 'flito-informes/flito-informes.routes.ts' },
   // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva del Administrador).
   { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
+  // Épica #15147 (ADR-0066): ingesta de comprobantes desde Outlook (`exigirFuncion` por ruta, prefijo `outlook_ingesta.`).
+  { modulo: 'outlook_ingesta', fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts' },
 ];
 
 /**
