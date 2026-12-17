@@ -34,6 +34,17 @@ export const camposRango = { token: z.string(), desde: FECHA.optional(), hasta: 
 export const PLACA_PREFIJO = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,7}$/);
 export const TAMANO_PAGINA = z.union([z.literal(25), z.literal(50), z.literal(100)]);
 
+/**
+ * RN-TC-T10/T12: el nombre de un soporte sin separadores de ruta, comillas, `;` ni caracteres de control, ≤ 150. Es el
+ * MISMO para el `Content-Disposition` de la descarga individual y para la entrada del ZIP (así el archivo se llama igual).
+ */
+export function sanearNombreArchivo(nombreArchivo: string): string {
+  return nombreArchivo.normalize('NFC')
+    // eslint-disable-next-line no-control-regex -- se quitan precisamente los caracteres de control
+    .replace(/[\u0000-\u001f\u007f"\\/:*?<>|;]+/g, '_')
+    .replace(/^[.\s]+/, '').trim().slice(0, 150) || 'soporte';
+}
+
 export const responder = (res: Response, status: number, cuerpo: ErrorTorreClienteDto) => { res.status(status).json(cuerpo); };
 export const noValido = (res: Response) => responder(res, 404, { error: MENSAJE_ENLACE_NO_VALIDO_TORRE_CLIENTE });
 export const noDisponible = (res: Response) => responder(res, 503, { error: MENSAJE_NO_DISPONIBLE_TORRE_CLIENTE, motivo: 'no_disponible' });

@@ -497,6 +497,7 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
 const RUTA_TRAMITES = '**/api/public/torre-cliente/tramites';
 const RUTA_SOPORTE = '**/api/public/torre-cliente/tramites/soporte';
 const RUTA_ZIP = '**/api/public/torre-cliente/tramites/soportes/zip';
+const RUTA_SELECCION = '**/api/public/torre-cliente/tramites/seleccion';
 const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
 
 let nSoporte = 0;
@@ -548,6 +549,12 @@ async function abrirMisTramites(page: Page, tramites: (body: Json) => { status?:
   return espia;
 }
 
+/** Cambia la lista que responde `/tramites` (la ruta registrada al final gana) y abre «Mis trámites» con ella. */
+async function abrirOtraLista(page: Page, filas: Json[]) {
+  await page.route(RUTA_TRAMITES, (route) => route.fulfill(json(listaTramites((route.request().postDataJSON() ?? {}) as Json, filas))));
+  await irAMisTramites(page);
+}
+
 /** El atajo de la cabecera: scroll + foco al `h2` y carga de la lista. */
 async function irAMisTramites(page: Page) {
   await page.getByRole('button', { name: 'Ver mis trámites y soportes' }).click();
@@ -582,10 +589,10 @@ test.describe('Torre del cliente: Mis trámites', () => {
     expect(ultimo.postDataJSON()).toEqual({ token: TOKEN, desde: RANGO.desde, hasta: RANGO.hasta, pagina: 1, tamano: 25 });
   });
 
-  test('casillas: deshabilitada con solo factura de venta y sin soportes; habilitada con soportes de ZIP', async ({ page }) => {
+  test('casillas: deshabilitada sin soportes; habilitada con soportes de ZIP (también con solo factura de venta)', async ({ page }) => {
     await abrirMisTramites(page);
     await irAMisTramites(page);
-    await expect(page.getByRole('checkbox', { name: 'ZZE105: sus soportes se descargan uno por uno' }).first()).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar ZZE105, Levantamiento de prenda' }).first()).toBeEnabled();
     await expect(page.getByRole('checkbox', { name: 'ZZC103: todavía no tiene soportes para el ZIP' }).first()).toBeDisabled();
     await expect(page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first()).toBeEnabled();
   });
@@ -657,7 +664,7 @@ test.describe('Torre del cliente: Mis trámites', () => {
     expect(espia.tramites.length).toBe(antes + 1);
   });
 
-  test('selección → modal → ZIP con los tipos marcados; la nota de uno a uno; la selección persiste al paginar', async ({ page }) => {
+  test('selección → modal → ZIP con los tipos marcados; la selección persiste al paginar', async ({ page }) => {
     const espia = await abrirMisTramites(page);
     await page.route(RUTA_ZIP, (route) => {
       espia.zips.push(route.request());
@@ -678,9 +685,9 @@ test.describe('Torre del cliente: Mis trámites', () => {
     const modal = page.getByTestId('modal-zip-soportes');
     await expect(modal.getByText('2 trámites seleccionados.')).toBeVisible();
     await expect(modal.getByRole('checkbox', { name: 'Derecho de tránsito' })).toBeDisabled();
-    await expect(modal.getByText('Ninguno de los seleccionados lo tiene')).toBeVisible();
+    await expect(modal.getByText('Ninguno de los seleccionados lo tiene')).toHaveCount(3); // factura de venta, recibo de caja y derecho
     await expect(modal.getByText('en 2 de los 2')).toHaveCount(2); // SOAT y liquidación
-    // Ninguno tiene factura de venta ni recibo de caja: sin nota.
+    await expect(modal.getByText('Recibirá un ZIP con un archivo por soporte, en una carpeta por trámite, con los tipos que marque.')).toBeVisible();
     await expect(modal.getByText(/no van en el ZIP/)).toHaveCount(0);
     await modal.getByRole('checkbox', { name: 'Pago del impuesto' }).uncheck();
     const descarga = page.waitForEvent('download');
@@ -719,13 +726,53 @@ test.describe('Torre del cliente: Mis trámites', () => {
     await expect(page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' })).toBeFocused();
   });
 
-  test('la nota de uno a uno aparece si un seleccionado tiene factura de venta o recibo de caja', async ({ page }) => {
-    const conCaja = tramite(99, 'ZZH999', 'Traspaso', 'aprobado', [sop('soat', 'factura_soat'), sop('impuesto', 'recibo_caja_impuesto')]);
-    await abrirMisTramites(page, (b) => ({ body: listaTramites(b, [conCaja]) }));
-    await irAMisTramites(page);
+  test('modal: lista las 7 opciones en su orden; la nota de «uno por uno» ya no existe; factura de venta y recibo de caja viajan en tipos', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    await page.route(RUTA_ZIP, (route) => {
+      espia.zips.push(route.request());
+      return route.fulfill({ status: 200, contentType: 'application/zip', headers: { 'Content-Disposition': 'attachment; filename="soportes.zip"', 'X-Soportes-Incluidos': '2', 'X-Soportes-Registros': '1', 'X-Soportes-Omitidos': '0' }, body: Buffer.from('PK-zip') });
+    });
+    const conCaja = tramite(99, 'ZZH999', 'Traspaso', 'aprobado', [sop('soat', 'factura_soat'), sop('soat', 'factura_venta'), sop('impuesto', 'recibo_caja_impuesto')]);
+    await abrirOtraLista(page, [conCaja]);
     await page.getByRole('checkbox', { name: 'Seleccionar ZZH999, Traspaso' }).first().check();
     await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
-    await expect(page.getByTestId('modal-zip-soportes').getByText('La factura de venta y el recibo de caja no van en el ZIP. Descárguelos uno por uno desde su trámite.')).toBeVisible();
+    const modal = page.getByTestId('modal-zip-soportes');
+    const etiquetas = ['SOAT', 'Factura de venta', 'Liquidación del impuesto', 'Pago del impuesto', 'Recibo de caja', 'Derecho de tránsito', 'Acta de entrega'];
+    await expect(modal.getByRole('checkbox')).toHaveCount(7);
+    for (const [i, e] of etiquetas.entries()) await expect(modal.getByRole('checkbox').nth(i)).toHaveAccessibleName(e);
+    await expect(modal.getByRole('checkbox', { name: 'Factura de venta' })).toBeChecked();
+    await expect(modal.getByRole('checkbox', { name: 'Recibo de caja' })).toBeChecked();
+    await expect(modal.getByText(/no van en el ZIP|uno por uno desde su trámite/)).toHaveCount(0);
+    await modal.getByTestId('zip-descargar').click();
+    await expect(page.getByText('Listo: se descargó el ZIP con los soportes de 1 trámite.')).toBeVisible();
+    expect(espia.zips[0].postDataJSON().tipos).toEqual(['factura_soat', 'factura_venta_soporte', 'recibo_caja_impuesto']);
+    await expect(page.getByTestId('aviso-zip')).toHaveCount(0);
+  });
+
+  test('ZIP con cabeceras parciales: aviso persistente con las cifras (no toast); se cierra y se limpia al cambiar la selección', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    await page.route(RUTA_ZIP, (route) => {
+      espia.zips.push(route.request());
+      return route.fulfill({ status: 200, contentType: 'application/zip', headers: { 'Content-Disposition': 'attachment; filename="soportes.zip"', 'X-Soportes-Incluidos': '5', 'X-Soportes-Registros': '2', 'X-Soportes-Omitidos': '1' }, body: Buffer.from('PK-zip') });
+    });
+    await irAMisTramites(page);
+    for (const n of ['Seleccionar ZZA101, Traspaso', 'Seleccionar ZZB102, Matrícula inicial', 'Seleccionar ZZF106, Traspaso']) await page.getByRole('checkbox', { name: n }).first().check();
+    await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+    await page.getByTestId('modal-zip-soportes').getByTestId('zip-descargar').click();
+    const aviso = page.getByTestId('aviso-zip');
+    await expect(aviso).toHaveText('Incluimos los soportes de 2 de 3 trámites (5 archivos). 1 no se pudo incluir; descárguelo uno por uno desde la lista. Además, un documento no se pudo leer y quedó fuera del ZIP.');
+    await expect(page.getByText(/^Listo: se descargó el ZIP/)).toHaveCount(0);
+    await expect(page.getByTestId('modal-zip-soportes')).toHaveCount(0);
+    // Selección nueva → el aviso se va.
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZF106, Traspaso' }).first().uncheck();
+    await expect(aviso).toHaveCount(0);
+    // Y se puede cerrar a mano.
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZF106, Traspaso' }).first().check();
+    await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+    await page.getByTestId('modal-zip-soportes').getByTestId('zip-descargar').click();
+    await expect(aviso).toBeVisible();
+    await page.getByRole('button', { name: 'Cerrar aviso' }).click();
+    await expect(aviso).toHaveCount(0);
   });
 
   test('cambiar el periodo borra la selección con aviso y vuelve a pedir la lista con el rango nuevo', async ({ page }) => {
@@ -797,13 +844,11 @@ test.describe('Torre del cliente: Mis trámites', () => {
     await expect(page.getByTestId('contador-seleccion')).toHaveText('1 trámite seleccionado · 1 fuera de esta vista');
   });
 
-  test('solo recibo de caja: casilla deshabilitada con «se descargan uno por uno» en aria-label y title', async ({ page }) => {
+  test('solo recibo de caja: la casilla está habilitada (ya va en el ZIP)', async ({ page }) => {
     const soloCaja = tramite(82, 'ZZK803', 'Traspaso', 'aprobado', [sop('impuesto', 'recibo_caja_impuesto')]);
     await abrirMisTramites(page, (b) => ({ body: listaTramites(b, [soloCaja]) }));
     await irAMisTramites(page);
-    const casilla = page.getByRole('checkbox', { name: 'ZZK803: sus soportes se descargan uno por uno' }).first();
-    await expect(casilla).toBeDisabled();
-    await expect(casilla).toHaveAttribute('title', 'ZZK803: sus soportes se descargan uno por uno');
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar ZZK803, Traspaso' }).first()).toBeEnabled();
   });
 
   test('ZIP: 429 con copy pulido dentro del modal, sin el error crudo', async ({ page }) => {
@@ -814,9 +859,76 @@ test.describe('Torre del cliente: Mis trámites', () => {
     await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
     const modal = page.getByTestId('modal-zip-soportes');
     await modal.getByTestId('zip-descargar').click();
-    await expect(modal.getByText('Demasiadas descargas seguidas. Espere un minuto e intente de nuevo.')).toBeVisible();
+    await expect(modal.getByText('Llegó al límite de 15 descargas en 15 minutos (ZIP y Excel cuentan juntos). Espere unos minutos e intente de nuevo.')).toBeVisible();
     await expect(page.getByText(/CRUDO-429/)).toHaveCount(0);
     expect(espia.zips.length).toBe(1);
+  });
+
+  test.describe('Seleccionar todos los del periodo', () => {
+    const conSoportes = TODOS.filter((t) => (t.soportes as Json[]).length > 0);
+    const botonTodos = (page: Page) => page.getByTestId('seleccionar-todos-periodo');
+
+    test('marca las filas devueltas; periodo y token solo en el body; sin placa si no se buscó', async ({ page }) => {
+      const peticiones: Request[] = [];
+      await abrirMisTramites(page);
+      await page.route(RUTA_SELECCION, (route) => { peticiones.push(route.request()); return route.fulfill(json({ rango: RANGO, total: conSoportes.length, truncado: false, filas: conSoportes })); });
+      await irAMisTramites(page);
+      await botonTodos(page).click();
+      await expect(page.getByTestId('contador-seleccion')).toHaveText('58 trámites seleccionados · 35 fuera de esta vista');
+      await expect(filaMT(page, 'ZZA101')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('aviso-seleccion-periodo')).toHaveCount(0);
+      sinTokenEnUrl(peticiones[0]);
+      const b = peticiones[0].postDataJSON();
+      expect(b.token).toBe(TOKEN);
+      expect(b.desde).toBeTruthy();
+      expect(b).not.toHaveProperty('placa');
+    });
+
+    test('truncado: marca 300, avisa con el total y la placa vigente viaja en el body', async ({ page }) => {
+      const peticiones: Request[] = [];
+      const filas = Array.from({ length: 300 }, (_, k) => tramite(2000 + k, `ZZG${String(200 + (k % 54))}`, 'Traspaso', 'aprobado', [sop('soat', 'factura_soat')]));
+      await abrirMisTramites(page);
+      await page.route(RUTA_SELECCION, (route) => { peticiones.push(route.request()); return route.fulfill(json({ rango: RANGO, total: 412, truncado: true, filas })); });
+      await irAMisTramites(page);
+      await page.getByLabel('Placa', { exact: true }).fill('ZZG');
+      await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+      await expect(filaMT(page, 'ZZG200')).toBeVisible();
+      await botonTodos(page).click();
+      await expect(page.getByTestId('aviso-seleccion-periodo')).toHaveText('Marcamos los primeros 300 de 412 trámites con soportes. Descargue este ZIP y repita con otro periodo o con una placa.');
+      await expect(page.getByTestId('contador-seleccion')).toContainText('300 trámites seleccionados');
+      expect(peticiones[0].postDataJSON().placa).toBe('ZZG');
+      // Cambiar la placa cancela el resultado: el aviso deja de hablar de la lista vigente.
+      await page.getByLabel('Placa', { exact: true }).fill('');
+      await expect(page.getByTestId('aviso-seleccion-periodo')).toHaveCount(0);
+    });
+
+    test('vacío: mensaje claro y la selección no cambia', async ({ page }) => {
+      await abrirMisTramites(page);
+      await page.route(RUTA_SELECCION, (route) => route.fulfill(json({ rango: RANGO, total: 0, truncado: false, filas: [] })));
+      await irAMisTramites(page);
+      await botonTodos(page).click();
+      await expect(page.getByTestId('aviso-seleccion-periodo')).toHaveText('Ningún trámite de este periodo tiene soportes para el ZIP.');
+      await expect(page.getByTestId('barra-seleccion-zip')).toHaveCount(0);
+    });
+
+    test('429: copy de espera con Reintentar (nunca el error crudo); ocupado con aria-busy mientras responde', async ({ page }) => {
+      let llamadas = 0;
+      await abrirMisTramites(page);
+      await page.route(RUTA_SELECCION, async (route) => {
+        llamadas += 1;
+        if (llamadas === 1) return route.fulfill(json({ error: 'CRUDO-429' }, 429));
+        await new Promise((r) => setTimeout(r, 400));
+        return route.fulfill(json({ rango: RANGO, total: 1, truncado: false, filas: [conSoportes[0]] }));
+      });
+      await irAMisTramites(page);
+      await botonTodos(page).click();
+      await expect(bloque(page).getByText('Hizo muchas selecciones seguidas. Espere un minuto e intente de nuevo.')).toBeVisible();
+      await expect(page.getByText(/CRUDO-429/)).toHaveCount(0);
+      await bloque(page).getByRole('button', { name: 'Reintentar' }).click();
+      await expect(botonTodos(page)).toHaveAttribute('aria-busy', 'true');
+      await expect(page.getByTestId('contador-seleccion')).toContainText('1 trámite seleccionado');
+      expect(llamadas).toBe(2);
+    });
   });
 
   // Capturas de la verificación visual (PR3): solo con MIS_TRAMITES_CAPTURAS_DIR definido.

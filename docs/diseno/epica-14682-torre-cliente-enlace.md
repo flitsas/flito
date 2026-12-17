@@ -259,7 +259,7 @@ Las tres rutas comparten estas reglas:
 |---|---|---|---|
 | `POST /consultar` | `torreClienteConsultaLimiter` 30/min | `ConsultaTorreClienteBody` | `RespuestaTorreCliente` |
 | `POST /detalle` | `torreClienteDetalleLimiter` 20/min (más estricto) | `DetalleTorreClienteBody` | `ResultadoDetalleTorreCliente` |
-| `POST /exportar` (B3) | `torreClienteExportLimiter` 5/15 min | `ConsultaTorreClienteBody` | `.xlsx` (libro completo) |
+| `POST /exportar` (B3) | `torreClienteExportLimiter` 15/15 min | `ConsultaTorreClienteBody` | `.xlsx` (libro completo) |
 | `POST /detalle/exportar` (B3) | `torreClienteExportLimiter` | `DetalleTorreClienteBody` sin `pagina`/`tamano` | `.xlsx` del corte (reusa `exportarDetalle`) |
 
 **Errores:**
@@ -676,7 +676,8 @@ Los tres endpoints se montan bajo `/api/public/torre-cliente` y heredan las cabe
 |---|---|---|---|---|
 | `POST /tramites` | `torreClienteDetalleLimiter` | `{ token, desde?, hasta?, placa?, pagina: int ≥ 1, tamano: 25\|50\|100 }` | `ResultadoTramitesTorreCliente` (JSON) | 400 `Datos no válidos.` · 400 `RANGO_EXCEDIDO` · 404 · 429 · 503 (PII o BD) |
 | `POST /tramites/soporte` | `torreClienteSoporteLimiter` (nuevo) | `{ token, tramiteId: uuid, soporteId: uuid }` | binario (stream) | 400 · 404 (trámite fuera de la concesión, soporte no listado, de dinero o inexistente: **el mismo 404 de enlace**) · 429 · 503 (PII, o storage antes del primer byte) |
-| `POST /tramites/soportes/zip` | `torreClienteExportLimiter` | `{ token, tramiteIds: uuid[] (min 1, sin .max: tope con comprobarTopeRegistrosZip), tipos: TipoZipTorreCliente[] (min 1, max 5) }` | `application/zip` (`emitirZipConsolidado`) | 400 (incluido `zip_demasiados_registros`, `codigo` del `ZipError`) · 404 · 409 `CODIGO_ZIP_SIN_SOPORTES` · 422 `zip_demasiado_grande` (bytes) · 429 · 503 |
+| `POST /tramites/soportes/zip` | `torreClienteExportLimiter` (15/15 min) | `{ token, tramiteIds: uuid[] (min 1, sin .max: tope con comprobarTopeRegistrosZip), tipos: TipoZipTorreCliente[] (min 1, max 7) }` | `application/zip` (`emitirZipSoportes`, un archivo por soporte en carpeta por trámite; cabeceras `X-Soportes-*`) | 400 (incluido `zip_demasiados_registros`, `codigo` del `ZipError`) · 404 · 409 `zip_sin_soportes` · 422 `zip_demasiado_grande` (bytes) · 429 · 503 |
+| `POST /tramites/seleccion` (addendum §13.8) | `torreClienteDetalleLimiter` | `{ token, desde?, hasta?, placa? }` | `ResultadoSeleccionTramitesTorreCliente` | 400 · 404 · 429 · 503 |
 
 - `token`, `desde`, `hasta` y `placa` reutilizan **los mismos** esquemas que `/detalle`: `FECHA`, `camposRango` y el validador de placa (prefijo `[A-Z0-9]{3,7}`, `trim().toUpperCase()`). Se extraen a un módulo común; no se copian (§13.4).
 - `/tramites/soporte`:
@@ -684,7 +685,7 @@ Los tres endpoints se montan bajo `/api/public/torre-cliente` y heredan las cabe
   - el orden es: verificar el trámite en la concesión → `soportesPublicosDeTramites([tramiteId])` → buscar `soporteId` → abrir `getEntityDocumentStream(storageKey)` → `logPiiAccessOrThrow` → cabeceras → `pipe`. Si el registro PII falla, se destruye el stream y se responde 503; si el stream falla después del primer byte, `res.destroy()` (como `responderError`);
   - cabeceras: `Content-Type` desde `tipoPorBytes` sobre el primer chunk (`application/octet-stream` si no se reconoce), `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment; filename*=UTF-8''<nombreArchivo saneado>`.
 - `/tramites/soportes/zip`:
-  - `registrosZipCliente(alc, ids)` → `resolverEntradasZip` → `consolidarPorRegistro` → `logPiiAccessOrThrow` → `emitirZipConsolidado(res, zc, nombreArchivoZipSoportes(new Date(), 'soportes'))` → `zc.limpiar()` en `finally`;
+  - (rediseñado en §13.8) `identidadesZipCliente` + `soportesPublicosDeTramites` → `entradasZipCliente` (sondeo previo) → `logPiiAccessOrThrow` → `emitirZipSoportes`;
   - los ids fuera de la concesión se descartan en silencio (sin oráculo), así que todos ajenos → 409;
   - con `res.headersSent` → `res.destroy()`; `ZipError` → `{ error, codigo }` con `e.status`.
 
@@ -835,3 +836,15 @@ Al ir al final, el desempate y el orden de los cuatro tipos existentes no se mue
 - `flito-tramites.routes.ts` hace `z.enum([FACTURA_VENTA, LIQUIDACION_IMPUESTO, PAGO_IMPUESTO, FACTURA_SOAT])`.
 - Ninguna usa el enum entero, así que el tipo nuevo da 400 (caso de regresión en §13.5).
 - `CARPETAS_ZIP_IMPUESTOS` es `Partial` y `SUFIJO_PDF_SOPORTE` es un literal sin `Record<TipoSoporteZip>`: no exigen entrada nueva.
+
+### 13.8 Addendum 2026-12-17 — ZIP desde la misma fuente que la lista, y `/seleccion`
+
+Corrige el ZIP incompleto (la lista mostraba soportes que el ZIP no traía). Detalle de la decisión: addendum de ADR-0058.
+
+- **Fuente única:** el ZIP usa `soportesPublicosDeTramites` (la de la lista) filtrada por tipo; incluye impuestos compartidos y SOAT heredados. Módulo nuevo `flito-torre-cliente.tramites.zip.ts` (RN-TC-T12).
+- **Estructura del ZIP:** `<placa> - <idFlit>/<nombre original>` (colisión de carpeta → sufijo `-2`; colisión de nombre → sufijo único). Un archivo por soporte, sin fusionar PDFs.
+- **Catálogo:** 7 tipos (`TIPOS_ZIP_TORRE_CLIENTE`); el mapa `SOPORTES_POR_TIPO_ZIP_TORRE_CLIENTE` y `tipoZipDeSoporteTorreCliente(origen, tipo)` (shared-types) liga chips de la UI, lista y ZIP.
+- **Cabeceras:** `X-Soportes-Incluidos` (archivos), `X-Soportes-Registros` (trámites con ≥1 archivo), `X-Soportes-Omitidos` (documentos encontrados e ilegibles). Seleccionados − registros = trámites que no aportaron nada (indistinguibles). Copy sugerido: «Incluimos {registros} de {seleccionados} trámites…».
+- **`POST /tramites/seleccion`:** trámites del filtro con al menos un soporte ZIP-able; máx. 300 filas; `total`, `truncado`; lotes de 150; tope de revisión 3000. Alimenta «seleccionar todos del periodo».
+- **Riesgo residual:** entre el sondeo y la emisión un documento puede dejar de leerse; se registra en log y se omite, y las cabeceras pueden quedar desfasadas en 1.
+- **Límite:** `torreClienteExportLimiter` 15/15 min (compartido con el Excel).
