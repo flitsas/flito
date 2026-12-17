@@ -7,8 +7,11 @@
 //   recarga, con reintento), dos vacíos (periodo y búsqueda) y lleno.
 // - Selección: `Map<id, fila>`; persiste al paginar y al buscar, se borra al cambiar el periodo (aviso `aria-live`).
 //   Tope `ZIP_SOPORTES_MAX_REGISTROS` en cliente (el 400 del API es la red).
+// - ZIP (ajuste 2026-12-17): un archivo por soporte en una carpeta por trámite; «Seleccionar todos los del periodo»
+//   (`useSeleccionPeriodo`) reemplaza la selección con hasta 300 trámites del API; tras la descarga, si el servidor
+//   declara faltantes (cabeceras), el aviso persistente lleva las cifras; si todo entró, un toast corto.
 // - Ley 1581 / AGENTS §14: token y placa solo en el body (los pone `lib/torreClientePublica.ts`).
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import {
   TAMANOS_PAGINA_TORRE_CLIENTE,
   ZIP_SOPORTES_MAX_REGISTROS,
@@ -20,7 +23,7 @@ import {
 import InlineAlert from '../flit/InlineAlert';
 import Paginacion from '../flit/Paginacion';
 import StatusChip from '../flit/StatusChip';
-import { claseBoton } from '../flit/GradientButton';
+import GradientButton, { claseBoton } from '../flit/GradientButton';
 import { Icono } from '../flit/kit/Icono';
 import { toastError, toastOk } from '../flit/ToastFlito';
 import {
@@ -30,8 +33,9 @@ import { TituloSeccion, fechaCorta, rangoCorto } from './piezas';
 import ChipSoporte from './ChipSoporte';
 import BarraSeleccionZip from './BarraSeleccionZip';
 import ModalZipSoportes from './ModalZipSoportes';
+import { useSeleccionPeriodo } from './useSeleccionPeriodo';
 import {
-  chipsDeFila, esSinSoportes, etiquetaEstado, placaDe, plural, tieneZip, tonoEstado, tramiteDe, type ChipDeFila,
+  avisoDeZip, chipsDeFila, esSinSoportes, etiquetaEstado, placaDe, plural, tieneZip, tonoEstado, tramiteDe, type ChipDeFila,
 } from './soportesTorreCliente';
 
 const PLACA_RE = /^[A-Z0-9]{3,7}$/;
@@ -53,6 +57,23 @@ function Soportes({ fila, alDescargar }: { fila: TramiteTorreCliente; alDescarga
     <div className="flex min-w-0 flex-wrap justify-end gap-2 lg:justify-start">
       {chipsDeFila(fila).map((c) => <ChipSoporte key={c.s.id} fila={fila} chip={c} alDescargar={alDescargar} />)}
     </div>
+  );
+}
+
+/**
+ * Aviso con una acción debajo del texto en móvil (con la acción como hermana del texto, `InlineAlert` la deja en una
+ * columna de ~90 px y el mensaje se parte palabra por palabra a 375 px) y a su derecha desde `sm`.
+ */
+function AvisoConAccion({ tono, etiqueta, alPulsar, children }: {
+  tono: 'info' | 'warn' | 'danger'; etiqueta: string; alPulsar: () => void; children: ReactNode;
+}) {
+  return (
+    <InlineAlert tono={tono}>
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0">{children}</div>
+        <button type="button" className={claseBoton('secondary', 'sm', 'shrink-0')} onClick={alPulsar}>{etiqueta}</button>
+      </div>
+    </InlineAlert>
   );
 }
 
@@ -90,6 +111,7 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
   const [sel, setSel] = useState<Seleccion>(() => new Map());
   const [avisoPeriodo, setAvisoPeriodo] = useState(false);
   const [modal, setModal] = useState(false);
+  const [avisoZip, setAvisoZip] = useState<string | null>(null);
   const botonZip = useRef<HTMLButtonElement>(null);
   const cabecera = useRef<HTMLInputElement>(null);
   const cabeceraMovil = useRef<HTMLInputElement>(null);
@@ -98,6 +120,14 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
   const selRef = useRef<Seleccion>(sel);
   useEffect(() => { selRef.current = sel; }, [sel]);
   const seleccion = useMemo(() => [...sel.values()], [sel]);
+
+  // «Seleccionar todos los del periodo»: las filas del API reemplazan la selección (con el tope del ZIP).
+  const reemplazarSeleccion = useCallback((filas: readonly TramiteTorreCliente[]) => {
+    setAvisoPeriodo(false);
+    setAvisoZip(null);
+    setSel(new Map(filas.filter(tieneZip).slice(0, ZIP_SOPORTES_MAX_REGISTROS).map((f) => [f.id, f])));
+  }, []);
+  const todosPeriodo = useSeleccionPeriodo({ token, rango, placa, alFilas: reemplazarSeleccion, alEnlaceNoValido });
 
   // Carga perezosa: el bloque está al final de la página.
   useEffect(() => {
@@ -119,6 +149,7 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
     rangoPrevio.current = clave;
     setPagina(1);
     setTotalPeriodo(null);
+    setAvisoZip(null);
     if (selRef.current.size > 0) { setSel(new Map()); setAvisoPeriodo(true); }
   }, [rango.desde, rango.hasta]);
 
@@ -203,6 +234,7 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
 
   const alternar = (f: TramiteTorreCliente) => {
     setAvisoPeriodo(false);
+    setAvisoZip(null);
     setSel((m) => {
       const s = new Map(m);
       if (s.has(f.id)) s.delete(f.id); else if (s.size < ZIP_SOPORTES_MAX_REGISTROS) s.set(f.id, f);
@@ -211,6 +243,7 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
   };
   const alternarPagina = () => {
     setAvisoPeriodo(false);
+    setAvisoZip(null);
     setSel((m) => {
       const s = new Map(m);
       if (todas) marcables.forEach((f) => s.delete(f.id));
@@ -220,6 +253,8 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
   };
   const quitar = () => {
     setSel(new Map());
+    setAvisoZip(null);
+    todosPeriodo.limpiar();
     // Foco a la casilla de cabecera visible (la de la tabla en escritorio; «Seleccionar esta página» en tarjetas).
     const destino = cabecera.current?.offsetParent ? cabecera.current : cabeceraMovil.current;
     destino?.focus();
@@ -294,10 +329,26 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
           </div>
         ) : (
           <div className={`flex flex-col gap-4 transition-opacity ${recargando ? 'opacity-60' : ''}`} aria-busy={recargando || undefined}>
-            <label className="inline-flex h-11 items-center gap-2.5 self-start text-sm lg:hidden">
-              <input ref={cabeceraMovil} type="checkbox" className={CLASE_CASILLA} checked={todas} disabled={marcables.length === 0} onChange={alternarPagina} />
-              Seleccionar esta página
-            </label>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="inline-flex h-11 items-center gap-2.5 text-sm lg:hidden">
+                <input ref={cabeceraMovil} type="checkbox" className={CLASE_CASILLA} checked={todas} disabled={marcables.length === 0} onChange={alternarPagina} />
+                Seleccionar esta página
+              </label>
+              <GradientButton type="button" variant="secondary" className="h-11 w-full sm:w-auto" ocupado={todosPeriodo.buscando}
+                data-testid="seleccionar-todos-periodo" onClick={() => { void todosPeriodo.seleccionar(); }}>
+                {todosPeriodo.buscando ? 'Seleccionando…' : 'Seleccionar todos los del periodo'}
+              </GradientButton>
+            </div>
+            {todosPeriodo.error && (
+              <AvisoConAccion tono="danger" etiqueta="Reintentar" alPulsar={() => { void todosPeriodo.seleccionar(); }}>
+                {todosPeriodo.error}
+              </AvisoConAccion>
+            )}
+            {todosPeriodo.aviso && (
+              <AvisoConAccion tono={todosPeriodo.aviso.tono} etiqueta="Cerrar aviso" alPulsar={todosPeriodo.cerrarAviso}>
+                <span data-testid="aviso-seleccion-periodo">{todosPeriodo.aviso.texto}</span>
+              </AvisoConAccion>
+            )}
             <div className="tabla-wrap" data-kit="tabla" data-modo="tarjetas">
               <table className="w-full text-sm" aria-label={`Mis trámites, ${rangoCorto(rango)}`} data-testid="tabla-mis-tramites">
                 <thead>
@@ -367,7 +418,12 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
       <div className="card m-0! flex flex-col gap-4 overflow-visible">
         {/* El aviso visible y su anuncio: la región viva queda siempre montada para que el lector la lea al cambiar. */}
         {aviso && <InlineAlert tono="info">{aviso}</InlineAlert>}
-        <p className="sr-only" aria-live="polite">{aviso ?? ''}</p>
+        <p className="sr-only" aria-live="polite">{aviso ?? todosPeriodo.anuncio}</p>
+        {avisoZip && (
+          <AvisoConAccion tono="warn" etiqueta="Cerrar aviso" alPulsar={() => setAvisoZip(null)}>
+            <span data-testid="aviso-zip">{avisoZip}</span>
+          </AvisoConAccion>
+        )}
         {cuerpo}
         {sel.size > 0 && (
           <BarraSeleccionZip n={sel.size} fuera={fuera} botonRef={botonZip} alQuitar={quitar} alDescargar={() => setModal(true)} />
@@ -377,7 +433,12 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
       {modal && sel.size > 0 && (
         <ModalZipSoportes token={token} seleccion={seleccion} volverA={botonZip} alCerrar={() => setModal(false)}
           alEnlaceNoValido={alEnlaceNoValido}
-          alListo={(k) => { setModal(false); toastOk(`Listo: se descargó el ZIP con los soportes de ${plural(k, 'trámite', 'trámites')}.`, { id: 'torre-cliente-zip' }); }} />
+          alListo={(k, r) => {
+            setModal(false);
+            const parcial = avisoDeZip(k, r);
+            if (parcial) { setAvisoZip(parcial); return; }
+            toastOk(`Listo: se descargó el ZIP con los soportes de ${plural(k, 'trámite', 'trámites')}.`, { id: 'torre-cliente-zip' });
+          }} />
       )}
     </section>
   );

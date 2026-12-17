@@ -14,8 +14,11 @@
 //   RN-TC-T10 `POST /soporte` (`torreClienteSoporteLimiter`): abrir el archivo → `logPiiAccessOrThrow` (si falla, se
 //             destruye el stream y 503) → cabeceras (`Content-Type` por los BYTES, `nosniff`, `Content-Disposition`
 //             saneado) → `pipe`. Storage antes del primer byte → 503; después → `res.destroy()`.
-//   RN-TC-T11 `POST /soportes/zip` (`torreClienteExportLimiter`): molde de Gestión (`resolverEntradasZip` →
-//             `consolidarPorRegistro` → PII fail-closed → `emitirZipConsolidado`); `ZipError` → `{ error, codigo }`.
+//   RN-TC-T11 `POST /soportes/zip` (`torreClienteExportLimiter`, 15/15 min): `entradasZipCliente` (misma fuente que la lista,
+//             un archivo por soporte en una carpeta por trámite, cada documento verificado) → PII fail-closed →
+//             `emitirZipSoportes` con cabeceras `X-Soportes-*` ciertas (RN-TC-T12); `ZipError` → `{ error, codigo }`.
+//   RN-TC-T13 `POST /seleccion` (`torreClienteDetalleLimiter`): «seleccionar todos los del periodo»: filas completas de los
+//             primeros 300 trámites con soportes + `{ total, truncado }`; PII `logPiiAccessOrThrow` antes de `res.json`.
 //   Logs      NUNCA el body, el token, la placa, el `soporteId` ni el `storageKey`: solo el `enlaceId` y el nombre del error.
 import { Router, type Request, type Response } from 'express';
 import type { Readable } from 'node:stream';
@@ -26,19 +29,20 @@ import {
   torreClienteDetalleLimiter, torreClienteExportLimiter, torreClienteSoporteLimiter,
 } from '../../shared/middleware/rateLimiter.js';
 import { logPiiAccessOrThrow } from '../../shared/pii-audit.js';
-import { consolidarPorRegistro, emitirZipConsolidado } from '../../shared/soportes/soportes-zip-consolidar.js';
 import {
-  ZipError, asomarse, clasificarBytes, comprobarTopeRegistrosZip, nombreArchivoZipSoportes, resolverEntradasZip,
+  ZipError, asomarse, clasificarBytes, comprobarTopeRegistrosZip, emitirZipSoportes,
 } from '../../shared/soportes/soportes-zip.js';
 import { hoyColombia } from '../../shared/utils/fecha-rango.js';
 import {
-  PLACA_PREFIJO, TAMANO_PAGINA, camposRango, datosNoValidos, noValido, resolverActivo, responderError, tokenDe,
+  PLACA_PREFIJO, TAMANO_PAGINA, camposRango, datosNoValidos, noValido, resolverActivo, responderError, sanearNombreArchivo,
+  tokenDe,
 } from './flito-torre-cliente.public.comun.js';
 import { resolverRangoCliente } from './flito-torre-cliente.tablero.service.js';
 import {
-  abrirSoporteCliente, listarTramitesCliente, registroPiiSoporte, registroPiiZip, registrosZipCliente,
+  abrirSoporteCliente, listarTramitesCliente, registroPiiSoporte, registroPiiZip, seleccionarTramitesCliente,
   soporteDescargableCliente,
 } from './flito-torre-cliente.tramites.service.js';
+import { entradasZipCliente } from './flito-torre-cliente.tramites.zip.js';
 
 const log = loggerFor('flito-torre-cliente');
 const router = Router();
@@ -49,6 +53,8 @@ const listarSchema = z.object({
   pagina: z.number().int().min(1),
   tamano: TAMANO_PAGINA,
 }).strict();
+// RN-TC-T13: el mismo rango y placa que el listado, sin paginar (la selección se acota por `ZIP_SOPORTES_MAX_REGISTROS`).
+const seleccionSchema = z.object({ ...camposRango, placa: PLACA_PREFIJO.optional() }).strict();
 // `.guid()` (8-4-4-4-12 hex), el mismo formato que el ZIP de Gestión.
 const soporteSchema = z.object({ token: z.string(), tramiteId: z.string().guid(), soporteId: z.string().guid() }).strict();
 const zipSchema = z.object({
@@ -68,10 +74,7 @@ export function contentTypeDescarga(cabeza: Buffer | null): string {
 
 /** RN-TC-T10: `Content-Disposition` sin separadores, comillas ni caracteres de control (RFC 6266 / 5987). */
 export function contentDispositionDescarga(nombreArchivo: string): string {
-  const limpio = nombreArchivo.normalize('NFC')
-    // eslint-disable-next-line no-control-regex -- se quitan precisamente los caracteres de control
-    .replace(/[\u0000-\u001f\u007f"\\/:*?<>|;]+/g, '_')
-    .replace(/^[.\s]+/, '').trim().slice(0, 150) || 'soporte';
+  const limpio = sanearNombreArchivo(nombreArchivo);
   const ascii = limpio.replace(/[^A-Za-z0-9._ -]/g, '_');
   const codificado = encodeURIComponent(limpio).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return `attachment; filename="${ascii}"; filename*=UTF-8''${codificado}`;
@@ -132,6 +135,27 @@ router.post('/soporte', torreClienteSoporteLimiter, async (req: Request, res: Re
   }
 });
 
+router.post('/seleccion', torreClienteDetalleLimiter, async (req: Request, res: Response) => {
+  const token = tokenDe(req.body);
+  if (!token) { noValido(res); return; }
+  const parsed = seleccionSchema.safeParse(req.body);
+  if (!parsed.success) { datosNoValidos(res); return; }
+  let enlaceId: string | null = null;
+  try {
+    const b = parsed.data;
+    const rango = resolverRangoCliente(b, hoyColombia());
+    const r = await resolverActivo(token);
+    if (!r) { noValido(res); return; }
+    enlaceId = r.enlace.enlaceId;
+    const { resultado, registroPii } = await seleccionarTramitesCliente(r.alc, { rango, placa: b.placa });
+    // D13: falla cerrado (503 sin filas), como el listado.
+    await logPiiAccessOrThrow(req, registroPii);
+    res.json(resultado);
+  } catch (e) {
+    responderError(e, res, enlaceId);
+  }
+});
+
 router.post('/soportes/zip', torreClienteExportLimiter, async (req: Request, res: Response) => {
   const token = tokenDe(req.body);
   if (!token) { noValido(res); return; }
@@ -145,17 +169,11 @@ router.post('/soportes/zip', torreClienteExportLimiter, async (req: Request, res
     const r = await resolverActivo(token);
     if (!r) { noValido(res); return; }
     enlaceId = r.enlace.enlaceId;
-    // Los ids fuera de la concesión se descartan en silencio: todos ajenos → 409, igual que «sin soportes».
-    const registros = await registrosZipCliente(r.alc, b.tramiteIds);
-    const entradas = await resolverEntradasZip(registros, b.tipos);
-    const zc = await consolidarPorRegistro(entradas);
-    try {
-      // D13: falla cerrado ANTES de las cabeceras (503 sin archivo; el `finally` limpia el temporal).
-      await logPiiAccessOrThrow(req, registroPiiZip(r.alc, b.tipos, registros.length, zc.entradas.length));
-      await emitirZipConsolidado(res, zc, nombreArchivoZipSoportes(new Date(), 'soportes'));
-    } finally {
-      await zc.limpiar();
-    }
+    // Los ids fuera de la concesión se descartan en silencio: todos ajenos → 409, igual que «sin soportes» (RN-TC-T7).
+    const zip = await entradasZipCliente(r.alc, b.tramiteIds, b.tipos);
+    // D13: falla cerrado ANTES de las cabeceras (503 sin archivo).
+    await logPiiAccessOrThrow(req, registroPiiZip(r.alc, b.tipos, zip.autorizados, zip.entradas.length, zip.omitidos));
+    await emitirZipSoportes(res, zip.entradas, new Date(), { incluidos: zip.entradas.length, omitidos: zip.omitidos });
   } catch (e) {
     if (!res.headersSent && e instanceof ZipError) { res.status(e.status).json({ error: e.message, codigo: e.codigo }); return; }
     responderError(e, res, enlaceId);
