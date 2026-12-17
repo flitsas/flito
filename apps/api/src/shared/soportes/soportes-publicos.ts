@@ -67,8 +67,11 @@ export function esSoportePublico(origen: string, tipo: string): boolean {
   return admitidos !== undefined && admitidos.includes(tipo);
 }
 
-/** El soporte público con lo que la ruta necesita para transmitirlo. **Nunca** sale en un DTO. */
-export interface SoportePublicoInterno extends SoporteTramiteTorreCliente { storageKey: string }
+/**
+ * El soporte público con lo que la ruta necesita para transmitirlo. **Nunca** sale en un DTO.
+ * `tamanoBytes` (ZIP, RN-TC-T12): `flito_soportes.tamano_bytes`; `null` en el acta de logística (la tabla no lo guarda).
+ */
+export interface SoportePublicoInterno extends SoporteTramiteTorreCliente { storageKey: string; tamanoBytes: number | null }
 
 /** Lo que se lee del trámite para anclar sus soportes. */
 interface AnclaTramite { tramiteId: string; soatId: string | null; companiaId: number | null; impuestoId: string | null; derechoId: string | null }
@@ -103,7 +106,7 @@ async function origenesDeSoat(soatIds: readonly string[]): Promise<Map<string, {
 }
 
 interface FilaSoporte {
-  id: string; tipo: string; nombreArchivo: string; storageKey: string; subidoEn: Date | string;
+  id: string; tipo: string; nombreArchivo: string; storageKey: string; subidoEn: Date | string; tamanoBytes: number | null;
   soatId: string | null; impuestoId: string | null; derechoId: string | null;
 }
 
@@ -118,7 +121,7 @@ async function soportesDeAnclas(soatIds: string[], impuestoIds: string[], derech
   if (ramas.length === 0) return [];
   return db.select({
     id: flitoSoportes.id, tipo: flitoSoportes.tipo, nombreArchivo: flitoSoportes.nombreArchivo,
-    storageKey: flitoSoportes.storageKey, subidoEn: flitoSoportes.subidoEn,
+    storageKey: flitoSoportes.storageKey, subidoEn: flitoSoportes.subidoEn, tamanoBytes: flitoSoportes.tamanoBytes,
     soatId: flitoSoportes.soatId, impuestoId: flitoSoportes.impuestoId, derechoId: flitoSoportes.derechoId,
   }).from(flitoSoportes)
     .where(and(or(...ramas), soporteVigente(), notInArray(flitoSoportes.tipo, [...TIPOS_SOPORTE_FUERA_DE_LISTA])));
@@ -190,7 +193,7 @@ export async function soportesPublicosDeTramites(ids: readonly string[]): Promis
 
   const vista = (s: FilaSoporte, origen: OrigenSoporteTorreCliente, heredadoDeIdFlit: string | null): SoportePublicoInterno => ({
     id: s.id, origen, tipo: s.tipo, nombreArchivo: s.nombreArchivo, subidoEn: iso(s.subidoEn), heredadoDeIdFlit,
-    storageKey: s.storageKey,
+    storageKey: s.storageKey, tamanoBytes: s.tamanoBytes === null || s.tamanoBytes === undefined ? null : Number(s.tamanoBytes),
   });
 
   for (const [tramiteId, a] of porTramite) {
@@ -203,7 +206,7 @@ export async function soportesPublicosDeTramites(ids: readonly string[]): Promis
         actasVistas.add(d.actaId);
         lista.push({
           id: d.actaId, origen: 'logistica', tipo: TIPO_ACTA_ENTREGA, nombreArchivo: 'Acta de entrega.pdf',
-          subidoEn: iso(d.actaEn ?? d.createdAt), heredadoDeIdFlit: null, storageKey: d.actaPdf,
+          subidoEn: iso(d.actaEn ?? d.createdAt), heredadoDeIdFlit: null, storageKey: d.actaPdf, tamanoBytes: null,
         });
       }
     }

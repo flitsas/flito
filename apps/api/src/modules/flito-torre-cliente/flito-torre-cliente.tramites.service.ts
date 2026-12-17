@@ -9,25 +9,28 @@
 //             cliente es cabeza— la compañía. Sin dinero, gestor, organismo ni datos del titular.
 //   RN-TC-T4  Soportes SOLO de `soportesPublicosDeTramites` (lista blanca origen × tipo, D10). La descarga revalida el
 //             trámite en la concesión Y que el soporte esté en esa misma lista; si no, `null` (404 sin oráculo).
-//   RN-TC-T5  ZIP: `RegistroZip` solo de trámites de la concesión (los ajenos se descartan en silencio), sin
-//             `facturaVentaFlitId`, `fuente` ni `idFlit2` (la factura de FLIT es dinero, D12).
+//   RN-TC-T5  ZIP: solo trámites de la concesión (los ajenos se descartan en silencio); nunca la factura de FLIT
+//             (`facturaVentaFlitId`: dinero, D12). El ZIP se arma en `flito-torre-cliente.tramites.zip.ts` (RN-TC-T12).
 //   RN-TC-T6  Cada lectura devuelve su registro de `pii_access_log` (D13): `resource_id` = cliente, conteo en `motivo`,
 //             nunca token ni placa. La ruta lo escribe con `logPiiAccessOrThrow` (falla cerrado).
+//   RN-TC-T13 `seleccionarTramitesCliente` («seleccionar todos los del periodo»): recorre el MISMO listado (`condicionListado`,
+//             creado desc, id desc) por lotes y devuelve las filas completas de los primeros `ZIP_SOPORTES_MAX_REGISTROS`
+//             trámites con ≥1 soporte descargable en ZIP; `total` = cuántos con soportes; tope de seguridad de trámites
+//             revisados → `truncado`.
 //   Logs      Ninguno aquí.
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Readable } from 'node:stream';
-import type {
-  ResultadoTramitesTorreCliente, SoporteTramiteTorreCliente, TamanoPaginaTorreCliente, TipoZipTorreCliente,
-  TramiteTorreCliente,
+import {
+  SELECCION_TRAMITES_MAX_REVISADOS_TORRE_CLIENTE, ZIP_SOPORTES_MAX_REGISTROS, tipoZipDeSoporteTorreCliente,
+  type ResultadoSeleccionTramitesTorreCliente, type ResultadoTramitesTorreCliente, type SoporteTramiteTorreCliente,
+  type TamanoPaginaTorreCliente, type TipoZipTorreCliente, type TramiteTorreCliente,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import {
-  flitoDerechosTramite, flitoImpuestos, flitoTramites, organismosTransitoConfig, vehicles,
-} from '../../db/schema.js';
+import { flitoTramites } from '../../db/schema.js';
 import { getEntityDocumentStream } from '../../services/storage.js';
 import type { PiiAuditOpts } from '../../shared/pii-audit.js';
 import { soportesPublicosDeTramites, type SoportePublicoInterno } from '../../shared/soportes/soportes-publicos.js';
-import { CAMPOS_PII_ZIP_SOPORTES, type RegistroZip } from '../../shared/soportes/soportes-zip.js';
+import { CAMPOS_PII_ZIP_SOPORTES } from '../../shared/soportes/soportes-zip.js';
 import { CREADO, creadoEnRango } from '../flito-torre/flito-torre.conjuntos.js';
 import type { RangoResuelto } from '../flito-torre/flito-torre.filtro.js';
 import type { AlcancePublico } from './flito-torre-cliente.bloques.js';
@@ -57,10 +60,8 @@ interface FilaTramite {
   id: string; placa: string | null; idFlit: string; tipoTramite: string | null; estado: string | null;
   creadoEn: Date | string; companiaId: number | null;
 }
-interface FilaZip {
-  id: string; placa: string | null; organismoAlias: string | null; organismoCodigo: string | null;
-  creadoEn: Date | string; soatId: string | null; impuestoId: string | null; derechoId: string | null;
-}
+/** Lo mínimo para armar las carpetas del ZIP (placa e `id_flit` salen de `flito_tramites`, como en la lista). */
+export interface FilaZip { id: string; placa: string | null; idFlit: string; creadoEn: Date | string }
 
 /** Acceso a datos (los tests lo sustituyen y comprueban el `where` que recibe). */
 export const repoTramitesCliente = {
@@ -78,17 +79,11 @@ export const repoTramitesCliente = {
     const [f] = await db.select({ id: T.id }).from(T).where(cond).limit(1);
     return !!f;
   },
-  /** Las mismas columnas que `registrosZipTramites` (placa de `vehicles`, organismo), más derecho y `CREADO`. */
-  async registrosZip(cond: SQL): Promise<FilaZip[]> {
+  /** RN-TC-T12: identidad de los trámites del ZIP (la misma placa que muestra la lista: `plate_complete`). */
+  async identidadesZip(cond: SQL): Promise<FilaZip[]> {
     return db.select({
-      id: T.id, placa: vehicles.plate, organismoAlias: organismosTransitoConfig.alias, organismoCodigo: T.organismoCodigo,
-      creadoEn: sql<Date | string>`${CREADO}`, soatId: T.soatId, impuestoId: flitoImpuestos.id, derechoId: flitoDerechosTramite.id,
-    }).from(T)
-      .innerJoin(vehicles, eq(T.vehiculoId, vehicles.id))
-      .leftJoin(organismosTransitoConfig, eq(T.organismoCodigo, organismosTransitoConfig.codigo))
-      .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, T.id))
-      .leftJoin(flitoDerechosTramite, eq(flitoDerechosTramite.tramiteId, T.id))
-      .where(cond);
+      id: T.id, placa: T.plateComplete, idFlit: T.idFlit, creadoEn: sql<Date | string>`${CREADO}`,
+    }).from(T).where(cond).orderBy(CREADO, T.id);
   },
 };
 
@@ -99,6 +94,16 @@ export const soporteDto = (s: SoportePublicoInterno): SoporteTramiteTorreCliente
   id: s.id, origen: s.origen, tipo: s.tipo, nombreArchivo: s.nombreArchivo, subidoEn: s.subidoEn,
   heredadoDeIdFlit: s.heredadoDeIdFlit,
 });
+
+/** La fila pública (RN-TC-T3) con sus soportes ya en DTO (sin `storageKey` ni `tamanoBytes`). */
+function filaTramiteDto(alc: AlcancePublico, f: FilaTramite, soportes: readonly SoportePublicoInterno[]): TramiteTorreCliente {
+  const nombres = new Map(alc.companias.map((c) => [c.id, c.nombre]));
+  return {
+    id: f.id, placa: f.placa, idFlit: f.idFlit, tipoTramite: f.tipoTramite, estado: f.estado, creadoEn: iso(f.creadoEn),
+    compania: alc.esCabeza && f.companiaId !== null ? nombres.get(f.companiaId) ?? null : null,
+    soportes: soportes.map(soporteDto),
+  };
+}
 
 export interface PedidoTramitesCliente extends FiltroTramitesCliente { pagina: number; tamano: TamanoPaginaTorreCliente }
 
@@ -112,12 +117,7 @@ export async function listarTramitesCliente(
     repoTramitesCliente.total(cond),
   ]);
   const soportes = filas.length > 0 ? await soportesPublicosDeTramites(filas.map((f) => f.id)) : new Map<string, SoportePublicoInterno[]>();
-  const nombres = new Map(alc.companias.map((c) => [c.id, c.nombre]));
-  const tramites: TramiteTorreCliente[] = filas.map((f) => ({
-    id: f.id, placa: f.placa, idFlit: f.idFlit, tipoTramite: f.tipoTramite, estado: f.estado, creadoEn: iso(f.creadoEn),
-    compania: alc.esCabeza && f.companiaId !== null ? nombres.get(f.companiaId) ?? null : null,
-    soportes: (soportes.get(f.id) ?? []).map(soporteDto),
-  }));
+  const tramites = filas.map((f) => filaTramiteDto(alc, f, soportes.get(f.id) ?? []));
   return {
     resultado: { rango: { desde: p.rango.desde, hasta: p.rango.hasta }, pagina: p.pagina, tamano: p.tamano, total, filas: tramites },
     registroPii: {
@@ -153,20 +153,64 @@ export const registroPiiSoporte = (alc: AlcancePublico, s: SoportePublicoInterno
   motivo: `${MOTIVO} · soporte=${s.id} · origen=${s.origen} · tipo=${s.tipo}`,
 });
 
-/** RN-TC-T5: los registros del ZIP, solo de la concesión. `tramiteId` = ancla de logística (§13.7). */
-export async function registrosZipCliente(alc: AlcancePublico, ids: readonly string[]): Promise<RegistroZip[]> {
+/** RN-TC-T5/T12: los trámites pedidos que SON de la concesión (los ajenos se descartan sin rastro), en orden estable. */
+export async function identidadesZipCliente(alc: AlcancePublico, ids: readonly string[]): Promise<FilaZip[]> {
   if (ids.length === 0) return [];
-  const filas = await repoTramitesCliente.registrosZip(and(inArray(T.id, [...ids]), condicionConcesion(alc))!);
-  return filas.map((f) => ({
-    registroId: f.id, placa: f.placa, organismoAlias: f.organismoAlias, organismoCodigo: f.organismoCodigo,
-    createdAt: new Date(f.creadoEn), soatId: f.soatId, impuestoId: f.impuestoId, derechoId: f.derechoId, tramiteId: f.id,
-  }));
+  return repoTramitesCliente.identidadesZip(and(inArray(T.id, [...ids]), condicionConcesion(alc))!);
 }
 
-/** D13: el ZIP (`registros` = trámites de la concesión pedidos; `pdfs` = consolidados que salen). */
+/** D13: el ZIP (`registros` = trámites de la concesión pedidos; `documentos` = archivos que salen; `omitidos` = ilegibles). */
 export const registroPiiZip = (
-  alc: AlcancePublico, tipos: readonly TipoZipTorreCliente[], registros: number, pdfs: number,
+  alc: AlcancePublico, tipos: readonly TipoZipTorreCliente[], registros: number, documentos: number, omitidos: number,
 ): PiiAuditOpts => ({
   resourceTipo: 'flito_tramite', resourceId: alc.clienteId, accion: 'export', camposAccedidos: [...CAMPOS_PII_ZIP_SOPORTES],
-  motivo: `${MOTIVO} · zip · tipos=${tipos.join(',')} · registros=${registros} · pdfs=${pdfs}`,
+  motivo: `${MOTIVO} · zip · tipos=${tipos.join(',')} · registros=${registros} · documentos=${documentos} · omitidos=${omitidos}`,
 });
+
+/** D13: «seleccionar todos los del periodo» (lectura de filas con placa; conteos, nunca token ni placa). */
+export const registroPiiSeleccion = (
+  alc: AlcancePublico, filas: number, total: number, truncado: boolean, conPlaca: boolean,
+): PiiAuditOpts => ({
+  resourceTipo: 'flito_tramite', resourceId: alc.clienteId, accion: 'read', camposAccedidos: ['placa'],
+  motivo: `${MOTIVO} · seleccion · filas=${filas}/${total}${truncado ? ' · truncado' : ''}${conPlaca ? ' · filtro=placa' : ''}`,
+});
+
+/** Trámites que se piden a la base por tanda en `/seleccion` (con `soportesPublicosDeTramites` por tanda: número fijo de consultas). */
+export const LOTE_SELECCION_TRAMITES = 150;
+
+/**
+ * RN-TC-T13: «seleccionar todos los del periodo». Recorre el listado (mismo predicado y orden que `listarTramitesCliente`)
+ * por tandas; se queda con los primeros `ZIP_SOPORTES_MAX_REGISTROS` trámites que tienen ≥1 soporte descargable en ZIP y
+ * sigue contando los demás para `total`, hasta recorrer el periodo o llegar al tope de revisados (entonces `truncado`).
+ */
+export async function seleccionarTramitesCliente(
+  alc: AlcancePublico, f: FiltroTramitesCliente,
+): Promise<{ resultado: ResultadoSeleccionTramitesTorreCliente; registroPii: PiiAuditOpts }> {
+  const cond = condicionListado(alc, f);
+  const filas: TramiteTorreCliente[] = [];
+  let total = 0;
+  let revisados = 0;
+  let truncado = false;
+  for (;;) {
+    const lote = await repoTramitesCliente.pagina(cond, LOTE_SELECCION_TRAMITES, revisados);
+    if (lote.length === 0) break;
+    const soportes = await soportesPublicosDeTramites(lote.map((t) => t.id));
+    for (const t of lote) {
+      const propios = soportes.get(t.id) ?? [];
+      if (!propios.some((s) => tipoZipDeSoporteTorreCliente(s.origen, s.tipo) !== null)) continue;
+      total += 1;
+      if (filas.length < ZIP_SOPORTES_MAX_REGISTROS) filas.push(filaTramiteDto(alc, t, propios));
+    }
+    revisados += lote.length;
+    if (lote.length < LOTE_SELECCION_TRAMITES) break;
+    if (revisados >= SELECCION_TRAMITES_MAX_REVISADOS_TORRE_CLIENTE) {
+      truncado = (await repoTramitesCliente.pagina(cond, 1, revisados)).length > 0;
+      break;
+    }
+  }
+  if (total > filas.length) truncado = true;
+  return {
+    resultado: { rango: { desde: f.rango.desde, hasta: f.rango.hasta }, total, truncado, filas },
+    registroPii: registroPiiSeleccion(alc, filas.length, total, truncado, !!f.placa),
+  };
+}

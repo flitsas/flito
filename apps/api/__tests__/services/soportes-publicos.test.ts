@@ -6,7 +6,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ORIGENES_SOPORTE_TORRE_CLIENTE } from '@operaciones/shared-types';
+import {
+  ORIGENES_SOPORTE_TORRE_CLIENTE, SOPORTES_POR_TIPO_ZIP_TORRE_CLIENTE, TIPOS_ZIP_TORRE_CLIENTE,
+  tipoZipDeSoporteTorreCliente,
+} from '@operaciones/shared-types';
 import { crearBdFalsa, type ConsultaFalsa } from '../helpers/consulta-falsa.js';
 
 const bd = crearBdFalsa();
@@ -128,6 +131,38 @@ describe('D10 — lista blanca origen × tipo', () => {
     expect(Object.keys(SOPORTES_PUBLICOS_TORRE_CLIENTE).sort()).toEqual([...ORIGENES_SOPORTE_TORRE_CLIENTE].sort());
     expect(TIPO_SOPORTE_DERECHO_TRAMITE).toBe(TIPO_SOPORTE_DERECHO);
     for (const motivo of Object.values(ORIGENES_SOPORTE_NO_PUBLICOS)) expect(motivo.length).toBeGreaterThan(20);
+  });
+});
+
+describe('RN-TC-T12 — mapa tipo-ZIP ↔ lista blanca D10 (los dos sentidos)', () => {
+  const pares = Object.entries(SOPORTES_PUBLICOS_TORRE_CLIENTE).flatMap(([origen, tipos]) => tipos.map((tipo) => [origen, tipo] as const));
+
+  it('todo (origen, tipo) público tiene un tipo de ZIP (si no, el soporte se vería en la lista y no entraría al ZIP)', () => {
+    for (const [origen, tipo] of pares) {
+      expect(tipoZipDeSoporteTorreCliente(origen, tipo), `${origen}/${tipo}`).not.toBeNull();
+    }
+  });
+
+  it('todo par del mapa de ZIP es público y devuelve su mismo tipo de ZIP (ida y vuelta)', () => {
+    for (const tipoZip of TIPOS_ZIP_TORRE_CLIENTE) {
+      const destinos = SOPORTES_POR_TIPO_ZIP_TORRE_CLIENTE[tipoZip];
+      expect(destinos.length, tipoZip).toBeGreaterThan(0);
+      for (const { origen, tipo } of destinos) {
+        expect(esSoportePublico(origen, tipo), `${origen}/${tipo}`).toBe(true);
+        expect(tipoZipDeSoporteTorreCliente(origen, tipo)).toBe(tipoZip);
+      }
+    }
+  });
+
+  it('los pares del mapa son exactamente los de la lista blanca, sin repetidos', () => {
+    const delMapa = TIPOS_ZIP_TORRE_CLIENTE.flatMap((t) => SOPORTES_POR_TIPO_ZIP_TORRE_CLIENTE[t].map((d) => `${d.origen}/${d.tipo}`));
+    expect(new Set(delMapa).size).toBe(delMapa.length);
+    expect([...delMapa].sort()).toEqual(pares.map(([o, t]) => `${o}/${t}`).sort());
+  });
+
+  it('lo que no es público no tiene tipo de ZIP', () => {
+    expect(tipoZipDeSoporteTorreCliente('logistica', 'licencia_transito')).toBeNull();
+    expect(tipoZipDeSoporteTorreCliente('factura_electronica', 'factura_electronica_pdf')).toBeNull();
   });
 });
 
