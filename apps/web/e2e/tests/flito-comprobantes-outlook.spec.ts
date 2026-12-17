@@ -1,0 +1,208 @@
+// Épica #15147 (ADR-0066, PR 3/3) — Comprobantes desde Outlook: página de conexión y delta de la cola.
+// Backend mockeado (no hay Entra en local). Un test por comportamiento; el mutante que cada aserto mata va en su comentario.
+import type { Page } from '@playwright/test';
+import { test, expect } from '../helpers/fixtures';
+import { loginAs, ADMIN_USER } from '../helpers/auth';
+
+const RUTA = '/flito/comprobantes/outlook';
+const FUNCIONES = [
+  'comprobantes.cola.ver', 'comprobantes.comprobante.ver', 'comprobantes.lote.cargar',
+  'outlook_ingesta.conexion.ver', 'outlook_ingesta.conexion.conectar', 'outlook_ingesta.conexion.desconectar',
+  'outlook_ingesta.conexion.editar_propia',
+];
+const URL_ENTRA = 'https://login.microsoftonline.example/oauth2/authorize?state=opaco';
+
+const conexion = (extra: Record<string, unknown> = {}) => ({
+  id: 'c1', estado: 'activa', mailbox: 'ana.demo@example.com', intervaloMinutos: 15, historicoDesde: '2026-12-10T00:00:00.000Z',
+  ultimaLecturaEn: new Date(Date.now() - 12 * 60_000).toISOString(), ultimoErrorCodigo: null, conectadoEn: '2026-12-17T00:00:00.000Z',
+  actualizadoEn: '2026-12-17T00:00:00.000Z', ...extra,
+});
+const remitentes = (...p: string[]) => ({ remitentes: p.map((patron, i) => ({ id: `r${i}`, patron, creadoEn: '2026-12-17T00:00:00.000Z' })) });
+const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+async function mockOutlook(page: Page, c: unknown, rem = remitentes()) {
+  const llamadas: { metodo: string; ruta: string; cuerpo: unknown }[] = [];
+  await page.route(/\/api\/flito\/outlook\/.*/, (route) => {
+    const req = route.request();
+    const ruta = new URL(req.url()).pathname.replace('/api/flito/outlook', '');
+    llamadas.push({ metodo: req.method(), ruta, cuerpo: req.postDataJSON?.() ?? null });
+    if (ruta === '/conexion' && req.method() === 'GET') return route.fulfill(json({ conexion: c }));
+    if (ruta === '/conexion' && req.method() === 'PATCH') return route.fulfill(json({ ...(c as object), intervaloMinutos: (req.postDataJSON() as { intervaloMinutos: number }).intervaloMinutos }));
+    if (ruta === '/remitentes' && req.method() === 'GET') return route.fulfill(json(rem));
+    if (ruta === '/remitentes' && req.method() === 'PUT') return route.fulfill(json(remitentes(...(req.postDataJSON() as { patrones: string[] }).patrones)));
+    if (ruta === '/oauth/iniciar') return route.fulfill(json({ url: URL_ENTRA }));
+    if (ruta === '/desconectar') return route.fulfill({ status: 204 });
+    return route.fulfill(json({}, 404));
+  });
+  return llamadas;
+}
+
+test.describe('Épica #15147 · Comprobantes desde Outlook', () => {
+  test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER, { funciones: FUNCIONES }); });
+
+  test('sin conexión: vacío con una sola primaria; «Conectar Outlook» pide la URL y navega a Microsoft (mata: popup o sin POST)', async ({ page }) => {
+    const llamadas = await mockOutlook(page, null);
+    await page.route('https://login.microsoftonline.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Entra</title>' }));
+    await page.goto(RUTA);
+    await expect(page.getByText('Aún no hay un buzón conectado.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Conectar Outlook' })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Conectar Outlook' }).click();
+    await page.waitForURL(/login\.microsoftonline\.example/);
+    expect(llamadas.some((l) => l.metodo === 'POST' && l.ruta === '/oauth/iniciar')).toBe(true);
+  });
+
+  test('activa: chip, buzón y remitentes en lectura; editar → quitar/agregar y Guardar manda PUT con la lista (mata: guardar sin PUT)', async ({ page }) => {
+    const llamadas = await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
+    await page.goto(RUTA);
+    await expect(page.getByText('Activa')).toBeVisible();
+    await expect(page.getByText('ana.demo@example.com')).toBeVisible();
+    await expect(page.getByText('ops@demo.example')).toBeVisible();
+    await page.getByRole('button', { name: 'Editar configuración' }).click();
+    await page.getByLabel('Agregar remitente o dominio').fill('@Aseguradora.Example');
+    await page.getByRole('button', { name: 'Agregar' }).click();
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText('Configuración guardada.').first()).toBeVisible();
+    const put = llamadas.find((l) => l.metodo === 'PUT' && l.ruta === '/remitentes');
+    expect(put?.cuerpo).toEqual({ patrones: ['ops@demo.example', '@aseguradora.example'] });
+    expect(llamadas.some((l) => l.metodo === 'PATCH')).toBe(false); // intervalo sin cambios: no hay PATCH
+  });
+
+  test('frecuencia menor a 5: error en línea y NO se llama al servidor (mata: validación solo en el servidor)', async ({ page }) => {
+    const llamadas = await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Editar configuración' }).click();
+    await page.getByLabel('Cada cuántos minutos consultar').fill('3');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText('Indica al menos 5 minutos.')).toBeVisible();
+    expect(llamadas.some((l) => l.metodo === 'PATCH' || l.metodo === 'PUT')).toBe(false);
+  });
+
+  test('remitente inválido: error en línea que no repite el valor (mata: aceptar texto libre)', async ({ page }) => {
+    await mockOutlook(page, conexion(), remitentes());
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Editar configuración' }).click();
+    await page.getByLabel('Agregar remitente o dominio').fill('no es un correo');
+    await page.getByRole('button', { name: 'Agregar' }).click();
+    await expect(page.getByText('Usa un correo (ana@ejemplo.com) o un dominio (@ejemplo.com).')).toBeVisible();
+  });
+
+  test('400 con índices: se marca el chip y el aviso no contiene el valor (mata: eco del valor en el aviso)', async ({ page }) => {
+    await mockOutlook(page, conexion(), remitentes('ok@demo.example'));
+    await page.route(/\/api\/flito\/outlook\/remitentes$/, (route) => route.request().method() === 'PUT'
+      ? route.fulfill(json({ error: 'Remitente inválido', motivo: 'REMITENTE_INVALIDO', indices: [0] }, 400)) : route.fallback());
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Editar configuración' }).click();
+    await page.getByLabel('Agregar remitente o dominio').fill('otro@demo.example');
+    await page.getByRole('button', { name: 'Agregar' }).click();
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText('Hay remitentes que no son válidos. Quita los marcados e inténtalo de nuevo.')).toBeVisible();
+    await expect(page.locator('li[data-invalido]')).toHaveCount(1);
+    await expect(page.getByRole('alert').filter({ hasText: 'otro@demo.example' })).toHaveCount(0);
+  });
+
+  test('pausada: aviso persistente con Reconectar; la config sigue editable (mata: aviso solo en toast)', async ({ page }) => {
+    await mockOutlook(page, conexion({ estado: 'pausada_auth', ultimoErrorCodigo: 'invalid_grant' }), remitentes('ops@demo.example'));
+    await page.goto(RUTA);
+    await expect(page.getByRole('alert').filter({ hasText: 'Outlook dejó de autorizar a FLITO.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reconectar Outlook' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Editar configuración' })).toBeVisible();
+    await expect(page.getByText('invalid_grant')).toHaveCount(0); // el código crudo no se muestra
+  });
+
+  test('retorno ?conectado=1: toast y la query se limpia; ?error=: aviso con Conectar (mata: query que queda en la URL)', async ({ page }) => {
+    await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
+    await page.goto(`${RUTA}?conectado=1`);
+    await expect(page.getByText('Outlook conectado. Configura remitentes y frecuencia.').first()).toBeVisible();
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+    await mockOutlook(page, null);
+    await page.goto(`${RUTA}?error=acceso_denegado`);
+    await expect(page.getByRole('alert').filter({ hasText: 'No se completó la conexión con Microsoft.' })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+  });
+
+  test('error de carga: aviso con Reintentar que vuelve a pedir el estado (mata: error sin salida)', async ({ page }) => {
+    let caido = true; // el efecto corre dos veces en dev (StrictMode): se falla por estado, no por número de intento
+    await page.route(/\/api\/flito\/outlook\/conexion$/, (route) =>
+      (caido ? route.fulfill(json({ error: 'x' }, 500)) : route.fulfill(json({ conexion: null }))));
+    await page.goto(RUTA);
+    await expect(page.getByText('No se pudo cargar el estado de Outlook.')).toBeVisible();
+    caido = false;
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByText('Aún no hay un buzón conectado.')).toBeVisible();
+  });
+
+  test('desconectar: el modal enfoca Cancelar y confirmar llama al API (mata: desconectar sin confirmación)', async ({ page }) => {
+    const llamadas = await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Desconectar' }).click();
+    const modal = page.getByRole('dialog', { name: 'Desconectar Outlook' });
+    await expect(modal).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+    expect(llamadas.some((l) => l.ruta === '/desconectar')).toBe(false);
+    await modal.getByRole('button', { name: 'Desconectar' }).click();
+    await expect(page.getByText('Outlook desconectado. Ya no leemos tu bandeja.').first()).toBeVisible();
+    expect(llamadas.some((l) => l.metodo === 'POST' && l.ruta === '/desconectar')).toBe(true);
+  });
+});
+
+test.describe('Épica #15147 · admin «Otras conexiones»', () => {
+  test('solo con editar_ajena: lista ajenas y edita SOLO remitentes (mata: sección visible sin la función / guardar sin PUT)', async ({ page }) => {
+    const ajena = { ...conexion({ id: 'c2', mailbox: 'luis.demo@example.com' }), usuarioId: 9, usuarioNombre: 'Luis Gómez', remitentes: remitentes('pagos@demo.example').remitentes };
+    await loginAs(page, ADMIN_USER, { funciones: FUNCIONES });
+    await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
+    await page.goto(RUTA);
+    await expect(page.getByRole('heading', { name: 'Otras conexiones' })).toHaveCount(0);
+
+    await loginAs(page, ADMIN_USER, { funciones: [...FUNCIONES, 'outlook_ingesta.conexion.editar_ajena'] });
+    let putAjeno: unknown = null;
+    await page.route(/\/api\/flito\/outlook\/admin\/conexiones.*/, (route) => {
+      const req = route.request();
+      if (req.method() === 'PUT') { putAjeno = req.postDataJSON(); return route.fulfill(json(remitentes('pagos@demo.example', 'nuevo@demo.example'))); }
+      return route.fulfill(json({ conexiones: [ajena], total: 1, limite: 50, desde: 0 }));
+    });
+    await page.goto(RUTA);
+    await expect(page.getByRole('heading', { name: 'Otras conexiones' })).toBeVisible();
+    await expect(page.getByText('luis.demo@example.com')).toBeVisible();
+    await page.getByRole('button', { name: 'Editar remitentes de luis.demo@example.com' }).click();
+    const modal = page.getByRole('dialog', { name: 'Editar remitentes' });
+    await modal.getByLabel('Agregar remitente o dominio').fill('nuevo@demo.example');
+    await modal.getByRole('button', { name: 'Agregar' }).click();
+    await modal.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText('Remitentes guardados.').first()).toBeVisible();
+    expect(putAjeno).toEqual({ patrones: ['pagos@demo.example', 'nuevo@demo.example'] });
+  });
+});
+
+test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
+  const fila = (extra: Record<string, unknown>) => ({
+    id: '11111111-1111-4111-8111-111111111111', loteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', estado: 'pendiente', motivoPendiente: 'leido', detallePendiente: null,
+    tipoDocumento: 'recibo_impuesto', esPago: true, concepto: 'impuesto', tramite: null, cruce: null, placaLeida: null, vinLeido: null, idFlitLeido: null,
+    valor: 312000, fechaDocumento: null, numeroDocumento: null, emisor: null, marcadoPorDiferencia: false, diferenciaTarifa: null, diferenciaAceptada: false,
+    paginas: null, archivo: { nombre: 'recibo.pdf', contentType: 'application/pdf' }, createdAt: '2026-12-16T15:42:00.000Z', aplicadoEn: null,
+    aplicadoAutomaticamente: false, descartadoEn: null, subidoPorNombre: 'Ana Pérez', aplicadoPorNombre: null, descartadoPorNombre: null, aplicadoMotivo: null,
+    descartadoMotivo: null, soporteAplicadoId: null, origenCarga: 'manual', correoRemitente: null, correoAsunto: null, ...extra,
+  });
+
+  test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER, { funciones: FUNCIONES }); });
+
+  test('chip Correo solo en la fila de correo (la manual dice «Manual» sin chip) y el filtro Origen consulta con origenCarga (mata: filtro sin parámetro)', async ({ page }) => {
+    const gets: string[] = [];
+    await mockOutlook(page, conexion({ estado: 'pausada_auth' }));
+    await page.route(/\/api\/flito\/comprobantes(\?|$)/, (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const q = new URL(route.request().url()).search; gets.push(q);
+      const items = q.includes('origenCarga=correo') ? [] : [
+        fila({ origenCarga: 'correo', correoRemitente: 'ops@demo.example', correoAsunto: 'Recibo' }),
+        fila({ id: '22222222-2222-4222-8222-222222222222', archivo: { nombre: 'manual.pdf', contentType: 'application/pdf' } }),
+      ];
+      return route.fulfill(json({ items, total: items.length, page: 1, pageSize: 50 }));
+    });
+    await page.goto('/flito/comprobantes');
+    await expect(page.getByText('de ops@demo.example')).toBeVisible();
+    await expect(page.locator('[data-flit-chip]', { hasText: 'Correo' })).toHaveCount(1);
+    await expect(page.getByRole('alert').filter({ hasText: 'Tu Outlook está pausado.' })).toBeVisible();
+    await page.getByLabel('Origen de carga').selectOption('correo');
+    await expect(page.getByText('No hay comprobantes llegados por correo con estos filtros.')).toBeVisible();
+    expect(gets.some((g) => g.includes('origenCarga=correo'))).toBe(true);
+  });
+});

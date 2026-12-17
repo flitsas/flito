@@ -43,6 +43,7 @@ export type ClaveAyuda =
   | 'finanzas_reporte_costos'
   | 'finanzas_gastos_diarios'
   | 'flito_comprobantes'
+  | 'flito_comprobantes_outlook'
   | 'siigo_parametrizacion'
   | 'siigo_operacion'
   | 'siigo_credenciales'
@@ -123,6 +124,7 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'flito_tarifas', grupo: 'finanzas', etiqueta: 'Tarifas', to: '/flito/tarifas', permiso: 'flito_tarifas' },
   { clave: 'flito_servicios_adicionales', grupo: 'finanzas', etiqueta: 'Servicios adicionales', to: '/flito/servicios-adicionales', permiso: 'flito_servicios_adicionales' },
   { clave: 'flito_comprobantes', grupo: 'finanzas', etiqueta: 'Comprobantes', to: '/flito/comprobantes', permiso: 'flito_comprobantes' },
+  { clave: 'flito_comprobantes_outlook', grupo: 'finanzas', etiqueta: 'Desde Outlook', to: '/flito/comprobantes/outlook', permiso: 'flito_comprobantes_outlook' },
   { clave: 'flito_conciliacion', grupo: 'finanzas', etiqueta: 'Conciliación', to: '/flito/conciliacion', permiso: 'flito_conciliacion' },
   { clave: 'siigo_parametrizacion', grupo: 'finanzas', etiqueta: 'Facturación electrónica · Parametrización', to: '/siigo/parametrizacion', permiso: 'siigo_parametrizacion' },
   { clave: 'siigo_operacion', grupo: 'finanzas', etiqueta: 'Facturación electrónica · Operación', to: '/siigo/operacion', permiso: 'siigo_operacion' },

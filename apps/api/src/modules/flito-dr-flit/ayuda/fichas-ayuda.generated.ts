@@ -1331,8 +1331,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_comprobantes",
     "etiqueta": "Comprobantes",
     "resumen": "Cargue cualquier comprobante y revise lo que FLITO leyó.",
-    "version": "1.9",
-    "fecha": "2026-12-14",
+    "version": "1.10",
+    "fecha": "2026-12-17",
     "palabrasClave": [
       "comprobantes",
       "cargar comprobante",
@@ -1357,12 +1357,12 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "como-se-entra",
         "titulo": "Cómo se entra",
-        "texto": "En la barra de navegación al pie de la pantalla, pulse Financiera y, en el panel que se abre, el ítem Comprobantes. En tableta o teléfono no hay barra al pie: pulse el botón de menú de la barra superior y abra la opción en el menú lateral. También puede pulsar Ctrl + K (Command + K en Mac) y escribir «comprobantes»."
+        "texto": "En la barra de navegación al pie de la pantalla, pulse Financiera y, en el panel que se abre, el ítem Comprobantes. En tableta o teléfono no hay barra al pie: pulse el botón de menú de la barra superior y abra la opción en el menú lateral. También puede pulsar Ctrl + K (Command + K en Mac) y escribir «comprobantes». Para que los PDF lleguen solos desde su correo de Outlook, pulse Desde Outlook, junto a Cargar comprobantes (si su usuario tiene acceso). Allí conecta su buzón y elige de qué remitentes se toman los PDF; esos documentos entran a esta misma cola y se asocian igual que los cargados a mano. Si su Outlook se pausó, esta pantalla lo avisa con Reconectar."
       },
       {
         "ancla": "pasos",
         "titulo": "Pasos",
-        "texto": "Pulse Cargar comprobantes. Elija PDF o imágenes (JPG, PNG, WEBP). En una carga caben hasta 150 archivos, cada uno de hasta 15 MB. El modal le muestra cuántos archivos eligió y cuánto pesan frente al tope (por ejemplo 2 archivos · 0.0 MB de 250 MB); si se pasa, FLITO se lo dice y no envía nada: quite archivos y vuelva a intentar. Un PDF que traiga varios documentos seguidos se lee documento por documento: cada uno aparece con sus páginas (por ejemplo p. 3-4). Ventana Cargar comprobantes con dos imágenes elegidas, el contador de archivos y peso, y los botones Subir y procesar y Cancelar Pulse Subir y procesar. Con muchos archivos verá enviando X de N archivos. No cierre la ventana: lo que ya se envió queda guardado aunque cierre. Al terminar, lea el resultado por documento: Aplicado (FLITO lo cruzó con un único trámite y ya quedó en su concepto; el detalle dice cuál y por cuánto; el chip Aplicados cuenta cuántos fueron), Pendiente (leído, con el motivo por el que espera: sin llave de cruce, tipo o concepto sin identificar, lectura poco confiable, sin lectura…), Duplicado (ese archivo ya se había cargado; Ver el original lo abre) o Fallido (no es PDF ni imagen, o el PDF pasa de 150 páginas). Pulse Listo: la cola queda filtrada por esa carga; la ✕ del chip la quita. En la cola, cada carga va agrupada con su fecha, hora y quién la subió. Las pastillas Pendientes, Aplicados, Descartados y Todos cambian lo que ve; Solo esta carga filtra por esa carga; el selector Estado de asociación separa los pendientes de asociar de los rechazados como pago, y los aplicados automáticos de los manuales y de los adjuntados como documentación; los selectores Concepto y Motivo afinan lo que ve. También puede filtrar por Trámite (ID FLIT) (de 2 a 30 caracteres), por Placa (mínimo 3 caracteres; no queda en la dirección de la página) y con Aplicados sin descuento en bolsa, que le recuerda que algunos comprobantes no descuentan a propósito (organismo o compañía autogestionada, o trámite sin bolsa): revise cada caso. Cuando el documento parece de otro concepto, la fila muestra Parece: {concepto}; en un aplicado, un clic en esa etiqueta abre Cambiar concepto… con ese concepto. En una fila con trámite, Ver trámite abre Gestión Trámites filtrada por esa placa en otra pestaña. Cola de comprobantes agrupada por carga: tres pendientes de asociar con su motivo y uno aplicado automático, con los filtros arriba Pulse Asociar en un pendiente (o Ver en un aplicado o descartado). A la izquierda verá el documento (abierto en su primera página); a la derecha, lo que FLITO leyó con la confianza de cada dato: Alta, Media, Baja o Sin lectura. FLITO nunca inventa un dato: si no lo leyó, el campo va vacío. Abrir el archivo original muestra el archivo completo en otra pestaña. En la cabecera, Ver soportes muestra todos los documentos que ese trámite ya tiene (SOAT, impuesto, derecho, logística y comprobantes), si su usuario puede verlos. Panel de asociación: a la izquierda el documento demo; a la derecha lo leído con su confianza, el trámite sugerido por placa, el concepto y los botones Descartar y Aplicar Si un documento quedó Sin lectura (OCR no disponible), pulse Releer: FLITO vuelve a intentarlo. Si el lector sigue sin estar disponible, se lo dice y el documento no cambia. El camino de un comprobante, de un vistazo: Diagrama: se cargan los comprobantes y FLITO lee cada documento; si cruza con un único trámite queda aplicado automático; si no, queda pendiente y se asocia para aplicarlo como pago o adjuntarlo como documentación, o se descarta con motivo"
+        "texto": "Pulse Cargar comprobantes. Elija PDF o imágenes (JPG, PNG, WEBP). En una carga caben hasta 150 archivos, cada uno de hasta 15 MB. El modal le muestra cuántos archivos eligió y cuánto pesan frente al tope (por ejemplo 2 archivos · 0.0 MB de 250 MB); si se pasa, FLITO se lo dice y no envía nada: quite archivos y vuelva a intentar. Un PDF que traiga varios documentos seguidos se lee documento por documento: cada uno aparece con sus páginas (por ejemplo p. 3-4). Ventana Cargar comprobantes con dos imágenes elegidas, el contador de archivos y peso, y los botones Subir y procesar y Cancelar Pulse Subir y procesar. Con muchos archivos verá enviando X de N archivos. No cierre la ventana: lo que ya se envió queda guardado aunque cierre. Al terminar, lea el resultado por documento: Aplicado (FLITO lo cruzó con un único trámite y ya quedó en su concepto; el detalle dice cuál y por cuánto; el chip Aplicados cuenta cuántos fueron), Pendiente (leído, con el motivo por el que espera: sin llave de cruce, tipo o concepto sin identificar, lectura poco confiable, sin lectura…), Duplicado (ese archivo ya se había cargado; Ver el original lo abre) o Fallido (no es PDF ni imagen, o el PDF pasa de 150 páginas). Pulse Listo: la cola queda filtrada por esa carga; la ✕ del chip la quita. En la cola, cada carga va agrupada con su fecha, hora y quién la subió. Las pastillas Pendientes, Aplicados, Descartados y Todos cambian lo que ve; Solo esta carga filtra por esa carga; el selector Estado de asociación separa los pendientes de asociar de los rechazados como pago, y los aplicados automáticos de los manuales y de los adjuntados como documentación; los selectores Concepto y Motivo afinan lo que ve. El selector Origen (Todos los orígenes, Correo, Manual) separa lo que llegó por correo de lo que se cargó a mano: los de correo llevan el chip Correo y, bajo él, el remitente («de …»); los cargados a mano dicen Manual. Si filtra por Correo y no hay filas, la cola lo dice («No hay comprobantes llegados por correo con estos filtros»). También puede filtrar por Trámite (ID FLIT) (de 2 a 30 caracteres), por Placa (mínimo 3 caracteres; no queda en la dirección de la página) y con Aplicados sin descuento en bolsa, que le recuerda que algunos comprobantes no descuentan a propósito (organismo o compañía autogestionada, o trámite sin bolsa): revise cada caso. Cuando el documento parece de otro concepto, la fila muestra Parece: {concepto}; en un aplicado, un clic en esa etiqueta abre Cambiar concepto… con ese concepto. En una fila con trámite, Ver trámite abre Gestión Trámites filtrada por esa placa en otra pestaña. Cola de comprobantes agrupada por carga: tres pendientes de asociar con su motivo y uno aplicado automático, con los filtros arriba Pulse Asociar en un pendiente (o Ver en un aplicado o descartado). A la izquierda verá el documento (abierto en su primera página); a la derecha, lo que FLITO leyó con la confianza de cada dato: Alta, Media, Baja o Sin lectura. FLITO nunca inventa un dato: si no lo leyó, el campo va vacío. Abrir el archivo original muestra el archivo completo en otra pestaña. Si el documento llegó por correo, la cabecera trae un bloque Correo con el remitente y el asunto del mensaje. En la cabecera, Ver soportes muestra todos los documentos que ese trámite ya tiene (SOAT, impuesto, derecho, logística y comprobantes), si su usuario puede verlos. Panel de asociación: a la izquierda el documento demo; a la derecha lo leído con su confianza, el trámite sugerido por placa, el concepto y los botones Descartar y Aplicar Si un documento quedó Sin lectura (OCR no disponible), pulse Releer: FLITO vuelve a intentarlo. Si el lector sigue sin estar disponible, se lo dice y el documento no cambia. El camino de un comprobante, de un vistazo: Diagrama: se cargan los comprobantes y FLITO lee cada documento; si cruza con un único trámite queda aplicado automático; si no, queda pendiente y se asocia para aplicarlo como pago o adjuntarlo como documentación, o se descarta con motivo"
       },
       {
         "ancla": "asociar-y-aplicar",
@@ -1388,6 +1388,83 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
         "ancla": "que-no-hace",
         "titulo": "Qué no hace",
         "texto": "No mueve de concepto los comprobantes de meses anteriores, ni reclasifica servicios adicionales en masa. No reparte un pago entre varios trámites: cada comprobante va a un solo trámite. No acepta diferencias de valor frente a la tarifa: eso se hace desde el reporte de costos. No abre archivos ZIP: suba los PDF o las imágenes sueltos. No carga SOAT del canal Cliente: esas solicitudes no tienen trámite y siguen su propio camino. No reemplaza la carga masiva de SOAT ni la de Impuestos: siguen en sus pantallas. Un   archivo que ya entró por ahí sale aquí como Duplicado. No muestra ni guarda datos de personas del documento: FLITO no los lee."
+      }
+    ]
+  },
+  {
+    "clave": "flito_comprobantes_outlook",
+    "permiso": "flito_comprobantes_outlook",
+    "etiqueta": "Desde Outlook",
+    "resumen": "Conecte su Outlook para que los PDF de remitentes permitidos entren solos a la cola de comprobantes.",
+    "version": "1.0",
+    "fecha": "2026-12-17",
+    "palabrasClave": [
+      "outlook",
+      "correo",
+      "comprobantes desde outlook",
+      "conectar buzón",
+      "remitentes"
+    ],
+    "consultas": [
+      "cómo conecto mi Outlook a comprobantes",
+      "por qué no entran PDF por correo",
+      "cómo autorizo remitentes"
+    ],
+    "secciones": [
+      {
+        "ancla": "que-es",
+        "titulo": "Qué es",
+        "texto": "Pantalla para conectar su buzón de Outlook a FLITO. FLITO lee solo la bandeja de entrada, toma los PDF de los remitentes que usted autorice y los entrega a la misma cola de Comprobantes. No mueve ni borra correos en Outlook. El día a día no pasa por aquí: una vez conectado y configurado, los documentos llegan solos."
+      },
+      {
+        "ancla": "para-quien",
+        "titulo": "Para quién",
+        "texto": "Financiera y Administrador, si su usuario tiene acceso a Desde Outlook. Quien no tenga el permiso no verá la entrada en el menú."
+      },
+      {
+        "ancla": "como-se-entra",
+        "titulo": "Cómo se entra",
+        "texto": "En la barra de navegación, pulse Financiera y el ítem Desde Outlook. También desde la cola de Comprobantes, con el botón Desde Outlook (junto a Cargar comprobantes). En tableta o teléfono use el menú lateral. Con Ctrl + K (Command + K en Mac) puede escribir «outlook» o «correo»."
+      },
+      {
+        "ancla": "pasos",
+        "titulo": "Pasos",
+        "texto": ""
+      },
+      {
+        "ancla": "conectar-el-buzon-primera-vez",
+        "titulo": "Conectar el buzón (primera vez)",
+        "texto": "Abra Desde Outlook. Si aún no hay buzón, verá el mensaje de que no hay conexión y el botón Conectar Outlook. Pulse Conectar Outlook. FLITO lo lleva a Microsoft para iniciar sesión y aceptar que FLITO lea su correo (solo lectura). Al volver, el estado debe quedar Activa y verá su dirección de correo. Configure remitentes y frecuencia (pasos siguientes). Debe usar la cuenta de Microsoft del buzón desde el que le llegan los comprobantes. FLITO no usa un buzón compartido de la empresa en esta versión."
+      },
+      {
+        "ancla": "remitentes-y-frecuencia",
+        "titulo": "Remitentes y frecuencia",
+        "texto": "Pulse Editar configuración (si está en modo lectura). En Cada cuántos minutos consultar, indique un número mayor o igual a 5. Por defecto suele ser 15. En Remitentes permitidos, agregue un correo completo (por ejemplo ops@aseguradora.ejemplo) o un dominio con @ al inicio (por ejemplo @aseguradora.ejemplo). Pulse Agregar. Quite un remitente con la × del chip. Pulse Guardar. Si cambia de idea, Cancelar cambios. Solo se procesan adjuntos PDF. Un correo sin PDF, o solo con imagen, no crea fila en la cola. Al conectar, FLITO puede mirar hasta los últimos 7 días; después solo lo nuevo."
+      },
+      {
+        "ancla": "ver-lo-que-entro-por-correo",
+        "titulo": "Ver lo que entró por correo",
+        "texto": "Vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
+      },
+      {
+        "ancla": "si-la-conexion-se-pausa",
+        "titulo": "Si la conexión se pausa",
+        "texto": "Si Microsoft deja de autorizar a FLITO, verá el aviso Outlook dejó de autorizar a FLITO y el estado Pausada. Pulse Reconectar Outlook y complete de nuevo el consentimiento en Microsoft. Mientras esté pausada no entran PDF nuevos por correo. Puede seguir editando remitentes y frecuencia."
+      },
+      {
+        "ancla": "desconectar",
+        "titulo": "Desconectar",
+        "texto": "Pulse Desconectar. Confirme en el diálogo Desconectar Outlook. FLITO deja de leer su bandeja y borra la autorización. Los comprobantes que ya están en la cola no se eliminan. Los correos en Outlook no se tocan."
+      },
+      {
+        "ancla": "estados",
+        "titulo": "Estados",
+        "texto": "Estado · Qué ve · Qué puede hacer En la cola de Comprobantes, si su Outlook está pausado, puede ver un aviso compacto con Reconectar."
+      },
+      {
+        "ancla": "que-no-hace",
+        "titulo": "Qué no hace",
+        "texto": "No mueve, archiva ni borra correos en Outlook. No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF de remitentes permitidos. No acepta JPG/PNG por esta vía (la carga manual en Comprobantes sí admite imágenes). No conecta un buzón compartido de la organización: cada usuario conecta el suyo. No sustituye la carga manual: sigue pudiendo usar Cargar comprobantes. No envía correos (el envío de soportes es otra pantalla)."
       }
     ]
   },

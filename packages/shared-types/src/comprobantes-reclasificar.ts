@@ -7,6 +7,7 @@
 
 import type { AlcanceBolsa, DescuentoBolsaDto } from './flito-bolsas.js';
 import type { ConceptoCosto } from './flito-conceptos.js';
+import type { OrigenCargaComprobante } from './flito-outlook-ingesta.js';
 
 export const ResultadoFilaReclasificar = {
   RECLASIFICADO: 'reclasificado',
@@ -92,6 +93,11 @@ export interface BuscarComprobantesBodyDto {
   placa?: string;
   /** Aplicados con pago y valor > 0 que NO tienen un movimiento de bolsa vivo (ni compañía ni tránsito). */
   sinDescuentoBolsa?: boolean;
+  /**
+   * Épica #15147: cómo llegó el comprobante. `'correo'` = ingesta de Outlook; `'manual'` = carga manual, e INCLUYE las
+   * filas históricas con `origen_carga` NULL. Fuera del enum → 400. Ausente = todos. No es PII (puede ir en query del GET).
+   */
+  origenCarga?: OrigenCargaComprobante;
   page?: number;
   pageSize?: number;
 }
