@@ -31,8 +31,8 @@ consultas:
   - cómo creo una bolsa de tránsito
   - cómo cierro el mes de una bolsa de tránsito
   - por qué no puedo reactivar una bolsa de tránsito
-version: 2.1
-fecha: 2026-12-14
+version: 2.2
+fecha: 2026-12-17
 ---
 ## Qué es
 
@@ -75,7 +75,7 @@ Recuperar movimientos del mes (en el detalle de cada bolsa, de tránsito y de co
 > Si un concepto lleva la marca **Autogestionado**, la compañía lo gestiona por su cuenta: no llegarán movimientos a la bolsa por ese concepto salvo excepciones. Puede marcarlo igual. La autogestión se cambia en **Clientes y proveedores** (enlace **Cambiarlo en Clientes y proveedores**).
 
 > [!NOTA]
-> En una bolsa de tránsito, una secretaría autogestionada para impuestos lleva el aviso **este organismo es autogestionado para impuestos: no llegarán movimientos de impuesto a la bolsa salvo excepciones**, en el detalle y al editar la cobertura. Puede guardar igual.
+> En una bolsa de tránsito, una secretaría autogestionada para impuestos lleva el aviso **este organismo es autogestionado para impuestos: no se solicitan desde FLITO. Al aplicar un comprobante o recuperar movimientos, sí pueden llegar a la bolsa cuando hay cobertura**, en el detalle y al editar la cobertura. Puede guardar igual.
 
 > [!PRECAUCION]
 > Una bolsa de tránsito inactiva no recibe descuentos ni cargas: **Cargar saldo** se ve deshabilitado y el detalle avisa **Reactiva la bolsa primero**. Al inactivarla, sus secretarías quedan libres para otra bolsa; si al reactivarla otra bolsa activa ya cubre alguna, el detalle lo dice con la secretaría, el cobro y el enlace **Ver** a esa bolsa, y la bolsa sigue inactiva.

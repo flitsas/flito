@@ -20,19 +20,29 @@
 // para que no cobre: lo cobra `aplicar` atado al comprobante. SOAT y derecho, tras el commit, ven la salida viva
 // del universal (misma llave por ítem) y no vuelven a cobrar.
 //
+// Bug #15068 residual: si FLITO no gestiona el impuesto (organismo autogestionado y/o compañía; Épica #14713
+// no crea fila), `guardaImpuesto` admite el apply y `pagarEnTx` crea la fila en la misma tx → `conciliar` la
+// deja `pagado`. No abre solicitud ni registro manual (esos siguen bloqueados con AUTOGESTIONADO).
+//
 // Ningún log lleva contenido leído (Habeas Data).
 
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import {
   CodigoErrorComprobante, ConceptoCosto, ESTADO_IMPUESTO_LABEL, ESTADO_SOAT_LABEL, EstadoImpuesto, EstadoSoat,
-  TipoDocumentoComprobante, TipoSoporte, type CampoExtraido, type ExtraccionDerechoTramite, type ExtraccionImpuesto, type ExtraccionSoat,
+  ModalidadOrganismo, TipoDocumentoComprobante, TipoSoporte, flitoGestionaImpuesto,
+  type CampoExtraido, type ExtraccionDerechoTramite, type ExtraccionImpuesto, type ExtraccionSoat,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoImpuestos, flitoSoat, flitoTramites } from '../../db/schema.js';
+import {
+  clients, flitoImpuestos, flitoSoat, flitoTramites, organismosTransitoConfig, vehicles,
+} from '../../db/schema.js';
 import { aplicarFacturaSoat } from '../flito-revisiones/flito-revisiones.service.js';
 import { candidatoPorImpuestoId, conciliar, remarcarConfiable, type Candidato } from '../flito-impuestos/flito-recibos.service.js';
+import { anioGravableEnCurso, impuestoBloqueantePorVehiculo } from '../flito-impuestos/impuesto-por-vehiculo.js';
 import { derechoDeTramite, registrarDesdeRevision, TIPO_SOPORTE_DERECHO } from '../flito-derechos/flito-derechos.service.js';
-import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { modalidadVigente, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { registrarCambio } from '../../shared/historial/estado-historial.js';
 import type { Tx } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
 import { ComprobanteError, type ComprobanteCtx } from './flito-comprobantes.service.js';
 
@@ -57,6 +67,11 @@ export interface DestinoPago {
   tipoSoporte: string;
   /** Solo impuesto: el `Candidato` que `conciliar` necesita. */
   candidato: Candidato | null;
+  /**
+   * Bug #15068 residual: alta de `flito_impuestos` dentro de `pagarEnTx` cuando no había fila
+   * (FLITO no gestiona: organismo autogestionado y/o compañía). La guarda previa solo valida.
+   */
+  altaImpuesto?: { modalidad: ModalidadOrganismo };
 }
 
 // ─────────────────────────── Errores (D6) ────────────────────────────────────
@@ -84,15 +99,75 @@ async function guardaSoat(lector: Lector, tramiteId: string): Promise<DestinoPag
 async function guardaImpuesto(lector: Lector, tramiteId: string, tipoDocumento: string | null): Promise<DestinoPago> {
   const [i] = await lector.select({ id: flitoImpuestos.id, estado: flitoImpuestos.estado }).from(flitoImpuestos)
     .where(eq(flitoImpuestos.tramiteId, tramiteId)).limit(1);
-  if (!i) throw noAdmite('Ese trámite no tiene un impuesto que atar', false);
+  const tipoSoporte = tipoDocumento === TipoDocumentoComprobante.RECIBO_CAJA_IMPUESTO
+    ? TipoSoporte.RECIBO_CAJA_IMPUESTO
+    : TipoSoporte.RECIBO_IMPUESTO;
+  if (!i) return altaImpuestoSinFila(lector, tramiteId, tipoSoporte);
   if (i.estado === EstadoImpuesto.PAGADO) throw yaPagado('Ese impuesto ya está pagado');
   if (i.estado !== EstadoImpuesto.SOLICITADO) {
     throw noAdmite(`El impuesto no está en gestión (${ESTADO_IMPUESTO_LABEL[i.estado as EstadoImpuesto] ?? i.estado})`, true);
   }
   const candidato = await candidatoPorImpuestoId(i.id);
   if (!candidato) throw noAdmite('Ese impuesto no tiene organismo o compañía con los que conciliar', false);
-  const tipoSoporte = tipoDocumento === TipoDocumentoComprobante.RECIBO_CAJA_IMPUESTO ? TipoSoporte.RECIBO_CAJA_IMPUESTO : TipoSoporte.RECIBO_IMPUESTO;
   return { concepto: ConceptoCosto.IMPUESTO, fk: { impuestoId: i.id }, tipoSoporte, candidato };
+}
+
+/**
+ * Bug #15068 residual: sin fila de `flito_impuestos` porque FLITO no gestiona (Épica #14713).
+ * Se admite el apply vía comprobantes; la fila nace en `pagarEnTx` (misma tx que `conciliar`).
+ * Si FLITO sí gestiona y falta la fila → sigue siendo `destino_no_admite` (inconsistencia de datos).
+ */
+async function altaImpuestoSinFila(lector: Lector, tramiteId: string, tipoSoporte: string): Promise<DestinoPago> {
+  const [t] = await lector.select({
+    organismoCodigo: flitoTramites.organismoCodigo,
+    companiaId: flitoTramites.companiaId,
+    vehiculoId: flitoTramites.vehiculoId,
+    idFlit: flitoTramites.idFlit,
+    impuestosAutogestionable: clients.impuestosAutogestionable,
+    placa: vehicles.plate,
+    carpeta: clients.flitoCarpetaStorage,
+    diferenciaActiva: organismosTransitoConfig.flitoDiferenciaValorActiva,
+    tolerancia: clients.flitoToleranciaValorImpuesto,
+  }).from(flitoTramites)
+    .innerJoin(clients, eq(flitoTramites.companiaId, clients.id))
+    .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
+    .innerJoin(organismosTransitoConfig, eq(flitoTramites.organismoCodigo, organismosTransitoConfig.codigo))
+    .where(eq(flitoTramites.id, tramiteId)).limit(1);
+  if (!t?.organismoCodigo || t.companiaId == null || t.vehiculoId == null) {
+    throw noAdmite('Ese trámite no tiene un impuesto que atar', false);
+  }
+  const modalidad = await modalidadVigente(t.organismoCodigo, lector);
+  // Misma regla que el sync: solo hay fila cuando FLITO gestiona. Si gestiona y no hay fila → error.
+  if (flitoGestionaImpuesto(Boolean(t.impuestosAutogestionable), modalidad)) {
+    throw noAdmite('Ese trámite no tiene un impuesto que atar', false);
+  }
+  // Solo usa `select`; el lector de la guarda (db o tx) basta.
+  if (await impuestoBloqueantePorVehiculo(lector as never, t.vehiculoId, anioGravableEnCurso(), tramiteId)) {
+    throw noAdmite('Otro trámite de este vehículo ya tiene el impuesto del año', false);
+  }
+  // Candidato en memoria (como registro manual): `candidatoPorImpuestoId` lee con `db`, no vería el insert de la tx.
+  const impuestoId = randomUUID();
+  const candidato: Candidato = {
+    impuestoId,
+    estado: EstadoImpuesto.SOLICITADO,
+    organismoCodigo: t.organismoCodigo,
+    tramiteIdFlit: t.idFlit,
+    tramiteId,
+    placa: t.placa,
+    companiaId: t.companiaId,
+    carpeta: t.carpeta,
+    valorLiquidado: null,
+    diferenciaActiva: Boolean(t.diferenciaActiva),
+    tolerancia: t.tolerancia ?? '0',
+    liquidadoEn: null,
+  };
+  return {
+    concepto: ConceptoCosto.IMPUESTO,
+    fk: { impuestoId },
+    tipoSoporte,
+    candidato,
+    altaImpuesto: { modalidad },
+  };
 }
 
 /**
@@ -142,9 +217,30 @@ export interface PagoArgs {
  */
 export async function pagarEnTx(tx: Tx, destino: DestinoPago, a: PagoArgs): Promise<{ valorPagado: string | null; marcadoPorDiferencia: boolean } | null> {
   if (destino.concepto !== ConceptoCosto.IMPUESTO || !destino.candidato) return null;
+  const cand = destino.candidato;
+  if (destino.altaImpuesto) {
+    // Alta en la misma tx que conciliar (rollback limpio si falla). No habilita solicitud ni registro manual.
+    await tx.insert(flitoImpuestos).values({
+      id: cand.impuestoId,
+      tramiteId: a.tramiteId,
+      estado: EstadoImpuesto.SOLICITADO,
+      organismoCodigo: cand.organismoCodigo,
+      companiaId: cand.companiaId,
+      modalidadAplicada: destino.altaImpuesto.modalidad,
+    });
+    await registrarCambio(tx, {
+      concepto: 'impuesto',
+      registroId: cand.impuestoId,
+      estadoAnterior: null,
+      estadoNuevo: EstadoImpuesto.SOLICITADO,
+      motivo: 'Alta al aplicar comprobante (sin gestión FLITO; Bug #15068).',
+      usuarioId: a.ctx.userId,
+      usuarioEmail: a.ctx.username,
+    });
+  }
   const extraccion = remarcarConfiable(a.extraccionDestino as ExtraccionImpuesto, umbralPara(null));
   // Bug #14815: 'universal' — la bolsa la descuenta `aplicarEnTx` justo después, atada al comprobante (y su llave por ítem).
-  return conciliar(tx, destino.candidato, extraccion, a.soporteAplicadoId, { ...a.ctx, organismos: [], alcance: { enlace: 'ninguno' } }, a.fechaPago ?? new Date(), 'universal');
+  return conciliar(tx, cand, extraccion, a.soporteAplicadoId, { ...a.ctx, organismos: [], alcance: { enlace: 'ninguno' } }, a.fechaPago ?? new Date(), 'universal');
 }
 
 /**
