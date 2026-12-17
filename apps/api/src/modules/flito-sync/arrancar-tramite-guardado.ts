@@ -3,7 +3,7 @@
 // (`crearEmpresaDesdeTramite`, Bug #14414). Las condiciones viven aquí para que los dos flujos no se desalineen.
 //
 //   · Estado FLIT «Asignado», organismo emparejado, vehículo con VIN, no `retenido`, compañía no inactiva
-//     (`companiaRetiene`, RN-RET-3). El estado es el que habilita soportes (`habilitaSoportes`: Asignado, Entregado, Aprobado).
+//     (`companiaRetiene`, RN-RET-3). El estado es el que habilita soportes (`habilitaSoportes`: solo Asignado, Bug #15126).
 //   · FLIT 2 exige además compradores no enmascarados (RN-19) y comprador principal guardado (RN-17).
 //   · Autogestión y bloqueos por VIN/vehículo los resuelve `arrancarSoatEImpuesto`.
 //

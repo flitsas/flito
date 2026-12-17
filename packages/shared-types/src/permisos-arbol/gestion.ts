@@ -33,6 +33,8 @@ export const ITEMS_GESTION: readonly ItemDef[] = [
     // Épica #14783 (ADR-0052, 0324 provisional): solo `admin`.
     a('cambiar_soportes', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
     a('ver_lotes_entrega', 'Ver lotes para FLIT 2', 'Consultar los lotes enviados a FLIT 2, su texto y el avance de cada trámite.'),
+    // Bug #15126 (0375): contingencia; al final para no mover el orden de las ya sembradas. Solo `admin`.
+    a('registrar_soportes_manual', 'Registrar SOAT o impuesto manualmente', 'Cargar el comprobante de un SOAT o impuesto ya pagado de un trámite Asignado, Entregado o Aprobado, sin pasar por la solicitud. Queda pagado.'),
   ] },
   { slug: 'flito_soat', clave: 'soat', nombre: 'SOAT', elemento: 'operaciones', orden: 20, acciones: [
     a('ver_listado', 'Ver el listado', 'Consultar la cola de SOAT, filtrarla y ver el detalle y el historial de cada solicitud.'),

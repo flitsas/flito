@@ -20,7 +20,8 @@ import FlitModalHorizontal from '../../../flit/FlitModalHorizontal';
 import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
-import { impuestoSolicitable, puedeSolicitarSoportes } from '../tiposTramites';
+import { impuestoRegistrableManual, impuestoSolicitable, puedeSolicitarSoportes, soatRegistrableManual } from '../tiposTramites';
+import type { ConceptoRegistroManual } from '@operaciones/shared-types';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
@@ -36,6 +37,8 @@ export interface AccionesDetalle {
   soat?: (tramiteId: string) => void;
   impuestos?: (tramiteId: string) => void;
   ambos?: (tramiteId: string) => void;
+  /** Bug #15126: carga manual de contingencia (queda pagado, sin solicitud). Ausente = sin la función de permiso. */
+  registrarManual?: (concepto: ConceptoRegistroManual, tramiteId: string) => void;
 }
 
 const SECCIONES = [
@@ -158,6 +161,12 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
   ] as const)
     .filter(([clave, , fn, ok]) => ok && !!fn && !(impuestoBloqueado && (clave === 'impuestos' || clave === 'ambos')))
     .map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
+  // Bug #15126: contingencia. La visibilidad la decide la función de permiso (`registrarManual` ausente = no la tiene)
+  // y el trámite (vigente, estado que admite carga, empresa y secretaría emparejadas, registro ausente o pendiente).
+  const manuales = ([
+    ['soat', 'Registrar SOAT manualmente', soatRegistrableManual(fila)],
+    ['impuesto', 'Registrar impuesto manualmente', impuestoRegistrableManual(fila)],
+  ] as const).filter(([, , ok]) => ok && !!acciones.registrarManual);
   const navBtn = claseBoton('ghost', 'sm');
   const aviso = muerto ? AVISO_MUERTO[vigencia === 'revocado' ? 'revocado' : 'anulado'] : null;
 
@@ -208,11 +217,15 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
       )}
       <BloqueVehiculo id={sid('vehiculo')} fila={fila} detalle={detalle} errorAccion={muerto ? null : errorAccion}
         errorDetalle={!!error} onReintentarDetalle={() => setNonce((n) => n + 1)}
-        acciones={botones.length > 0 ? (
+        acciones={botones.length + manuales.length > 0 ? (
           <div className="acciones-fila">
             {botones.map(([k, rotulo, fn]) => (
               <button key={k} type="button" disabled={enProceso} onClick={() => fn!(fila.tramiteId)}
                 className={claseBoton('secondary', 'sm')}>{rotulo}</button>
+            ))}
+            {manuales.map(([k, rotulo]) => (
+              <button key={`manual-${k}`} type="button" disabled={enProceso} onClick={() => acciones.registrarManual!(k, fila.tramiteId)}
+                className={claseBoton(botones.length > 0 ? 'ghost' : 'secondary', 'sm')}>{rotulo}</button>
             ))}
           </div>
         ) : undefined} />

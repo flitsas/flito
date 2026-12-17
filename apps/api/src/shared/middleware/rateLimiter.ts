@@ -675,6 +675,23 @@ export const novedadesTramitesLimiter = rateLimit({
 });
 
 /**
+ * Bug #15126 — carga MANUAL de contingencia de SOAT / impuesto desde un trámite
+ * (`POST /api/flito/tramites/:id/soat-manual` y `/:id/impuesto-manual`). Cada petición gasta una lectura OCR y mueve
+ * dinero (descuenta la bolsa), así que lleva su propio cupo: 30 cada 10 minutos por usuario. Va DETRÁS de
+ * `exigirFuncion` (quien no tiene la función no gasta cupo). Llave y store propios.
+ */
+export const registroManualTramiteLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-tramites-registro-manual:'),
+  handler: frenoConRastro('flito-tramites-registro-manual'),
+  message: { error: 'Demasiados registros manuales seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:flito-tramites-registro-manual:'),
+});
+
+/**
  * HU #13836 (Feature #13834) — consultas de gestión de Dr. Flit (`POST /api/flito/<modulo>/buscar`): 40 / min
  * por usuario, UNA bolsa compartida por los cuatro módulos (una consulta completa son hasta 4 POST, así que
  * 40 ≈ 10 consultas por minuto). Va DETRÁS de `exigirFuncion` (quien no tiene la función no gasta cupo).
@@ -797,7 +814,7 @@ export const lotesEntregaLimiter = rateLimit({
  * Épica #14682 (ADR-0058, diseño §5.2 y §7) — torre de control PÚBLICA del cliente (`/api/public/torre-cliente`), sin
  * login: la llave es la IP normalizada (IPv6 /64), no hay usuario. Store Redis compartido entre instancias y rastro de
  * cada 429 (`frenoConRastro`, sin el body: el token viaja ahí). Límites del diseño: consultar 30/min, detalle 20/min
- * (más estricto: proyecta placas) y exportar 5 / 15 min (B3). Cota revisable con `security-agent`.
+ * (más estricto: proyecta placas) y exportar 15 / 15 min (B3; era 5 hasta el ajuste del ZIP del 2026-12-17). Cota revisable con `security-agent`.
  */
 const llavePublica = (prefijo: string) => (req: Request): string => `${prefijo}${ipKeyGenerator(req.ip ?? '')}`;
 const MENSAJE_TORRE_CLIENTE = { error: 'Hizo muchas consultas seguidas. Espere un minuto e intente de nuevo.' };
@@ -824,10 +841,13 @@ export const torreClienteDetalleLimiter = rateLimit({
   store: makeStore('rl:torre-cliente-detalle:'),
 });
 
-/** B3: lo montan `/exportar` y `/detalle/exportar` (aún no montadas). */
+/**
+ * B3: lo montan `/exportar`, `/detalle/exportar` y el ZIP de «Mis trámites» (`/tramites/soportes/zip`). 15 cada 15 min por
+ * IP (era 5; ajuste del 2026-12-17 de la Épica #14682: el ZIP es un archivo por soporte y el cliente descarga por lotes).
+ */
 export const torreClienteExportLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  max: 5,
+  max: 15,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: llavePublica('torre-cliente-export:'),

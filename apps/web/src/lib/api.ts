@@ -15,6 +15,7 @@ import type {
 import type {
   ConsultaDetalle, ExportarDetalle, FiltroTorre, InventarioEstadoTorre, ResultadoDetalle, SoportesFaltantesTorre,
 } from '@operaciones/shared-types';
+import type { ConceptoRegistroManual, ResultadoRegistroManual } from '@operaciones/shared-types';
 import type {
   ContextoCambioSoporte, CuerpoEliminarSoporte, DocumentoAnterior, ErrorCambioSoporte, EstadoCambioSoportes, EvidenciaSoporte,
   RespuestaCambioSoporte,
@@ -766,6 +767,35 @@ export const soportesCambioApi = {
   eliminar: (contexto: ContextoCambioSoporte, id: string, soporteId: string, cuerpo: CuerpoEliminarSoporte) =>
     api.post<RespuestaCambioSoporte>(`${rutaCambio(contexto, id)}/${encodeURIComponent(soporteId)}/eliminar`, cuerpo),
 };
+
+/** Bug #15126: opciones del registro manual del SOAT (PDF protegido); el impuesto no las usa. */
+export interface OpcionesRegistroManual { contrasena?: string; usarNombreComoClave?: boolean }
+
+/**
+ * Bug #15126: registro MANUAL de contingencia desde el trámite (`POST /flito/tramites/:id/soat-manual` y
+ * `/impuesto-manual`, multipart `archivo`). Deja el registro `pagado`. La UI decide por `codigo`
+ * (`CodigoErrorRegistroManual`) con `codigoDeError`, nunca por el texto del error.
+ */
+export const registroManualApi = {
+  registrar: (concepto: ConceptoRegistroManual, tramiteId: string, archivo: File, opciones: OpcionesRegistroManual = {}) => {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    if (concepto === 'soat') {
+      if (opciones.contrasena) form.append('contrasena', opciones.contrasena);
+      form.append('usarNombreComoClave', opciones.usarNombreComoClave ? 'true' : 'false');
+    }
+    const ruta = concepto === 'soat' ? 'soat-manual' : 'impuesto-manual';
+    return api.post<ResultadoRegistroManual>(`/flito/tramites/${encodeURIComponent(tramiteId)}/${ruta}`, form);
+  },
+};
+
+/** `codigo` que el API puso en el rechazo de un registro manual (o de la lectura de un PDF protegido); `null` si no hay. */
+export function codigoDeError(e: unknown): string | null {
+  if (!(e instanceof ApiError)) return null;
+  const d = e.rawDetails as { codigo?: unknown; code?: unknown } | null | undefined;
+  if (typeof d?.codigo === 'string') return d.codigo;
+  return typeof d?.code === 'string' ? d.code : null;
+}
 
 /** Cuerpo de rechazo de las rutas de cambio (la UI decide por `codigo`, nunca por `error`). `null` si no es un `ApiError`. */
 export function errorCambioSoporte(e: unknown): (Partial<ErrorCambioSoporte> & { status: number }) | null {

@@ -218,6 +218,11 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // `accion.tramites.cambiar_soportes`, solo `admin`); no se siembra.
       'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/reemplazar',
       'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/eliminar',
+      // Bug #15126: `tramites.soportes.registrar_manual` nace en el árbol (0375;
+      // `accion.tramites.registrar_soportes_manual`, solo `admin`); no se siembra.
+      'flito-tramites/flito-tramites.routes.ts POST /:id/soat-manual',
+      'flito-tramites/flito-tramites.routes.ts POST /:id/impuesto-manual',
+
       // HU #13945: `clients.clientes.estado` nace absorbida por la acción exclusiva del Administrador
       // `accion.clientes.activar_desactivar`; la siembra la 0255 (solo `admin`), no el seed plano.
       'clients/clients.routes.ts GET /:id/impacto',

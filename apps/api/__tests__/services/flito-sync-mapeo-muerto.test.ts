@@ -102,10 +102,10 @@ describe('escribirTramite — gancho del descarte', () => {
 
 describe('D3a — condiciones del rearranque', () => {
   const compania = { id: 10, active: true, soatAutogestionable: false } as never;
-  it('puedeArrancar: estado que habilita soportes (Asignado, Entregado, Aprobado) + compañía activa + organismo + no retenido', () => {
+  it('puedeArrancar: estado que habilita soportes (solo Asignado, Bug #15126) + compañía activa + organismo + no retenido', () => {
     expect(sync.puedeArrancar('Asignado', compania, '05001', false)).toBe(true);
-    expect(sync.puedeArrancar('Entregado', compania, '05001', false)).toBe(true);
-    expect(sync.puedeArrancar('Aprobado', compania, '05001', false)).toBe(true);
+    expect(sync.puedeArrancar('Entregado', compania, '05001', false)).toBe(false);
+    expect(sync.puedeArrancar('Aprobado', compania, '05001', false)).toBe(false);
     expect(sync.puedeArrancar('Anulado', compania, '05001', false)).toBe(false);
     expect(sync.puedeArrancar('Rechazado', compania, '05001', false)).toBe(false);
     expect(sync.puedeArrancar('Borrador', compania, '05001', false)).toBe(false);

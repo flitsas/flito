@@ -11,6 +11,8 @@ import GradientButton from '../../flit/GradientButton';
 
 interface Seleccion {
   n: number;
+  /** Bug #15126: marcadas que no están en la página visible (otra página o fuera del filtro actual). */
+  fuera?: number;
   /** Marcadas que admiten «Solicitar …» (SOAT/impuestos: estado que habilita soportes). */
   nSoportes: number;
   /** De esas, las que no excluye la condición del impuesto (`impuestoExcluidoPorCondicion`, Épica #14713). */
@@ -30,7 +32,7 @@ export default function BarraTablaTramites({ seleccion }: {
   seleccion: Seleccion | null;
 }) {
   if (!seleccion || seleccion.n <= 0) return null;
-  const { n, nSoportes, nImpuestos } = seleccion;
+  const { n, nSoportes, nImpuestos, fuera = 0 } = seleccion;
   const admiten = (k: number) => (k === 1 ? 'admite' : 'admiten');
   // `(2)` sin desajuste y `(2 de 3)` con él: el número va DENTRO del nombre accesible.
   const cuentaDe = (k: number) => (k < n ? `${k} de ${n}` : `${k}`);
@@ -40,7 +42,7 @@ export default function BarraTablaTramites({ seleccion }: {
   return (
     <div className="barra-tabla" data-modo="seleccion" data-testid="barra-tabla">
       <div className="barra-tabla__fila">
-        <span className="barra-tabla__cuenta">{n} {n === 1 ? 'seleccionado' : 'seleccionados'}</span>
+        <span className="barra-tabla__cuenta">{n} {n === 1 ? 'seleccionado' : 'seleccionados'}{fuera > 0 && ` · ${fuera} en otras páginas`}</span>
         {/* En teléfono (<sm) una columna: con «(k de n)» la rejilla de 2 del kit partía el rótulo en 2–3 líneas y la
             barra quedaba con tres alturas. A una columna cada acción cabe en una línea, todas a la misma altura. */}
         <div className="barra-tabla__acciones max-sm:grid-cols-1">

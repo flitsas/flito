@@ -89,7 +89,8 @@ describe('flito-impuestos — envío atómico y estados', () => {
 
   it('enviar (operaciones) → pendiente→en_gestion atómico, responde enviados', async () => {
     // Épica #14713: la fila bloqueada trae la condición; con factura y sin moto/servicio público → habilitado.
-    const txSelect = vi.fn().mockReturnValue(chain([{ id: UUID, facturaVentaFlitId: 'FV-1' }])); // FOR UPDATE SKIP LOCKED
+    // Bug #15126: y solo se envía el trámite en «Asignado» (`flitEstado`).
+    const txSelect = vi.fn().mockReturnValue(chain([{ id: UUID, facturaVentaFlitId: 'FV-1', flitEstado: 'Asignado' }])); // FOR UPDATE SKIP LOCKED
     const txUpdate = vi.fn().mockReturnValue(chain([]));
     const txInsert = vi.fn().mockReturnValue(chain([])); // audit
     transactionMock.mockImplementation(async (cb: (tx: unknown) => unknown) => cb({ select: txSelect, update: txUpdate, insert: txInsert }));

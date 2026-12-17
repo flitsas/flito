@@ -37,6 +37,7 @@ import { bloqueDireccionDetalle, direccionFlitDe } from './flito-impuestos.direc
 import { bloqueDatosDocumentoFacturaDetalle } from './flito-impuestos.documento-factura.js';
 import { envioDeImpuesto, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 import { bolsaAlReversarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 import { conceptoAdquirido } from '../flito-adquirido.js';
@@ -729,8 +730,11 @@ async function auditEnTx(tx: Tx, ctx: ImpuestoCtx, resourceId: string, detail: s
   await tx.insert(auditLogs).values({ userId: ctx.userId, userEmail: ctx.username, action: 'update', resource: 'flito_impuesto', resourceId, detail });
 }
 
-/** `excluidos` (Épica #14713): `pendiente` bloqueados que la condición dejó fuera; `id` = el del impuesto. */
-export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[]; excluidos: ImpuestoExcluido[] }
+/**
+ * `excluidos` (Épica #14713): `pendiente` bloqueados que la condición dejó fuera; `id` = el del impuesto.
+ * `fueraDeAsignado` (Bug #15126): `pendiente` cuyo trámite ya no está en Asignado; se omiten (ni enviados ni «ya enviados»).
+ */
+export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[]; excluidos: ImpuestoExcluido[]; fueraDeAsignado: string[] }
 
 /**
  * Envía impuestos al gestor del organismo: Pendiente → En gestión. Solo Operaciones. Atómico
@@ -745,10 +749,10 @@ export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[]; excl
  * `OF flito_impuestos`: los joins con `flito_tramites` y `vehicles` solo leen, no bloquean.
  */
 export async function enviarAlGestor(ids: string[], ctx: ImpuestoCtx, gestionOperaciones = false): Promise<ResultadoEnvio> {
-  if (ids.length === 0) return { enviados: [], yaEnviados: [], excluidos: [] };
+  if (ids.length === 0) return { enviados: [], yaEnviados: [], excluidos: [], fueraDeAsignado: [] };
   await exigirImpuestosPropios(ids, ctx); // HU #13426 (AC3): un id ajeno → 403 y no se envía nada
-  const { enviados, excluidos, porAnalizar } = await db.transaction(async (tx) => {
-    const bloqueados = await tx.select({ id: flitoImpuestos.id, analizadoEn: flitoImpuestos.analizadoEn, ...CAMPOS_CONDICION })
+  const { enviados, excluidos, porAnalizar, fueraDeAsignado } = await db.transaction(async (tx) => {
+    const bloqueados = await tx.select({ id: flitoImpuestos.id, analizadoEn: flitoImpuestos.analizadoEn, flitEstado: flitoTramites.flitEstado, ...CAMPOS_CONDICION })
       .from(flitoImpuestos)
       .innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
       .innerJoin(flitoTramites, eq(flitoImpuestos.tramiteId, flitoTramites.id))
@@ -756,14 +760,17 @@ export async function enviarAlGestor(ids: string[], ctx: ImpuestoCtx, gestionOpe
       .where(and(inArray(flitoImpuestos.id, ids), eq(flitoImpuestos.estado, EstadoImpuesto.PENDIENTE), FRONTERA_AUTOGESTION_IMP))
       .for('update', { of: flitoImpuestos, skipLocked: true });
     const fuera: ImpuestoExcluido[] = [];
+    const sinAsignar: string[] = [];
     const locked: { id: string; analizadoEn: Date | null }[] = [];
     for (const r of bloqueados) {
+      // Bug #15126: solo se pide en Asignado; el resto se omite y se cuenta aparte, sin pasar por la condición.
+      if (!habilitaSoportes(r.flitEstado)) { sinAsignar.push(r.id); continue; }
       const { condicion, motivo } = condicionDeFila(r);
       if (condicion === 'habilitado' || !motivo) locked.push({ id: r.id, analizadoEn: r.analizadoEn });
       else fuera.push({ id: r.id, condicion, motivo });
     }
     const idsEnviados = locked.map((r) => r.id);
-    if (idsEnviados.length === 0) return { enviados: [] as string[], excluidos: fuera, porAnalizar: [] as string[] };
+    if (idsEnviados.length === 0) return { enviados: [] as string[], excluidos: fuera, porAnalizar: [] as string[], fueraDeAsignado: sinAsignar };
     const ahora = new Date();
     await tx.update(flitoImpuestos).set({
       estado: EstadoImpuesto.SOLICITADO, enviadoPorId: ctx.userId, enviadoEn: ahora, updatedAt: ahora,
@@ -782,11 +789,11 @@ export async function enviarAlGestor(ids: string[], ctx: ImpuestoCtx, gestionOpe
       usuarioId: ctx.userId, usuarioEmail: ctx.username,
     })));
     // HU #12825 (AC1): `en_curso` en la misma transacción; el job se encola tras el commit.
-    return { enviados: idsEnviados, excluidos: fuera, porAnalizar: await marcarEnCursoEnTx(tx, locked, ahora) };
+    return { enviados: idsEnviados, excluidos: fuera, porAnalizar: await marcarEnCursoEnTx(tx, locked, ahora), fueraDeAsignado: sinAsignar };
   });
   encolarAnalisis(porAnalizar);
-  const idsExcluidos = new Set(excluidos.map((e) => e.id));
-  return { enviados, yaEnviados: ids.filter((id) => !enviados.includes(id) && !idsExcluidos.has(id)), excluidos };
+  const idsExcluidos = new Set([...excluidos.map((e) => e.id), ...fueraDeAsignado]);
+  return { enviados, yaEnviados: ids.filter((id) => !enviados.includes(id) && !idsExcluidos.has(id)), excluidos, fueraDeAsignado };
 }
 
 // ────────────── Traspaso de gestión: Operaciones ↔ gestor del organismo (HU #11155) ──────────────
