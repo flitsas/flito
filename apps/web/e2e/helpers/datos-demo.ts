@@ -383,6 +383,8 @@ function comprobante(i: number, p: Record<string, unknown>) {
     diferenciaAceptada: false, paginas: null, archivo: { nombre: `comprobante-demo-${i}.pdf`, contentType: 'image/svg+xml' },
     createdAt: '2026-10-21T13:30:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
     subidoPorNombre: NOMBRES_DEMO[2], aplicadoPorNombre: null, descartadoPorNombre: null,
+    // Épica #15147: origen de la carga (por defecto a mano; un comprobante demo llega por correo).
+    origenCarga: 'manual', correoRemitente: null, correoAsunto: null,
     ...p,
   };
 }
@@ -392,7 +394,8 @@ export const COMPROBANTES_DEMO = {
   items: [
     comprobante(1, {}),
     comprobante(2, { tipoDocumento: 'factura_soat', concepto: 'soat', valor: 485000, placaLeida: DATOS_DEMO.placas[1],
-      motivoPendiente: 'tipo_no_identificado', paginas: [3, 4] }),
+      motivoPendiente: 'tipo_no_identificado', paginas: [3, 4],
+      origenCarga: 'correo', correoRemitente: 'cobros.demo@ejemplo.test', correoAsunto: 'Factura SOAT del vehículo (demo)' }),
     comprobante(3, { tipoDocumento: null, esPago: null, concepto: null, valor: null, placaLeida: null,
       motivoPendiente: 'ocr_no_disponible', numeroDocumento: null, emisor: null }),
     comprobante(4, { estado: 'aplicado', motivoPendiente: null, aplicadoAutomaticamente: true, aplicadoEn: '2026-10-21T13:31:00.000Z',

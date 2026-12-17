@@ -1,6 +1,6 @@
 # Borrador — ficha de ayuda FLITO · Comprobantes desde Outlook
 
-> **Estado:** borrador listo para publicar en implementación (Épica #15147).  
+> **Estado:** publicada como `apps/web/src/content/ayuda/flito_comprobantes_outlook.md` (Épica #15147, PR 3/3); la ficha vigente manda sobre este borrador.  
 > **Destino al codear:** `apps/web/src/content/ayuda/flito_comprobantes_outlook.md` + entrada en `catalogo.ts` + `npm run ayuda:drflit -w apps/api`.  
 > **No** es producto todavía: no registrar en el catálogo hasta que exista la pantalla.  
 > **Tono:** usted (plantilla Dr. Flit). **Público:** Financiera / Administrador con el permiso de la pantalla.  

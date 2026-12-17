@@ -271,6 +271,7 @@ describe('AC6 — GET / (cola)', () => {
       diferenciaAceptada: false, sugerenciaConcepto: null, paginas: [2, 3], archivo: { nombre: 'lote.pdf', contentType: 'application/pdf' },
       createdAt: '2026-09-15T12:00:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
       subidoPorNombre: 'fin@flitsas.io', aplicadoPorNombre: null, descartadoPorNombre: null,
+      origenCarga: 'manual', correoRemitente: null, correoAsunto: null, // Épica #15147: origen NULL en BD → 'manual'
     });
     expect(item).not.toHaveProperty('extraccion');
     expect(item).not.toHaveProperty('extraccionDestino');
