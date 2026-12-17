@@ -782,7 +782,7 @@ export interface OpcionesRegistroManual { contrasena?: string; usarNombreComoCla
 /**
  * Bug #15126: registro MANUAL de contingencia desde el trámite (`POST /flito/tramites/:id/soat-manual` y
  * `/impuesto-manual`, multipart `archivo`). Deja el registro `pagado`. La UI decide por `codigo`
- * (`CodigoErrorRegistroManual`) con `errorRegistroManual`, nunca por el texto del error.
+ * (`CodigoErrorRegistroManual`) con `codigoDeError`, nunca por el texto del error.
  */
 export const registroManualApi = {
   registrar: (concepto: ConceptoRegistroManual, tramiteId: string, archivo: File, opciones: OpcionesRegistroManual = {}) => {
