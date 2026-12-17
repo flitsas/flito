@@ -250,6 +250,48 @@ describe.skipIf(!URL)('Bug #15068 — organismo autogestionado y recuperar movim
     expect(await movs(c.bolsaId!)).toHaveLength(1);
   });
 
+  it('E2 · alta ANTES de atar soporte (FK flito_soportes.impuesto_id; evita 500 en aplicar)', async () => {
+    const { eq } = await import('drizzle-orm');
+    const { flitoSoportes } = await import('../../src/db/schema.js');
+    const org = secretaria();
+    const c = await compania();
+    const t = await tramite(c.companiaId, org, 'FK001');
+    const sop = await soporteSueltos();
+    const ctxPago = { userId: USER, username: 'bug15068@flit.io', role: 'admin' };
+
+    // Sin fila: atar el soporte al UUID nuevo revienta la FK (el 500 que vimos en DEV).
+    const destinoPre = await duenos.comprobarDestinoPago(db, t, 'impuesto' as never, null);
+    await expect(sql`
+      UPDATE flito_soportes SET impuesto_id = ${destinoPre.fk.impuestoId!} WHERE id = ${sop}
+    `).rejects.toMatchObject({ code: '23503' });
+
+    await db.transaction(async (tx) => {
+      const enTx = await duenos.comprobarDestinoPago(tx, t, 'impuesto' as never, null);
+      expect(enTx.altaImpuesto).toBeDefined();
+      const impuestoId = enTx.fk.impuestoId!;
+
+      await duenos.asegurarAltaImpuesto(tx, enTx, ctxPago);
+      expect(enTx.altaImpuesto).toBeUndefined();
+      // Misma tx que la alta: el UPDATE del soporte ya ve la fila (contrato de aplicarEnTx).
+      await tx.update(flitoSoportes).set({ impuestoId }).where(eq(flitoSoportes.id, sop));
+
+      const pago = await duenos.pagarEnTx(tx, enTx, {
+        tramiteId: t,
+        soporteAplicadoId: sop,
+        extraccionDestino: { valorTotal: { valor: '41000', confianza: 1, confiable: true } },
+        motivo: null,
+        fechaPago: new Date(),
+        ctx: ctxPago,
+      });
+      expect(pago?.valorPagado).toBe('41000');
+    });
+
+    const [imp] = await sql`SELECT estado, valor_pagado FROM flito_impuestos WHERE tramite_id = ${t}`;
+    expect(imp).toMatchObject({ estado: 'pagado', valor_pagado: '41000.00' });
+    const [s] = await sql`SELECT impuesto_id FROM flito_soportes WHERE id = ${sop}`;
+    expect(s?.impuesto_id).toBeTruthy();
+  });
+
   it('F · recuperar incluye impuesto y derecho cuando la bolsa cubre ambos (no solo derecho)', async () => {
     const org = secretaria();
     const c = await compania(false);
