@@ -165,6 +165,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'clients', fichero: 'flito-clientes-360/flito-clientes-360.routes.ts' },
   // Épica #14911 (ADR-0061, PR b): informes a clientes (`exigirFuncion` por ruta, prefijo `informes.`).
   { modulo: 'informes', fichero: 'flito-informes/flito-informes.routes.ts' },
+  // Épica #15147 (ADR-0066): ingesta de comprobantes desde Outlook (`exigirFuncion` por ruta, prefijo `outlook_ingesta.`).
+  { modulo: 'outlook_ingesta', fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts' },
 ];
 
 /**

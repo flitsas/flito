@@ -264,6 +264,9 @@ export const PAGES = {
   // En «Finanzas» porque quien carga y asocia comprobantes es el área financiera; admin la recibe
   // como todas. La página nace con su migración de siembra (0198), como las dos anteriores.
   flito_comprobantes: 'Finanzas — Comprobantes',
+  // Épica #15147 (ADR-0066): conexión del buzón Outlook y remitentes de la ingesta de comprobantes. Sin fila en
+  // `ROLE_DEFAULT_PAGES`: `admin` la obtiene por `Object.keys(PAGES)`; el resto, desde el panel de permisos.
+  flito_comprobantes_outlook: 'Finanzas — Comprobantes desde Outlook',
   // Facturación electrónica (HU #11890): las CREDENCIALES de la integración — con qué usuario se
   // conecta FLITO a Siigo en cada ambiente, y la prueba de conexión.
   //
@@ -359,7 +362,7 @@ export const PAGE_GROUPS: { label: string; pages: PageSlug[] }[] = [
   // aparece arriba en «Operaciones». Hasta el Feature #11912 la misma clave salía en los dos
   // grupos —una rareza que nadie sabía explicar— porque el portal la tenía prestada.
   { label: 'FLITO (SOAT e Impuestos)', pages: ['flito_tramites', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_envios', 'flito_envios_config', 'flito_clientes_360', 'flito_informes', 'flito_informes_modelos', 'flito_logistica', 'flito_logistica_ruta', 'flito_bolsas', 'flito_comparendos', 'flito_conciliacion'] },
-  { label: 'Finanzas', pages: ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'siigo_parametrizacion', 'siigo_operacion', 'flito_tarifas', 'flito_servicios_adicionales', 'flito_comprobantes'] },
+  { label: 'Finanzas', pages: ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'siigo_parametrizacion', 'siigo_operacion', 'flito_tarifas', 'flito_servicios_adicionales', 'flito_comprobantes', 'flito_comprobantes_outlook'] },
   { label: 'Torre de Control', pages: ['torre_360', 'torre_comercial', 'torre_operativa', 'torre_financiera', 'torre_explorador', 'torre_detalle', 'torre_productos', 'torre_logistica'] },
   { label: 'Administración', pages: ['users', 'privacy', 'siigo_credenciales', 'roles_permisos', 'admin_rendimiento', 'torre_umbrales', 'ia_consumo', 'procesos_automaticos'] },
 ];
