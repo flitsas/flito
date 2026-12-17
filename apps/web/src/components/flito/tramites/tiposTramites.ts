@@ -96,8 +96,10 @@ export function motivoFueraDeLote(f: TramiteFila): MotivoDescarteLote | null {
   if (f.vigenciaTramite !== 'vigente' || !f.asignado) return 'no_asignado';
   if (!f.asignadoDesde) return 'flit2_no_asignado';
   if (f.lote.abierto) return 'en_lote_abierto';
-  if (!f.soatResuelto) return 'soat_pendiente';
-  if (!f.impuestosResueltos) return 'impuesto_pendiente';
+  // Bug #15143: `soatResuelto`/`impuestosResueltos` siguen siendo «pagado» (semáforo de la bandeja); para el lote basta
+  // «solicitado». Sin esto, un SOAT solicitado se rotulaba «SOAT sin solicitar» aunque lo que faltara fuera el impuesto.
+  if (!f.soatResuelto && f.soat?.estado !== 'solicitado') return 'soat_pendiente';
+  if (!f.impuestosResueltos && f.impuesto?.estado !== 'solicitado') return 'impuesto_pendiente';
   return 'sin_concepto_flito';
 }
 
