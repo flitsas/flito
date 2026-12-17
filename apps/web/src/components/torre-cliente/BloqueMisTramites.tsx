@@ -11,7 +11,7 @@
 //   (`useSeleccionPeriodo`) reemplaza la selección con hasta 300 trámites del API; tras la descarga, si el servidor
 //   declara faltantes (cabeceras), el aviso persistente lleva las cifras; si todo entró, un toast corto.
 // - Ley 1581 / AGENTS §14: token y placa solo en el body (los pone `lib/torreClientePublica.ts`).
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import {
   TAMANOS_PAGINA_TORRE_CLIENTE,
   ZIP_SOPORTES_MAX_REGISTROS,
@@ -57,6 +57,23 @@ function Soportes({ fila, alDescargar }: { fila: TramiteTorreCliente; alDescarga
     <div className="flex min-w-0 flex-wrap justify-end gap-2 lg:justify-start">
       {chipsDeFila(fila).map((c) => <ChipSoporte key={c.s.id} fila={fila} chip={c} alDescargar={alDescargar} />)}
     </div>
+  );
+}
+
+/**
+ * Aviso con una acción debajo del texto en móvil (con la acción como hermana del texto, `InlineAlert` la deja en una
+ * columna de ~90 px y el mensaje se parte palabra por palabra a 375 px) y a su derecha desde `sm`.
+ */
+function AvisoConAccion({ tono, etiqueta, alPulsar, children }: {
+  tono: 'info' | 'warn' | 'danger'; etiqueta: string; alPulsar: () => void; children: ReactNode;
+}) {
+  return (
+    <InlineAlert tono={tono}>
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0">{children}</div>
+        <button type="button" className={claseBoton('secondary', 'sm', 'shrink-0')} onClick={alPulsar}>{etiqueta}</button>
+      </div>
+    </InlineAlert>
   );
 }
 
@@ -323,14 +340,14 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
               </GradientButton>
             </div>
             {todosPeriodo.error && (
-              <InlineAlert tono="danger" accion={<button type="button" className={claseBoton('secondary', 'sm')} onClick={() => { void todosPeriodo.seleccionar(); }}>Reintentar</button>}>
+              <AvisoConAccion tono="danger" etiqueta="Reintentar" alPulsar={() => { void todosPeriodo.seleccionar(); }}>
                 {todosPeriodo.error}
-              </InlineAlert>
+              </AvisoConAccion>
             )}
             {todosPeriodo.aviso && (
-              <InlineAlert tono={todosPeriodo.aviso.tono} accion={<button type="button" className={claseBoton('secondary', 'sm')} onClick={todosPeriodo.cerrarAviso}>Cerrar aviso</button>}>
+              <AvisoConAccion tono={todosPeriodo.aviso.tono} etiqueta="Cerrar aviso" alPulsar={todosPeriodo.cerrarAviso}>
                 <span data-testid="aviso-seleccion-periodo">{todosPeriodo.aviso.texto}</span>
-              </InlineAlert>
+              </AvisoConAccion>
             )}
             <div className="tabla-wrap" data-kit="tabla" data-modo="tarjetas">
               <table className="w-full text-sm" aria-label={`Mis trámites, ${rangoCorto(rango)}`} data-testid="tabla-mis-tramites">
@@ -403,9 +420,9 @@ export default function BloqueMisTramites({ token, rango, tituloRef, cargarYa, a
         {aviso && <InlineAlert tono="info">{aviso}</InlineAlert>}
         <p className="sr-only" aria-live="polite">{aviso ?? todosPeriodo.anuncio}</p>
         {avisoZip && (
-          <InlineAlert tono="warn" accion={<button type="button" className={claseBoton('secondary', 'sm')} onClick={() => setAvisoZip(null)}>Cerrar aviso</button>}>
+          <AvisoConAccion tono="warn" etiqueta="Cerrar aviso" alPulsar={() => setAvisoZip(null)}>
             <span data-testid="aviso-zip">{avisoZip}</span>
-          </InlineAlert>
+          </AvisoConAccion>
         )}
         {cuerpo}
         {sel.size > 0 && (
