@@ -71,7 +71,7 @@ import {
 import { registrarCambio } from '../../shared/historial/estado-historial.js';
 import {
   CampoImpuesto, CARGA_MASIVA_ARCHIVOS_POR_PETICION, CodigoErrorCargaPorFase, CodigoErrorReciboCaja, EstadoImpuesto, ESTADO_IMPUESTO_LABEL,
-  FaseRecibo, FlujoRevision, MotivoRevision, TipoSoporte, type ExtraccionImpuesto, type ResultadoReciboCaja,
+  FaseRecibo, FlujoRevision, ModalidadOrganismo, MotivoRevision, TipoSoporte, type ExtraccionImpuesto, type ResultadoReciboCaja,
   type RespuestaCargaPorFase,
 } from '@operaciones/shared-types';
 import {
@@ -621,6 +621,36 @@ async function marcarLiquidado(tx: Tx, cand: Candidato, extraccion: ExtraccionIm
  * |pagado - liquidado| supera la tolerancia de la compañía, se MARCA para revisión (marcadoPorDiferencia)
  * pero NO bloquea el pago. El valor se guarda siempre (lo consume Liquidaciones).
  */
+/**
+ * Bug #15068 residual: alta de `flito_impuestos` en la misma tx del apply cuando no había fila
+ * (FLITO no gestiona: organismo autogestionado y/o compañía; Épica #14713). Vive en el módulo dueño
+ * para que comprobantes no escriba destinos (AC6 HU #12630). No habilita solicitud ni registro manual.
+ */
+export async function altaImpuestoAlAplicar(
+  tx: Tx,
+  cand: Pick<Candidato, 'impuestoId' | 'tramiteId' | 'organismoCodigo' | 'companiaId'>,
+  modalidad: ModalidadOrganismo,
+  ctx: Pick<ImpuestoCtx, 'userId' | 'username'>,
+): Promise<void> {
+  await tx.insert(flitoImpuestos).values({
+    id: cand.impuestoId,
+    tramiteId: cand.tramiteId,
+    estado: EstadoImpuesto.SOLICITADO,
+    organismoCodigo: cand.organismoCodigo,
+    companiaId: cand.companiaId,
+    modalidadAplicada: modalidad,
+  });
+  await registrarCambio(tx, {
+    concepto: 'impuesto',
+    registroId: cand.impuestoId,
+    estadoAnterior: null,
+    estadoNuevo: EstadoImpuesto.SOLICITADO,
+    motivo: 'Alta al aplicar comprobante (sin gestión FLITO; Bug #15068).',
+    usuarioId: ctx.userId,
+    usuarioEmail: ctx.username,
+  });
+}
+
 /**
  * La ÚNICA vía a `pagado` de un impuesto por documento (ADR-0018 §4, D1 de la Épica #12245): carga
  * masiva, recibo de caja y comprobantes universales (HU #12630) pasan por aquí. Escribe estado,
