@@ -326,6 +326,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // piden `tramites.lotes.generar`; listado, detalle e ítems, `tramites.lotes.ver`.
       ['tramites.lotes.generar', 3], ['tramites.lotes.ver', 3],
       ['tramites.sincronizacion.configurar', 2], ['tramites.soportes.cambiar', 2],
+      ['tramites.soportes.registrar_manual', 2], // Bug #15126: POST /:id/soat-manual y POST /:id/impuesto-manual de trámites (nace en el árbol)
       ['tramites.tramite.ver_soportes', 2],
       ['tramites.vistas_columnas.administrar', 2],
       ['usuarios.usuario.listar', 2],

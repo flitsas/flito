@@ -23,6 +23,17 @@ function Linea({ tono, children }: { tono: ChipTone; children: ReactNode }) {
   );
 }
 
+/** Bug #15126: frase propia (no la de «no vigente»): el trámite está vivo, pero solo se solicita con el trámite Asignado. */
+function FueraDeAsignado({ n }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <Linea tono="warning">
+      {n} no se solicitaron porque su trámite ya no está en Asignado: solo se solicita con el trámite Asignado.
+      Si falta el comprobante, regístralo manualmente desde el detalle del trámite.
+    </Linea>
+  );
+}
+
 /** Épica #14707 §6 (lote parcial): la segunda frase, la misma en SOAT, impuestos y entrega. */
 function NoVigentes({ n, verbo = 'no se enviaron' }: { n?: number; verbo?: string }) {
   if (!n) return null;
@@ -30,7 +41,7 @@ function NoVigentes({ n, verbo = 'no se enviaron' }: { n?: number; verbo?: strin
 }
 
 function DetalleSoat({ r }: { r: ResSoat }) {
-  const vacio = !r.enviados && !r.yaEnviados && !r.autogestionados && !r.sinRegistro;
+  const vacio = !r.enviados && !r.yaEnviados && !r.autogestionados && !r.sinRegistro && !r.fueraDeAsignado;
   return (
     <div className="space-y-1.5">
       {r.enviados > 0 && <Linea tono="success">{r.enviados} SOAT enviado(s): pasan a «En adquisición».</Linea>}
@@ -38,6 +49,7 @@ function DetalleSoat({ r }: { r: ResSoat }) {
       {r.autogestionados > 0 && <Linea tono="neutral">{r.autogestionados} no llevan SOAT: su compañía lo autogestiona.</Linea>}
       {r.sinRegistro > 0 && <Linea tono="neutral">{r.sinRegistro} sin registro de SOAT todavía.</Linea>}
       <NoVigentes n={r.noVigentes} />
+      <FueraDeAsignado n={r.fueraDeAsignado} />
       {vacio && <Linea tono="neutral">Ningún trámite tenía SOAT por enviar.</Linea>}
     </div>
   );
@@ -49,7 +61,7 @@ function DetalleImpuestos({ r }: { r: ResImpuestos }) {
   const noAplica = r.noAplica ?? 0;
   const verificar = r.verificar ?? 0;
   const sinFactura = r.sinFactura ?? 0;
-  const vacio = !r.enviados && !r.yaEnviados && !r.noEnviables && !noAplica && !verificar && !sinFactura;
+  const vacio = !r.enviados && !r.yaEnviados && !r.noEnviables && !noAplica && !verificar && !sinFactura && !r.fueraDeAsignado;
   return (
     <div className="space-y-1.5">
       {r.enviados > 0 && <Linea tono="success">{r.enviados} impuesto(s) enviado(s): pasan a «Solicitado».</Linea>}
@@ -59,6 +71,7 @@ function DetalleImpuestos({ r }: { r: ResImpuestos }) {
       {verificar > 0 && <Linea tono="warning">{verificar} por verificar: falta un cilindraje válido de la moto en FLIT.</Linea>}
       {sinFactura > 0 && <Linea tono="warning">{sinFactura} sin factura de venta: se envían cuando FLIT la tenga.</Linea>}
       <NoVigentes n={r.noVigentes} />
+      <FueraDeAsignado n={r.fueraDeAsignado} />
       {vacio && <Linea tono="neutral">Ningún trámite tenía impuesto por enviar.</Linea>}
     </div>
   );
