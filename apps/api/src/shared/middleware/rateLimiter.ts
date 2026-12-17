@@ -675,6 +675,23 @@ export const novedadesTramitesLimiter = rateLimit({
 });
 
 /**
+ * Bug #15126 — carga MANUAL de contingencia de SOAT / impuesto desde un trámite
+ * (`POST /api/flito/tramites/:id/soat-manual` y `/:id/impuesto-manual`). Cada petición gasta una lectura OCR y mueve
+ * dinero (descuenta la bolsa), así que lleva su propio cupo: 30 cada 10 minutos por usuario. Va DETRÁS de
+ * `exigirFuncion` (quien no tiene la función no gasta cupo). Llave y store propios.
+ */
+export const registroManualTramiteLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-tramites-registro-manual:'),
+  handler: frenoConRastro('flito-tramites-registro-manual'),
+  message: { error: 'Demasiados registros manuales seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:flito-tramites-registro-manual:'),
+});
+
+/**
  * HU #13836 (Feature #13834) — consultas de gestión de Dr. Flit (`POST /api/flito/<modulo>/buscar`): 40 / min
  * por usuario, UNA bolsa compartida por los cuatro módulos (una consulta completa son hasta 4 POST, así que
  * 40 ≈ 10 consultas por minuto). Va DETRÁS de `exigirFuncion` (quien no tiene la función no gasta cupo).

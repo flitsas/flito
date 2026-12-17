@@ -57,6 +57,7 @@ export * from './flito-estados.js';
 export * from './flito-tramite-vigencia.js';
 // Épica #14783 (ADR-0052): reemplazar o eliminar un soporte y conservar el anterior como evidencia.
 export * from './flito-soportes-cambio.js';
+export * from './flito-registro-manual.js';
 // Épica #14596 (ADR-0055): «adquirido» (el RUNT confirma la compra) separado de «valor pagado».
 export * from './flito-adquirido.js';
 export * from './flito-avisos.js';

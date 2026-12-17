@@ -61,15 +61,33 @@ export interface TramiteFila {
   /** Entrada a «Asignado» en FLIT 2 (ISO); null si hoy no está en Asignado. */
   asignadoDesde?: string | null;
 }
-// Estados FLIT en los que se solicitan y cargan SOAT e impuestos (Épica #14596, bloque 3). Única fuente de
-// `puedeSolicitarSoportes`; ningún componente repite la lista. Anulado y Rechazado quedan fuera.
-export const ESTADOS_HABILITAN_SOPORTES: readonly string[] = ['asignado', 'entregado', 'aprobado'];
+// Estados FLIT en los que se SOLICITAN SOAT e impuestos (Épica #14596; Bug #15126: solo `Asignado`). Única fuente de
+// `puedeSolicitarSoportes`; ningún componente repite la lista. Espejo de `ESTADOS_FLIT_CON_SOPORTES` del API.
+export const ESTADOS_HABILITAN_SOPORTES: readonly string[] = ['asignado'];
+// Bug #15126: estados en los que se admite la CARGA manual de contingencia (el registro queda pagado, sin solicitud).
+// Espejo de `ESTADOS_FLIT_ADMITEN_CARGA` del API. Anulado y Rechazado quedan fuera.
+export const ESTADOS_ADMITEN_CARGA_SOPORTES: readonly string[] = ['asignado', 'entregado', 'aprobado'];
 const normalizarEstado = (estado: string) => estado.toLowerCase().replace(/\s+/g, '');
 export const habilitaSoportes = (estado: string) => ESTADOS_HABILITAN_SOPORTES.includes(normalizarEstado(estado));
+export const admiteCargaSoportes = (estado: string) => ESTADOS_ADMITEN_CARGA_SOPORTES.includes(normalizarEstado(estado));
 
 // SOAT e impuestos: vigente (Épica #14707), estado que habilita soportes y con empresa + secretaría emparejadas.
 export const puedeSolicitarSoportes = (f: TramiteFila) =>
   f.vigenciaTramite === 'vigente' && habilitaSoportes(f.estado) && f.empresaExiste && f.secretariaEmparejada;
+
+// Bug #15126: carga manual de contingencia — vigente, estado que admite carga y con empresa + secretaría emparejadas.
+export const puedeRegistrarManual = (f: TramiteFila) =>
+  f.vigenciaTramite === 'vigente' && admiteCargaSoportes(f.estado) && f.empresaExiste && f.secretariaEmparejada;
+
+// Bug #15126: qué se ofrece registrar a mano. Solo si no hay registro o sigue `pendiente` (uno ya solicitado o pagado
+// no se pisa: el API contesta `ya_registrado`) y la compañía no lo autogestiona (salvo excepción desbloqueada).
+const autogestionBloquea = (autogestionado: boolean, f: TramiteFila, concepto: string) =>
+  autogestionado && !f.excepcionesAutogestion.includes(concepto);
+export const soatRegistrableManual = (f: TramiteFila) =>
+  puedeRegistrarManual(f) && (f.soat === null || f.soat.estado === 'pendiente') && !autogestionBloquea(f.soatAutogestionado, f, 'soat');
+export const impuestoRegistrableManual = (f: TramiteFila) =>
+  puedeRegistrarManual(f) && (f.impuesto === null || f.impuesto.estado === 'pendiente')
+  && !autogestionBloquea(f.impuestosAutogestionado, f, 'impuesto') && !f.impuestosAutogestionadoOrganismo;
 
 // Épica #14713, regla 11: impuesto `pendiente` que no se solicita por su condición («No aplica», «Verificar»,
 // «Sin factura»). La fila sigue marcable; solo deja de sumar en «Solicitar Impuestos (k de n)». Todo lo demás
@@ -104,11 +122,13 @@ export function motivoFueraDeLote(f: TramiteFila): MotivoDescarteLote | null {
 export interface HistorialItem { id: string; campo: string; valorAnterior: string | null; valorNuevo: string | null; origen: string; usuarioNombre: string | null; creadoEn: string }
 
 // Épica #14707: `noVigentes` = trámites del lote que FLIT anuló o revocó (subconjunto de los no enviados).
-export interface ResSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number; noVigentes?: number }
+// Bug #15126: `fueraDeAsignado` = trámites omitidos porque ya no están en «Asignado» (opcional: la web puede llegar
+// antes que el API y una respuesta sin el campo no cuenta ninguno).
+export interface ResSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number; noVigentes?: number; fueraDeAsignado?: number }
 // Épica #14713: `noAplica` / `verificar` / `sinFactura` salen de `noEnviables` (que ya no los cuenta); `excluidos`
 // los nombra uno a uno (id = trámite).
 export interface ResImpuestos {
-  enviados: number; yaEnviados: number; noEnviables: number; noVigentes?: number;
+  enviados: number; yaEnviados: number; noEnviables: number; noVigentes?: number; fueraDeAsignado?: number;
   noAplica: number; verificar: number; sinFactura: number; excluidos: ImpuestoExcluido[];
 }
 export type Resultado =

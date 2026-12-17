@@ -431,6 +431,9 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/tramites/solicitar-ambos',                                 'filtra'],
   ['POST /api/flito/tramites/:id/desbloquear-autogestion',                     'filtra'],
   ['POST /api/flito/tramites/:id/revocar-autogestion',                         'filtra'],
+  // Bug #15126: carga manual de contingencia (stub de contrato; API-B la implementa con `exigirTramitesPropios`).
+  ['POST /api/flito/tramites/:id/soat-manual',                                 'filtra'],
+  ['POST /api/flito/tramites/:id/impuesto-manual',                             'filtra'],
   ['GET /api/flito/tablero',                                                   'filtra'],
   // HU #14351: catálogo de motivos, montado con `conAlcance` antes del router general. El GET no lleva PII.
   ['GET /api/flito/logistica/motivos-llegada',                                 'soloSinEnlaceOProveedor'],

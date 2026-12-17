@@ -18,7 +18,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { AbrirTramiteState } from '../components/flito/EnlaceTramite';
-import type { ListadoLotes } from '@operaciones/shared-types';
+import { ZIP_SOPORTES_MAX_REGISTROS, type ConceptoRegistroManual, type ListadoLotes } from '@operaciones/shared-types';
+import { useSeleccionFilas } from '../hooks/useSeleccionFilas';
 import { api, ApiError, esTramiteNoVigente } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { vacioConEnlace } from '../lib/copyEnlace';
@@ -42,6 +43,8 @@ import CabeceraTramites from '../components/flito/tramites/CabeceraTramites';
 import { useVistasColumnas } from '../components/flito/vistas-columnas/useVistasColumnas';
 import PanelColumnas from '../components/flito/vistas-columnas/PanelColumnas';
 import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistasColumnas';
+import AvisoSeleccionPersistente from '../components/flito/AvisoSeleccionPersistente';
+import DialogoRegistroManual from '../components/flito/tramites/DialogoRegistroManual';
 import ModalResultado from '../components/flito/tramites/ModalResultadoTramites';
 import { DialogoProveedor, ModalCrearEmpresa, ModalCrearTramiteDemo, ModalDesbloqueo } from '../components/flito/tramites/ModalesTramite';
 import {
@@ -56,6 +59,9 @@ import { useDetalleTramite } from '../components/flito/tramites/detalle/useDetal
 // Listado paginado en servidor: se piden PAGE_SIZE filas por página con los filtros aplicados en SQL.
 const PAGE_SIZE = 50;
 interface Paginado { items: TramiteFila[]; total: number; page: number; pageSize: number; marca: string }
+
+/** Función de módulo (identidad estable) para `useSeleccionFilas`. */
+const idTramite = (f: TramiteFila) => f.tramiteId;
 
 type AccionBandeja = 'soat' | 'impuestos' | 'ambos';
 const QUE_ACCION: Record<AccionBandeja, { modal: string; toast: string; muerto: string }> = {
@@ -88,7 +94,9 @@ export default function FlitoTramites() {
   const [lotesOpc, setLotesOpc] = useState<{ id: string; codigo: string }[]>([]);
 
   const f = useFiltrosTramites();
-  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  // Bug #15126: la selección guarda FILAS y sobrevive a paginar, buscar y filtrar. El tope es el del ZIP de soportes (el
+  // único endpoint con tope que consume la selección); «Solicitar …» no tiene tope en el servidor, así que el del ZIP lo cubre.
+  const seleccion = useSeleccionFilas<TramiteFila>({ idDe: idTramite, limite: ZIP_SOPORTES_MAX_REGISTROS });
   const [data, setData] = useState<TramiteFila[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -108,6 +116,8 @@ export default function FlitoTramites() {
   const tablaRef = useRef<HTMLDivElement>(null);
   const [crearEmpresa, setCrearEmpresa] = useState<TramiteFila | null>(null);
   const [desbloqueo, setDesbloqueo] = useState<TramiteFila | null>(null);
+  // Bug #15126: carga manual de contingencia (SOAT o impuesto) desde el detalle.
+  const [manual, setManual] = useState<{ concepto: ConceptoRegistroManual; tramiteId: string; idFlit: string } | null>(null);
   const [crearDemo, setCrearDemo] = useState(false); // trámite DEMO (pruebas de Logística)
   const [factura, setFactura] = useState<TramiteFila | null>(null);
   const [soportesDe, setSoportesDe] = useState<{ tramiteId: string; idFlit: string; placa: string | null } | null>(null);
@@ -128,21 +138,20 @@ export default function FlitoTramites() {
   }, [data, pedido?.tramiteId]);
 
   // HU #13684: el sondeo se pausa con cualquier diálogo propio abierto o una acción en curso.
-  const nov = useNovedadesTramites(!!(dialogo || resultado || factura || soportesDe || desbloqueo || crearEmpresa || crearDemo || det.actual) || enProceso, tablaRef);
+  const nov = useNovedadesTramites(!!(dialogo || resultado || factura || soportesDe || desbloqueo || crearEmpresa || crearDemo || det.actual || manual) || enProceso, tablaRef);
   // Cualquier cambio de filtro/búsqueda vuelve a la página 1 (evita quedar en una página vacía).
   useEffect(() => { setPage(1); }, [f.clave]);
 
   // Carga la página actual con todos los filtros aplicados en SQL. Su `marca` es la línea base del aviso de
-  // novedades (HU #13684); si viene de «Ver», la selección se conserva.
+  // novedades (HU #13684). Bug #15126: la selección ya no se vacía aquí (sobrevive a paginar, buscar y filtrar).
   useEffect(() => {
-    const deVer = nov.iniciarCarga(); setErrorListado(false); setCargando(true); if (!deVer) setSeleccion(new Set());
+    const deVer = nov.iniciarCarga(); setErrorListado(false); setCargando(true);
     const q = f.query(page, PAGE_SIZE);
     api.get<Paginado>(`/flito/tramites?${q}`)
       .then((r) => {
         const ultima = Math.max(1, Math.ceil(r.total / PAGE_SIZE));
         if (page > ultima) { if (deVer) nov.ver(); setPage(ultima); return; } // la página dejó de existir
         nov.fijarBase(r.marca, r.items.map((i) => i.tramiteId), q, deVer); setData(r.items); setTotal(r.total);
-        if (deVer) setSeleccion((s) => new Set(r.items.map((i) => i.tramiteId).filter((id) => s.has(id))));
         setCargando(false);
       })
       .catch(() => { nov.falloCarga(); setErrorListado(true); setCargando(false); });
@@ -171,6 +180,10 @@ export default function FlitoTramites() {
       .catch(() => setEmpresasOpc([]));
   }, [sinEnlace, recarga]);
 
+  // Las filas marcadas que reaparecen traen su estado nuevo (la barra decide por él, p. ej. tras una solicitud).
+  const { reconciliar } = seleccion;
+  useEffect(() => { if (data) reconciliar(data); }, [data, reconciliar]);
+
   const filas = data ?? [];
   const vivas = filas.filter((x) => x.vigenciaTramite === 'vigente');
   const totalPaginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -179,13 +192,13 @@ export default function FlitoTramites() {
    * Lo MARCADO y lo ACCIONABLE no son lo mismo (HU #11910, AC1): `ids()` es lo que se descarga (aplica a
    * todas); «Solicitar …» recibe `idsSoportes()` (estado que habilita soportes, Épica #14596).
    */
-  const ids = () => [...seleccion];
-  const seleccionSoportes = filas.filter((x) => seleccion.has(x.tramiteId) && puedeSolicitarSoportes(x));
+  const ids = () => seleccion.ids;
+  const seleccionSoportes = seleccion.filas.filter((x) => puedeSolicitarSoportes(x));
   const idsSoportes = () => seleccionSoportes.map((x) => x.tramiteId);
   // Épica #14713, regla 11: «Solicitar Impuestos» no cuenta las de impuesto «No aplica» / «Verificar» / «Sin factura»
   // (siguen marcables). Lo enviado no cambia: van todas las de soportes y el servidor excluye.
   const nImpuestos = seleccionSoportes.filter((f) => !impuestoExcluidoPorCondicion(f)).length;
-  const limpiar = () => setSeleccion(new Set());
+  const limpiar = seleccion.limpiar;
   const descargaZip = useDescargaZip(ZIP_TRAMITES); // siempre: regla de los hooks; el render decide si existe
 
   // Una acción lanzada desde el detalle falla DENTRO de la modal (`role="alert"`, corrige D4); un 409 de trámite
@@ -215,11 +228,12 @@ export default function FlitoTramites() {
   const hayTramitesSistema = facetas.estados.length > 0 || total > 0;
   const sinNada = data !== null && !hayTramitesSistema && !f.hayFiltros && !f.buscar.trim();
   const seleccionModo = esOperaciones && seleccion.size > 0;
+  const fueraDePagina = seleccion.fueraDePagina(filas);
 
   return (
     <div className="space-y-4">
       <PageHeaderCard title="Gestión Trámites" icono="flito-tramites" miga={[]}
-        subtitle="Solicita SOAT e impuestos de los trámites Asignados, Entregados o Aprobados; los que quedan listos se entregan en Entregas a FLIT 2."
+        subtitle="Solicita SOAT e impuestos de los trámites Asignados; si a uno Asignado, Entregado o Aprobado le falta el comprobante, regístralo a mano desde su detalle. Los que quedan listos se entregan en Entregas a FLIT 2."
         actions={esOperaciones && sinEnlace ? (
           <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
             onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
@@ -249,7 +263,7 @@ export default function FlitoTramites() {
       <div>
         <BarraTablaTramites
           seleccion={seleccionModo ? {
-            n: seleccion.size, nSoportes: seleccionSoportes.length, nImpuestos, puedePedirSoat, enProceso,
+            n: seleccion.size, fuera: fueraDePagina, nSoportes: seleccionSoportes.length, nImpuestos, puedePedirSoat, enProceso,
             onSolicitarSoat: () => setDialogo('soat'), onSolicitarAmbos: () => setDialogo('ambos'),
             onSolicitarImpuestos: () => solicitarImpuestosLote(idsSoportes()),
             // Ocupa el mismo sitio que el viejo «Descargar facturas (zip)» (HU #11910).
@@ -267,6 +281,8 @@ export default function FlitoTramites() {
           )}
           <AvisoNovedadesTramites aviso={nov.aviso} anuncio={nov.anuncio} onVer={() => { nov.ver(); refrescar(); }} />
           <AvisoVistasColumnas vc={vc} />
+          {/* Bug #15126: la selección cruza páginas y filtros; lo que la barra incluye y no se ve se dice SIEMPRE. */}
+          {seleccionModo && <AvisoSeleccionPersistente fuera={fueraDePagina} excedido={seleccion.excedido} limite={seleccion.limite} className="m-0" />}
           {/* Fuera de la barra: la descarga NO limpia la selección, y si el usuario la limpia el aviso sigue. */}
           {esOperaciones && (
             <AvisoSoportesZip ocupado={descargaZip.ocupado} marcadas={descargaZip.marcadas} aviso={descargaZip.aviso}
@@ -295,12 +311,12 @@ export default function FlitoTramites() {
           ) : (
             <FlitTable>
               <CabeceraTramites ver={vc.ver}
-                seleccionPagina={esOperaciones ? { marcada: vivas.length > 0 && vivas.every((x) => seleccion.has(x.tramiteId)),
-                  onCambio: (m) => setSeleccion(m ? new Set(vivas.map((x) => x.tramiteId)) : new Set()) } : undefined} />
+                seleccionPagina={esOperaciones ? { marcada: seleccion.todasEnPagina(vivas),
+                  onCambio: (m) => (m ? seleccion.marcarPagina(vivas) : seleccion.quitarPagina(vivas)) } : undefined} />
               <tbody>
                 {filas.map((x) => (
-                  <FilaTramite key={x.tramiteId} f={x} esOperaciones={esOperaciones} seleccionada={seleccion.has(x.tramiteId)}
-                    onAlternar={() => setSeleccion((s) => { const n = new Set(s); if (n.has(x.tramiteId)) n.delete(x.tramiteId); else n.add(x.tramiteId); return n; })}
+                  <FilaTramite key={x.tramiteId} f={x} esOperaciones={esOperaciones} seleccionada={seleccion.tiene(x.tramiteId)}
+                    onAlternar={() => seleccion.alternar(x)}
                     onHistorial={(fila) => det.abrir(fila, 'historial')} onFactura={verFactura} onDesbloqueo={setDesbloqueo} onCrearEmpresa={setCrearEmpresa}
                     onSolicitarSoat={puedePedirSoat ? () => { setFilaSolicitud(x); setDialogo('soat'); } : undefined}
                     onSolicitarImpuesto={esOperaciones ? () => solicitarImpuestosLote([x.tramiteId]) : undefined}
@@ -333,10 +349,17 @@ export default function FlitoTramites() {
       )}
 
       {det.actual && (
-        <ModalDetalleTramite nav={det} recarga={recarga} suspendido={!!dialogo || !!resultado} enProceso={enProceso} errorAccion={errorAccion}
+        <ModalDetalleTramite nav={det} recarga={recarga} suspendido={!!dialogo || !!resultado || !!manual} enProceso={enProceso} errorAccion={errorAccion}
           acciones={{ soat: puedePedirSoat ? (id) => { setFilaSolicitud(filas.find((x) => x.tramiteId === id) ?? det.actual); setDialogo('soat'); } : undefined,
             ambos: puedePedirSoat ? (id) => { setFilaSolicitud(filas.find((x) => x.tramiteId === id) ?? det.actual); setDialogo('ambos'); } : undefined,
-            impuestos: esOperaciones ? (id) => solicitarImpuestosLote([id]) : undefined }} />
+            impuestos: esOperaciones ? (id) => solicitarImpuestosLote([id]) : undefined,
+            registrarManual: hasFuncion('tramites.soportes.registrar_manual')
+              ? (concepto, id) => setManual({ concepto, tramiteId: id, idFlit: (filas.find((x) => x.tramiteId === id) ?? det.actual)?.idFlit ?? '' })
+              : undefined }} />
+      )}
+      {manual && (
+        <DialogoRegistroManual concepto={manual.concepto} tramiteId={manual.tramiteId} idFlit={manual.idFlit}
+          onCerrar={() => setManual(null)} onRegistrado={() => { setManual(null); refrescar(); }} onDesactualizado={refrescar} />
       )}
       {resultado && <ModalResultado resultado={resultado} onCerrar={() => setResultado(null)} />}
       {factura && (

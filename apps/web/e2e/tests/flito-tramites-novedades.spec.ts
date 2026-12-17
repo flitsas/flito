@@ -110,7 +110,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
     await expect(page.getByRole('button', { name: 'Ver los trámites actualizados' })).toBeVisible();
   });
 
-  test('AC3: «Ver» recarga la misma query, conserva la selección que sigue existiendo, quita el aviso y enfoca la tabla', async ({ page }) => {
+  test('AC3: «Ver» recarga la misma query, conserva la selección (también la de otras páginas), quita el aviso y enfoca la tabla', async ({ page }) => {
     const esc = await montar(page, { items: [A, B], total: 120, marca: MARCA }, [{ status: 200, body: { nuevos: 2, actualizados: 0 } }]);
     await page.getByLabel('Orden').selectOption('antiguos');
     await expect.poll(() => esc.urlsLista.at(-1)?.searchParams.get('orden')).toBe('antiguos');
@@ -123,13 +123,13 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
 
     await page.clock.runFor(SONDEO);
     await expect(aviso(page)).toContainText('Hay 2 trámites nuevos');
-    // XYZ789 ya no está en la página tras recargar: sale de la selección; ABC123 se queda.
+    // Bug #15126: la selección es persistente; XYZ789 ya no está en la página tras recargar pero SIGUE marcada (otra página/filtro).
     esc.lista = { items: [A], total: 121, marca: MARCA_2 };
     await page.getByRole('button', { name: 'Ver los trámites nuevos' }).click();
 
     await expect(page.getByText('XYZ789')).toBeHidden();
     expect(esc.urlsLista.at(-1)!.search).toBe(query);
-    await expect(page.getByText('1 seleccionado', { exact: true })).toBeVisible();
+    await expect(page.getByText('2 seleccionados · 1 en otras páginas', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Seleccionar ABC123')).toBeChecked();
     await expect(page.getByText('Página 2 de 3')).toBeVisible();
     await expect(aviso(page)).not.toContainText('Hay');
