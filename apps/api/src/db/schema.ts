@@ -53,6 +53,8 @@ export * from './schema/flito-envio-soportes.js';
 export * from './schema/flito-informes.js';
 // Épica #14911 (ADR-0061, PR b): «Su día en Operaciones» de la ficha Cliente 360 (filas manuales).
 export * from './schema/flito-clientes-360.js';
+// Épica #15147 (ADR-0066): ingesta de comprobantes desde Outlook (conexiones OAuth, remitentes, idempotencia).
+export * from './schema/flito-outlook-ingesta.js';
 // Épica #15021 (ADR-0062, bloque 1): la recogida del día (envíos, OT, ítems, exclusiones, parámetros, festivos, cierres).
 export * from './schema/flito-logistica-recogida.js';
 // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía (0365).

@@ -1028,4 +1028,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones', codigo: 'informes.programaciones.gestionar' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  // Épica #15147 (ADR-0066): conexión de Outlook y remitentes; nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`).
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.ver' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.ver' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'POST', ruta: '/oauth/iniciar', codigo: 'outlook_ingesta.conexion.conectar' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'POST', ruta: '/desconectar', codigo: 'outlook_ingesta.conexion.desconectar' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PATCH', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.editar_propia' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.editar_propia' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/admin/conexiones', codigo: 'outlook_ingesta.conexion.editar_ajena' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/admin/conexiones/:id/remitentes', codigo: 'outlook_ingesta.conexion.editar_ajena' },
 ];

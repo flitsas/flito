@@ -95,6 +95,7 @@ const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
 const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
 const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
+const OUT = 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts'; // Épica #15147 (ADR-0066)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -573,6 +574,16 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${INF} POST /programaciones`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} PUT /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} DELETE /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  // Épica #15147 (ADR-0066): conexión de Outlook y remitentes; nacen absorbidas por las acciones de
+  // `pagina.flito_comprobantes_outlook` (0379). `GET /oauth/callback` no lleva JWT (autentica por `state`): no se declara.
+  op(`${OUT} GET /conexion`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+  op(`${OUT} GET /remitentes`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+  op(`${OUT} POST /oauth/iniciar`, 'outlook_ingesta.conexion.conectar', 'Conectar Outlook', 'Conectar el propio buzón de Outlook para leer los comprobantes que llegan por correo.'),
+  op(`${OUT} POST /desconectar`, 'outlook_ingesta.conexion.desconectar', 'Desconectar Outlook', 'Desconectar el propio buzón: se borra la autorización guardada y se deja de leer el correo.'),
+  op(`${OUT} PATCH /conexion`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
+  op(`${OUT} PUT /remitentes`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
+  op(`${OUT} GET /admin/conexiones`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+  op(`${OUT} PUT /admin/conexiones/:id/remitentes`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),

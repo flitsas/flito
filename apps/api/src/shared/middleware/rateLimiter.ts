@@ -634,6 +634,33 @@ export const envioSoportesLimiter = rateLimit({
 });
 
 /**
+ * Ingesta de Outlook (Épica #15147, ADR-0066). `POST /oauth/iniciar`: 10 por minuto por usuario (cada llamada deja un
+ * `state` en Redis con TTL de 10 min; el tope acota esa escritura). `GET /oauth/callback`: sin sesión, por IP, 30 cada
+ * 15 min — frena el sondeo de `state` y el uso del `code` como oráculo.
+ */
+export const outlookIniciarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('outlook-iniciar:'),
+  handler: frenoConRastro('outlook-iniciar'),
+  message: { error: 'Demasiados intentos de conectar Outlook. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:outlook-iniciar:'),
+});
+
+export const outlookCallbackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `outlook-callback-${ipKeyGenerator(req.ip ?? '')}`,
+  handler: frenoConRastro('outlook-callback'),
+  message: { error: 'Demasiados intentos. Espera unos minutos.' },
+  store: makeStore('rl:outlook-callback:'),
+});
+
+/**
  * `PATCH /api/users/:id/password`: 10 / 15 min / usuario autenticado (HU #13255, Feature #13254).
  *
  * La HU abre la ruta al canal externo (pantalla Perfil), y la regla 18 de AGENTS.md pide freno para

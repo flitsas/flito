@@ -73,6 +73,8 @@ tags:
     description: Módulo flito-logistica de apps/api.
   - name: flito-lotes
     description: Módulo flito-lotes de apps/api.
+  - name: flito-outlook-ingesta
+    description: Módulo flito-outlook-ingesta de apps/api.
   - name: flito-parametrizacion
     description: Módulo flito-parametrizacion de apps/api.
   - name: flito-revisiones
@@ -757,6 +759,7 @@ paths:
                         - siigo_operacion
                         - flito_tarifas
                         - flito_servicios_adicionales
+                        - flito_comprobantes_outlook
                         - roles_permisos
                         - admin_rendimiento
                         - flito_dr_flit
@@ -58078,6 +58081,1325 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/outlook/admin/conexiones:
+    get:
+      operationId: get-api-flito-outlook-admin-conexiones
+      tags:
+        - flito-outlook-ingesta
+      summary: GET /api/flito/outlook/admin/conexiones
+      description: "`?limite=&desde=` → `RespuestaAdminConexionesOutlook`. Sin tokens; deja registro en `pii_access_log`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.editar_ajena."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.editar_ajena
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conexiones:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        usuarioId:
+                          type: number
+                        usuarioNombre:
+                          type: string
+                        remitentes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                              patron:
+                                type: string
+                              creadoEn:
+                                type: string
+                            required:
+                              - id
+                              - patron
+                              - creadoEn
+                        id:
+                          type: string
+                        estado:
+                          type: string
+                          enum:
+                            - activa
+                            - desconectada
+                            - pausada_auth
+                        mailbox:
+                          type:
+                            - string
+                            - "null"
+                        intervaloMinutos:
+                          type: number
+                        historicoDesde:
+                          type:
+                            - string
+                            - "null"
+                        ultimaLecturaEn:
+                          type:
+                            - string
+                            - "null"
+                        ultimoErrorCodigo:
+                          type:
+                            - string
+                            - "null"
+                        conectadoEn:
+                          type:
+                            - string
+                            - "null"
+                        actualizadoEn:
+                          type: string
+                      required:
+                        - usuarioId
+                        - usuarioNombre
+                        - remitentes
+                        - id
+                        - estado
+                        - mailbox
+                        - intervaloMinutos
+                        - historicoDesde
+                        - ultimaLecturaEn
+                        - ultimoErrorCodigo
+                        - conectadoEn
+                        - actualizadoEn
+                  total:
+                    type: number
+                  limite:
+                    type: number
+                  desde:
+                    type: number
+                required:
+                  - conexiones
+                  - total
+                  - limite
+                  - desde
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/outlook/admin/conexiones/{id}/remitentes":
+    put:
+      operationId: put-api-flito-outlook-admin-conexiones-id-remitentes
+      tags:
+        - flito-outlook-ingesta
+      summary: "PUT /api/flito/outlook/admin/conexiones/:id/remitentes"
+      description: "`GuardarRemitentesOutlookBody` → `RespuestaRemitentesOutlook` de OTRA conexión. 404 si no existe. `audit()`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.editar_ajena."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.editar_ajena
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                patrones:
+                  type: array
+                  items:
+                    type: string
+              required:
+                - patrones
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  remitentes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        patron:
+                          type: string
+                        creadoEn:
+                          type: string
+                      required:
+                        - id
+                        - patron
+                        - creadoEn
+                required:
+                  - remitentes
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  /api/flito/outlook/conexion:
+    get:
+      operationId: get-api-flito-outlook-conexion
+      tags:
+        - flito-outlook-ingesta
+      summary: GET /api/flito/outlook/conexion
+      description: "`RespuestaConexionOutlook`: la conexión propia o `conexion: null`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conexion:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: string
+                      estado:
+                        type: string
+                        enum:
+                          - activa
+                          - desconectada
+                          - pausada_auth
+                      mailbox:
+                        type:
+                          - string
+                          - "null"
+                      intervaloMinutos:
+                        type: number
+                      historicoDesde:
+                        type:
+                          - string
+                          - "null"
+                      ultimaLecturaEn:
+                        type:
+                          - string
+                          - "null"
+                      ultimoErrorCodigo:
+                        type:
+                          - string
+                          - "null"
+                      conectadoEn:
+                        type:
+                          - string
+                          - "null"
+                      actualizadoEn:
+                        type: string
+                    required:
+                      - id
+                      - estado
+                      - mailbox
+                      - intervaloMinutos
+                      - historicoDesde
+                      - ultimaLecturaEn
+                      - ultimoErrorCodigo
+                      - conectadoEn
+                      - actualizadoEn
+                required:
+                  - conexion
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+    patch:
+      operationId: patch-api-flito-outlook-conexion
+      tags:
+        - flito-outlook-ingesta
+      summary: PATCH /api/flito/outlook/conexion
+      description: "`EditarConexionOutlookBody` → `ConexionOutlookDto`. Frecuencia en [5, 1440] minutos. `audit()`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.editar_propia."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.editar_propia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                intervaloMinutos:
+                  type: integer
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  estado:
+                    type: string
+                    enum:
+                      - activa
+                      - desconectada
+                      - pausada_auth
+                  mailbox:
+                    type:
+                      - string
+                      - "null"
+                  intervaloMinutos:
+                    type: number
+                  historicoDesde:
+                    type:
+                      - string
+                      - "null"
+                  ultimaLecturaEn:
+                    type:
+                      - string
+                      - "null"
+                  ultimoErrorCodigo:
+                    type:
+                      - string
+                      - "null"
+                  conectadoEn:
+                    type:
+                      - string
+                      - "null"
+                  actualizadoEn:
+                    type: string
+                required:
+                  - id
+                  - estado
+                  - mailbox
+                  - intervaloMinutos
+                  - historicoDesde
+                  - ultimaLecturaEn
+                  - ultimoErrorCodigo
+                  - conectadoEn
+                  - actualizadoEn
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  /api/flito/outlook/desconectar:
+    post:
+      operationId: post-api-flito-outlook-desconectar
+      tags:
+        - flito-outlook-ingesta
+      summary: POST /api/flito/outlook/desconectar
+      description: "Borra los tokens y deja la conexión `desconectada` → 204. Idempotente. `audit()`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.desconectar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.desconectar
+      responses:
+        "204":
+          description: Respuesta exitosa.
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  /api/flito/outlook/oauth/callback:
+    get:
+      operationId: get-api-flito-outlook-oauth-callback
+      tags:
+        - flito-outlook-ingesta
+      summary: GET /api/flito/outlook/oauth/callback
+      description: "── EXCEPCIÓN PÚBLICA EXPLÍCITA (RN-OUT-A): sin JWT, autentica por `state`. ───────────────────────────────────────── Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: "Parámetro state, validado con el esquema de Zod de la ruta."
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+          description: "Parámetro code, validado con el esquema de Zod de la ruta."
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: "Parámetro error, validado con el esquema de Zod de la ruta."
+      responses:
+        "302":
+          description: Redirección.
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/outlook/oauth/iniciar:
+    post:
+      operationId: post-api-flito-outlook-oauth-iniciar
+      tags:
+        - flito-outlook-ingesta
+      summary: POST /api/flito/outlook/oauth/iniciar
+      description: "→ `RespuestaIniciarOauthOutlook` (`{ url }`). 503 si falta configuración o Redis. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.conectar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.conectar
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                required:
+                  - url
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  /api/flito/outlook/remitentes:
+    get:
+      operationId: get-api-flito-outlook-remitentes
+      tags:
+        - flito-outlook-ingesta
+      summary: GET /api/flito/outlook/remitentes
+      description: "`RespuestaRemitentesOutlook`: los remitentes de la conexión propia. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  remitentes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        patron:
+                          type: string
+                        creadoEn:
+                          type: string
+                      required:
+                        - id
+                        - patron
+                        - creadoEn
+                required:
+                  - remitentes
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+    put:
+      operationId: put-api-flito-outlook-remitentes
+      tags:
+        - flito-outlook-ingesta
+      summary: PUT /api/flito/outlook/remitentes
+      description: "`GuardarRemitentesOutlookBody` → `RespuestaRemitentesOutlook`. Reemplaza la lista; idempotente. `audit()`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.editar_propia."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.editar_propia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                patrones:
+                  type: array
+                  items:
+                    type: string
+              required:
+                - patrones
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  remitentes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        patron:
+                          type: string
+                        creadoEn:
+                          type: string
+                      required:
+                        - id
+                        - patron
+                        - creadoEn
+                required:
+                  - remitentes
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   /api/flito/parametrizacion/companias:
     get:
       operationId: get-api-flito-parametrizacion-companias
@@ -103575,6 +104897,7 @@ paths:
                             - siigo_operacion
                             - flito_tarifas
                             - flito_servicios_adicionales
+                            - flito_comprobantes_outlook
                             - roles_permisos
                             - admin_rendimiento
                             - flito_dr_flit
@@ -104626,6 +105949,7 @@ paths:
                             - siigo_operacion
                             - flito_tarifas
                             - flito_servicios_adicionales
+                            - flito_comprobantes_outlook
                             - roles_permisos
                             - admin_rendimiento
                             - flito_dr_flit
@@ -146003,6 +147327,7 @@ paths:
                             - siigo_operacion
                             - flito_tarifas
                             - flito_servicios_adicionales
+                            - flito_comprobantes_outlook
                             - roles_permisos
                             - admin_rendimiento
                             - flito_dr_flit

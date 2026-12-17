@@ -1,0 +1,176 @@
+// FLITO «Comprobantes desde Outlook» — conexión OAuth del buzón y remitentes permitidos (Épica #15147, ADR-0066, PR 1).
+// Montado en `/api/flito/outlook` SIN `conAlcance`: cerrado a todo enlace. Diseño: docs/diseno/epica-15147-ingesta-outlook-comprobantes.md.
+//
+// RN-OUT-A · Toda ruta exige sesión (`authMiddleware`) y su operación (`exigirFuncion`, ítem `pagina.flito_comprobantes_outlook`,
+//   0379, solo `admin` por defecto), con UNA EXCEPCIÓN PÚBLICA EXPLÍCITA: `GET /oauth/callback`. Allí llega el navegador
+//   desde Entra, sin JWT, y la autenticación es el `state` opaco que guardó `POST /oauth/iniciar` (Redis, 10 min, un solo
+//   uso, atado al usuario). Va ANTES del `authMiddleware` y con su propio freno por IP. Responde SIEMPRE con un 302 a la
+//   SPA (`?conectado=1` o `?error=<código corto>`), nunca con JSON ni con el detalle.
+// RN-OUT-B · El token jamás sale del API: ninguna respuesta lo lleva y ningún log lo registra. Buzón y remitentes (cuasi-PII)
+//   viajan en el cuerpo; nada en la URL salvo el id opaco de la conexión.
+// RN-OUT-C · Respuestas `Cache-Control: no-store`. Los cuerpos no se loguean.
+//
+// Errores: 400 (cuerpo, query o params; remitentes con `indices`) · 403 (sin la operación) · 404 `CONEXION_NO_ENCONTRADA` ·
+// 503 `no_disponible` (falta configuración del ambiente o Redis). La lógica vive en `flito-outlook-ingesta.service.ts`.
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import type { z } from 'zod';
+import { env } from '../../config/env.js';
+import { authMiddleware } from '../../shared/middleware/auth.js';
+import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { outlookCallbackLimiter, outlookIniciarLimiter } from '../../shared/middleware/rateLimiter.js';
+import type {
+  ErrorCallbackOutlook, RespuestaConexionOutlook, RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
+} from '@operaciones/shared-types';
+import { OutlookEncKeyError } from './flito-outlook-ingesta.cifrado.js';
+import {
+  OutlookConexionNoEncontradaError, OutlookNoConfiguradoError, OutlookNoDisponibleError, OutlookRemitenteInvalidoError,
+  OutlookStateInvalidoError,
+} from './flito-outlook-ingesta.errors.js';
+import {
+  editarConexionBodySchema, guardarRemitentesBodySchema, paramsConexionSchema, queryAdminConexionesSchema, queryCallbackSchema,
+} from './flito-outlook-ingesta.esquemas.js';
+import {
+  desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, iniciarConexion,
+  listarConexionesAdmin, listarRemitentesPropios, obtenerConexionPropia, procesarCallback,
+} from './flito-outlook-ingesta.service.js';
+
+const router = Router();
+
+/** Página de la SPA a la que vuelve el navegador tras el callback (el origen de la SPA es `PUBLIC_URL`, no el del API). */
+const RUTA_SPA = '/flito/comprobantes/outlook';
+const destinoSpa = (query: string): string => `${env.PUBLIC_URL.replace(/\/+$/, '')}${RUTA_SPA}?${query}`;
+
+router.use((_req: Request, res: Response, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// ── EXCEPCIÓN PÚBLICA EXPLÍCITA (RN-OUT-A): sin JWT, autentica por `state`. ─────────────────────────────────────────
+router.get('/oauth/callback', outlookCallbackLimiter, async (req: Request, res: Response) => {
+  const q = queryCallbackSchema.safeParse(req.query);
+  const resultado = q.success
+    ? await procesarCallback(q.data)
+    : { ok: false as const, codigo: 'state_invalido' as ErrorCallbackOutlook };
+  res.redirect(302, destinoSpa(resultado.ok ? 'conectado=1' : `error=${resultado.codigo}`));
+});
+
+router.use(authMiddleware);
+
+/** Traduce los errores de dominio; el resto va al manejador global (500 sin el mensaje interno). */
+function responderError(err: unknown, res: Response, next: NextFunction): void {
+  if (res.headersSent) { next(err); return; }
+  if (err instanceof OutlookConexionNoEncontradaError) { res.status(404).json({ error: 'CONEXION_NO_ENCONTRADA' }); return; }
+  if (err instanceof OutlookRemitenteInvalidoError) {
+    res.status(400).json({ error: err.message, motivo: 'REMITENTE_INVALIDO', indices: err.indices });
+    return;
+  }
+  if (err instanceof OutlookStateInvalidoError) { res.status(400).json({ error: err.message, motivo: 'STATE_INVALIDO' }); return; }
+  if (err instanceof OutlookNoConfiguradoError || err instanceof OutlookEncKeyError || err instanceof OutlookNoDisponibleError) {
+    res.status(503).json({ error: err.message, motivo: 'no_disponible' });
+    return;
+  }
+  next(err);
+}
+
+/** Valida con Zod; responde 400 y devuelve `undefined` si algo no cuadra. */
+function validar<T extends z.ZodTypeAny>(esquema: T, valor: unknown, res: Response): z.infer<T> | undefined {
+  const r = esquema.safeParse(valor ?? {});
+  if (!r.success) {
+    res.status(400).json({ error: 'Datos inválidos.' });
+    return undefined;
+  }
+  return r.data;
+}
+
+const userId = (req: Request): number => Number(req.user!.sub);
+
+/** `RespuestaConexionOutlook`: la conexión propia o `conexion: null`. */
+router.get('/conexion', exigirFuncion('outlook_ingesta.conexion.ver'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const conexion = await obtenerConexionPropia(userId(req));
+    const cuerpo: RespuestaConexionOutlook = { conexion };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** → `RespuestaIniciarOauthOutlook` (`{ url }`). 503 si falta configuración o Redis. */
+router.post('/oauth/iniciar', exigirFuncion('outlook_ingesta.conexion.conectar'), outlookIniciarLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const cuerpo: RespuestaIniciarOauthOutlook = { url: await iniciarConexion(userId(req)) };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** Borra los tokens y deja la conexión `desconectada` → 204. Idempotente. `audit()`. */
+router.post('/desconectar', exigirFuncion('outlook_ingesta.conexion.desconectar'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await desconectarPropia(userId(req), req);
+    res.status(204).end();
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `EditarConexionOutlookBody` → `ConexionOutlookDto`. Frecuencia en [5, 1440] minutos. `audit()`. */
+router.patch('/conexion', exigirFuncion('outlook_ingesta.conexion.editar_propia'), async (req: Request, res: Response, next: NextFunction) => {
+  const body = validar(editarConexionBodySchema, req.body, res);
+  if (!body) return;
+  try {
+    res.json(await editarConexionPropia(userId(req), body, req));
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `RespuestaRemitentesOutlook`: los remitentes de la conexión propia. */
+router.get('/remitentes', exigirFuncion('outlook_ingesta.conexion.ver'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const cuerpo: RespuestaRemitentesOutlook = { remitentes: await listarRemitentesPropios(userId(req)) };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `GuardarRemitentesOutlookBody` → `RespuestaRemitentesOutlook`. Reemplaza la lista; idempotente. `audit()`. */
+router.put('/remitentes', exigirFuncion('outlook_ingesta.conexion.editar_propia'), async (req: Request, res: Response, next: NextFunction) => {
+  const body = validar(guardarRemitentesBodySchema, req.body, res);
+  if (!body) return;
+  try {
+    const cuerpo: RespuestaRemitentesOutlook = { remitentes: await guardarRemitentesPropios(userId(req), body.patrones, req) };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `?limite=&desde=` → `RespuestaAdminConexionesOutlook`. Sin tokens; deja registro en `pii_access_log`. */
+router.get('/admin/conexiones', exigirFuncion('outlook_ingesta.conexion.editar_ajena'), async (req: Request, res: Response, next: NextFunction) => {
+  const q = validar(queryAdminConexionesSchema, req.query, res);
+  if (!q) return;
+  try {
+    res.json(await listarConexionesAdmin(q.limite, q.desde, req));
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `GuardarRemitentesOutlookBody` → `RespuestaRemitentesOutlook` de OTRA conexión. 404 si no existe. `audit()`. */
+router.put('/admin/conexiones/:id/remitentes', exigirFuncion('outlook_ingesta.conexion.editar_ajena'), async (req: Request, res: Response, next: NextFunction) => {
+  const params = validar(paramsConexionSchema, req.params, res);
+  if (!params) return;
+  const body = validar(guardarRemitentesBodySchema, req.body, res);
+  if (!body) return;
+  try {
+    const cuerpo: RespuestaRemitentesOutlook = { remitentes: await guardarRemitentesAjenos(params.id, body.patrones, userId(req), req) };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+export default router;

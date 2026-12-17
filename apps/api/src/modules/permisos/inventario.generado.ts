@@ -914,6 +914,15 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "POST", ruta: "/clientes/:clienteId/detalle", roles: [], heredada: false },
   // Épica #14911, PR b en adelante: rutina de la ficha e informes → `inventario.informes.ts` (techo de 800 líneas).
   ...GUARDAS_MEDIDAS_INFORMES,
+  // Épica #15147 (ADR-0066): comprobantes desde Outlook. Nacen en el árbol (0379), sin rol de partida (solo `admin`).
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/conexion", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/remitentes", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "POST", ruta: "/oauth/iniciar", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "POST", ruta: "/desconectar", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PATCH", ruta: "/conexion", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/remitentes", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/admin/conexiones", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/admin/conexiones/:id/remitentes", roles: [], heredada: false },
   // Épica #14712 (ADR-0060): envío de soportes → `inventario.envio-soportes.ts` (techo de 800 líneas).
   ...GUARDAS_MEDIDAS_ENVIO_SOPORTES,
   // Épica #15021 (ADR-0062): la recogida del día → `inventario.logistica-recogida.ts` (mismo techo).
