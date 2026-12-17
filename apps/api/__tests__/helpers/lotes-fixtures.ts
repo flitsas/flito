@@ -76,13 +76,13 @@ export async function tramite(tx: Tx, o: OpcTramite): Promise<TramiteFx> {
   return { id: t!.id as string, idFlit, idFlit2: (t!.id_flit2 as string | null) ?? null, vehiculoId: v!.id as number, vin, companiaId: o.companiaId, organismo: o.organismo };
 }
 
-export async function impuesto(tx: Tx, t: TramiteFx, estado: 'pendiente' | 'pagado' | 'solicitado'): Promise<string> {
+export async function impuesto(tx: Tx, t: TramiteFx, estado: 'pendiente' | 'pagado' | 'solicitado' | 'con_novedad'): Promise<string> {
   const [i] = await tx`INSERT INTO flito_impuestos (tramite_id, estado, organismo_codigo, compania_id, modalidad_aplicada)
     VALUES (${t.id}, ${estado}, ${t.organismo}, ${t.companiaId}, 'requiere_gestion') RETURNING id`;
   return i!.id as string;
 }
 
-export async function soat(tx: Tx, t: TramiteFx, estado: 'pendiente' | 'pagado', o: { excepcion?: boolean } = {}): Promise<string> {
+export async function soat(tx: Tx, t: TramiteFx, estado: 'pendiente' | 'solicitado' | 'pagado' | 'con_novedad', o: { excepcion?: boolean } = {}): Promise<string> {
   const [s] = await tx`INSERT INTO flito_soat (vin, vehiculo_id, estado, compania_id, organismo_codigo, tramite_origen_id, excepcion_autogestion)
     VALUES (${t.vin}, ${t.vehiculoId}, ${estado}, ${t.companiaId}, ${t.organismo}, ${t.id}, ${o.excepcion ?? false}) RETURNING id`;
   await tx`UPDATE flito_tramites SET soat_id = ${s!.id} WHERE id = ${t.id}`;

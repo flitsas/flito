@@ -37,8 +37,9 @@ export const MOTIVO_LOTE_LABEL: Record<MotivoDescarteLote, string> = {
   flit2_no_asignado: 'En FLIT 2 no está en Asignado',
   en_lote_abierto: 'Ya está en otro lote abierto',
   sin_concepto_flito: 'Sin SOAT ni impuesto gestionado por FLITO',
-  soat_pendiente: 'SOAT pendiente',
-  impuesto_pendiente: 'Impuesto pendiente',
+  // Bug #15143: las claves se conservan (contrato y filas históricas); significan «falta solicitar».
+  soat_pendiente: 'SOAT sin solicitar',
+  impuesto_pendiente: 'Impuesto sin solicitar',
 };
 
 export const ESTADO_LOTE_LABEL: Record<EstadoLote, string> = {

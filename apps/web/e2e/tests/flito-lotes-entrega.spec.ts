@@ -141,10 +141,17 @@ async function mockBandeja(page: Page) {
 }
 
 // ── Módulo «Entregas a FLIT 2» (PR3) ───────────────────────────────────────────────────────────────
-/** Listos: FLIT 2, Asignado, resueltos. El 3.º con SOAT autogestionado e impuesto sin registro («No aplica»). */
+/**
+ * Listos: FLIT 2, Asignado, con lo que FLITO gestiona solicitado o pagado (Bug #15143). El 2.º con SOAT e impuesto
+ * SOLICITADOS (aún sin pagar); el 3.º con SOAT autogestionado e impuesto sin registro («No aplica»).
+ */
 const LISTOS = [
   fila(1, {}),
-  fila(2, { companiaNombre: 'Autos Sabana' }),
+  fila(2, {
+    companiaNombre: 'Autos Sabana',
+    soat: { id: 's2', estado: 'solicitado', proveedorSoatNombre: 'Seguros Alfa', valorPagado: null }, soatResuelto: false,
+    impuesto: { id: 'i2', estado: 'solicitado', tieneFacturaVenta: true, valorPagado: null }, impuestosResueltos: false,
+  }),
   fila(3, { soat: null, soatAutogestionado: true, impuesto: null, concesion: 'Concesión Norte' }),
 ];
 type Previa = { n: number; k: number; nCompanias: number; descartes: Record<string, number> };
@@ -226,8 +233,10 @@ test.describe('Épica #14782 (PR3) — módulo «Entregas a FLIT 2»', () => {
     await expect(listos.getByRole('heading', { name: 'Listos para entregar (3)' })).toBeVisible();
     await expect(listos.getByText('FLIT-5003')).toBeVisible();
     await expect(listos.getByTestId('pie-listos')).toContainText('3 trámites');
-    // «Resuelto en FLITO» solo pinta estados resueltos (nunca «pendiente»).
+    // «Resuelto en FLITO» solo pinta conceptos cumplidos: Solicitado, Pagado, Autogestión, No aplica (nunca «pendiente»).
     await expect(listos.getByText('SOAT: Pagado').first()).toBeVisible();
+    await expect(listos.getByText('SOAT: Solicitado')).toBeVisible();
+    await expect(listos.getByText('Impuestos: Solicitado')).toBeVisible();
     await expect(listos.getByText('SOAT: Autogestión')).toBeVisible();
     await expect(listos.getByText('Impuestos: No aplica')).toBeVisible();
     await expect(listos.getByText(/pendiente/i)).toHaveCount(0);
