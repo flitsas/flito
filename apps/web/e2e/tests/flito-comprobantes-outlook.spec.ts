@@ -51,6 +51,23 @@ test.describe('Épica #15147 · Comprobantes desde Outlook', () => {
     expect(llamadas.some((l) => l.metodo === 'POST' && l.ruta === '/oauth/iniciar')).toBe(true);
   });
 
+  for (const [etiqueta, urlMala] of [['http', 'http://login.microsoftonline.example/oauth2/authorize'], ['javascript', 'javascript:alert(1)']] as const) {
+    test(`Conectar con una URL ${etiqueta} NO navega: toast de error y el botón se rehabilita (mata: quitar la guarda https)`, async ({ page }) => {
+      await mockOutlook(page, null);
+      let iniciar = 0;
+      await page.route(/\/api\/flito\/outlook\/oauth\/iniciar$/, (route) => { iniciar += 1; return route.fulfill(json({ url: urlMala })); });
+      // Si la guarda faltara, la navegación a http:// saldría a la red: se intercepta para que el fallo sea limpio.
+      await page.route('http://login.microsoftonline.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Entra</title>' }));
+      await page.goto(RUTA);
+      const antes = page.url();
+      await page.getByRole('button', { name: 'Conectar Outlook' }).click();
+      await expect(page.getByText('No pudimos llevarte a Microsoft. Inténtalo de nuevo.').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Conectar Outlook' })).toBeEnabled();
+      expect(page.url()).toBe(antes);
+      expect(iniciar).toBe(1);
+    });
+  }
+
   test('activa: chip, buzón y remitentes en lectura; editar → quitar/agregar y Guardar manda PUT con la lista (mata: guardar sin PUT)', async ({ page }) => {
     const llamadas = await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
     await page.goto(RUTA);
@@ -204,5 +221,32 @@ test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
     await page.getByLabel('Origen de carga').selectOption('correo');
     await expect(page.getByText('No hay comprobantes llegados por correo con estos filtros.')).toBeVisible();
     expect(gets.some((g) => g.includes('origenCarga=correo'))).toBe(true);
+  });
+  test('detalle: con origen correo se ven remitente y asunto completos; con manual no hay bloque «Correo» (mata: bloque siempre visible o recortado)', async ({ page }) => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const campos = [{ campo: 'tipoDocumento', valor: 'recibo_impuesto', confianza: 0.9, confiable: true, nivel: 'alta', confirmadoPor: null }];
+    const base = fila({ id });
+    const largo = { origenCarga: 'correo', correoRemitente: 'recaudo-notaria-doce-bogota@notaria12.example', correoAsunto: 'Recibo impuesto vehicular diciembre — placa en el adjunto' };
+    let cuerpo: Record<string, unknown> = { ...base, ...largo, campos, candidatos: [] };
+    await mockOutlook(page, null);
+    await page.route(/\/api\/flito\/comprobantes(\?|$)/, (route) => (route.request().method() !== 'GET' ? route.fallback()
+      : route.fulfill(json({ items: [cuerpo], total: 1, page: 1, pageSize: 50 }))));
+    await page.route(new RegExp(`/api/flito/comprobantes/${id}$`), (route) => route.fulfill(json(cuerpo)));
+    await page.route(/\/api\/flito\/comprobantes\/[0-9a-f-]+\/archivo$/, (route) => route.fulfill({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4 t' }));
+
+    await page.goto('/flito/comprobantes');
+    await page.getByRole('button', { name: /^Asociar recibo\.pdf/ }).click();
+    const bloque = page.getByRole('group', { name: 'Correo' });
+    await expect(bloque).toBeVisible();
+    await expect(bloque).toContainText('De: recaudo-notaria-doce-bogota@notaria12.example');
+    await expect(bloque).toContainText('Asunto: Recibo impuesto vehicular diciembre — placa en el adjunto');
+    await page.keyboard.press('Escape');
+
+    cuerpo = { ...base, origenCarga: 'manual', correoRemitente: null, correoAsunto: null, campos, candidatos: [] };
+    await page.reload();
+    await page.getByRole('button', { name: /^Asociar recibo\.pdf/ }).click();
+    await expect(page.getByRole('dialog', { name: /Comprobante/ })).toBeVisible();
+    await expect(page.getByText('Leído:').first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Correo' })).toHaveCount(0);
   });
 });
