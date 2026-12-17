@@ -19,6 +19,9 @@ import {
   type ResultadoTramitesTorreCliente,
   type DescargarSoporteTorreClienteBody,
   type ZipSoportesTorreClienteBody,
+  type SeleccionTramitesTorreClienteBody,
+  type ResultadoSeleccionTramitesTorreCliente,
+  CABECERAS_ZIP_SOPORTES,
   CODIGO_ZIP_DEMASIADOS_REGISTROS,
 } from '@operaciones/shared-types';
 // Solo el ayudante PURO que lee el nombre del `Content-Disposition` (ya exportado): ni Bearer ni `endSession` entran.
@@ -265,7 +268,7 @@ const MENSAJES_ZIP: Record<TipoErrorZipTorreCliente, string> = {
   demasiado_grande: 'Los soportes elegidos pesan demasiado para un solo ZIP. Quite algunos trámites o tipos de soporte e intente de nuevo.',
   demasiados_registros: 'Son demasiados trámites para un solo ZIP. Seleccione hasta 300 e intente de nuevo.',
   seleccion_invalida: 'No pudimos preparar el ZIP con esta selección. Quite la selección, márquela de nuevo e intente otra vez.',
-  demasiadas_descargas: 'Demasiadas descargas seguidas. Espere un minuto e intente de nuevo.',
+  demasiadas_descargas: 'Llegó al límite de 15 descargas en 15 minutos (ZIP y Excel cuentan juntos). Espere unos minutos e intente de nuevo.',
   no_disponible: MENSAJE_NO_DISPONIBLE_TORRE_CLIENTE,
   tiempo_agotado: 'La descarga tardó demasiado. Intente con menos trámites o en un momento.',
   sin_conexion: 'No pudimos conectar con FLITO. Revise su conexión e intente de nuevo.',
@@ -305,18 +308,60 @@ const TRADUCTOR_ZIP: TraductorErrores = {
   ilegible: () => new ErrorZipTorreCliente('desconocido'),
 };
 
+/** Cifras del ZIP que el servidor declara en cabeceras (`CABECERAS_ZIP_SOPORTES`); `null` = la cabecera no vino o no es un entero. */
+export interface CifrasZipTorreCliente { incluidos: number | null; registros: number | null; omitidos: number | null }
+export interface ResultadoZipTorreCliente extends CifrasZipTorreCliente { nombre: string }
+
+function enteroDeCabecera(res: Response, nombre: string): number | null {
+  const v = res.headers.get(nombre);
+  if (v === null || !/^\d{1,9}$/.test(v.trim())) return null;
+  return Number(v.trim());
+}
+
 /**
- * `POST /api/public/torre-cliente/tramites/soportes/zip`: los soportes de los tipos marcados de los trámites elegidos.
- * `signal` = «Cancelar» del modal (el `AbortError` se relanza tal cual). Devuelve el nombre del archivo.
+ * `POST /api/public/torre-cliente/tramites/soportes/zip`: los soportes de los tipos marcados de los trámites elegidos
+ * (un archivo por soporte, una carpeta por trámite). `signal` = «Cancelar» del modal (el `AbortError` se relanza tal cual).
+ * Devuelve el nombre del archivo y las cifras de las cabeceras (mismo origen: se leen sin exponerlas por CORS).
  */
-export async function descargarZipTorreCliente(body: ZipSoportesTorreClienteBody, signal?: AbortSignal): Promise<string> {
-  const { blob, nombre } = await pedir('/public/torre-cliente/tramites/soportes/zip', body, 'application/zip', async (res) => {
+export async function descargarZipTorreCliente(body: ZipSoportesTorreClienteBody, signal?: AbortSignal): Promise<ResultadoZipTorreCliente> {
+  const { blob, nombre, cifras } = await pedir('/public/torre-cliente/tramites/soportes/zip', body, 'application/zip', async (res) => {
     if (esJson(res)) throw new Error('no es un ZIP');
     const declarado = nombreDeContentDisposition(res.headers.get('content-disposition'));
-    return { blob: await res.blob(), nombre: declarado && /\.zip$/i.test(declarado) ? declarado : 'soportes.zip' };
+    return {
+      blob: await res.blob(),
+      nombre: declarado && /\.zip$/i.test(declarado) ? declarado : 'soportes.zip',
+      cifras: {
+        incluidos: enteroDeCabecera(res, CABECERAS_ZIP_SOPORTES.incluidos),
+        registros: enteroDeCabecera(res, CABECERAS_ZIP_SOPORTES.registros),
+        omitidos: enteroDeCabecera(res, CABECERAS_ZIP_SOPORTES.omitidos),
+      } satisfies CifrasZipTorreCliente,
+    };
   }, signal, TRADUCTOR_ZIP);
   entregarArchivo(blob, nombre);
-  return nombre;
+  return { nombre, ...cifras };
+}
+
+/**
+ * `POST /api/public/torre-cliente/tramites/seleccion`: «seleccionar todos los del periodo». Mismo rango y placa que la
+ * lista, sin paginar; token y placa solo en el body. Errores con los tipos de la consulta (404 = enlace no válido; el 429
+ * comparte limitador con el detalle, no con las descargas: copy de espera de un minuto).
+ */
+export function seleccionarTramitesTorreCliente(body: SeleccionTramitesTorreClienteBody, signal?: AbortSignal): Promise<ResultadoSeleccionTramitesTorreCliente> {
+  return pedir<ResultadoSeleccionTramitesTorreCliente>('/public/torre-cliente/tramites/seleccion', body, 'application/json',
+    async (res) => (await res.json()) as ResultadoSeleccionTramitesTorreCliente, signal);
+}
+
+const MENSAJE_SELECCION_GENERICO = 'No pudimos seleccionar los trámites del periodo. Intente de nuevo en un momento.';
+
+/** Copy pulido de la selección (el 429 y el resto, nunca el cuerpo crudo). */
+export function mensajeErrorSeleccionTorreCliente(e: unknown): { tipo: TipoErrorTorreCliente; mensaje: string } | null {
+  if (e instanceof ErrorTorreClientePublica) {
+    if (e.tipo === 'demasiadas_consultas') return { tipo: e.tipo, mensaje: 'Hizo muchas selecciones seguidas. Espere un minuto e intente de nuevo.' };
+    if (e.tipo === 'desconocido') return { tipo: e.tipo, mensaje: MENSAJE_SELECCION_GENERICO };
+    return { tipo: e.tipo, mensaje: e.message };
+  }
+  if (e instanceof DOMException && e.name === 'AbortError') return null;
+  return { tipo: 'desconocido', mensaje: MENSAJE_SELECCION_GENERICO };
 }
 
 /** Error del ZIP pasado a copy pulido; un `AbortError` («Cancelar») devuelve `null`. */
