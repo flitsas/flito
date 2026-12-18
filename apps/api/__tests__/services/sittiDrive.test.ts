@@ -67,6 +67,30 @@ describe('sittiDrive — utilidades puras', () => {
       'https://sitticol-my.sharepoint.com/personal/x',
     )).toThrow(SessionExpiredError);
   });
+
+  it('mensajes al cliente no exponen env, paths ni jerga de cookies', () => {
+    let sessionMsg = '';
+    try {
+      buildCookieHeader(
+        { cookies: [{ name: 'foo', value: '1', domain: '.sharepoint.com' }] },
+        'https://sitticol-my.sharepoint.com/personal/x',
+      );
+    } catch (e) {
+      sessionMsg = e instanceof Error ? e.message : '';
+    }
+    let pdfMsg = '';
+    try {
+      validatePdfBytes(Buffer.from('not-a-pdf'), '/secret/path/x.pdf');
+    } catch (e) {
+      pdfMsg = e instanceof Error ? e.message : '';
+    }
+    for (const msg of [sessionMsg, pdfMsg]) {
+      expect(msg).toMatch(/OneDrive SITTI|operaciones/i);
+      expect(msg).not.toMatch(/SITTI_/);
+      expect(msg).not.toMatch(/FedAuth|rtFa|storage_state|capture_session/i);
+      expect(msg).not.toMatch(/\/secret\//);
+    }
+  });
 });
 
 describe('sittiDrive — listado y descarga (fetch mock)', () => {

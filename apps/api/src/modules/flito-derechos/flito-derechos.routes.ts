@@ -160,12 +160,14 @@ router.get('/drive/archivos', soloSinEnlace(), exigirFuncion('derechos.drive.lis
   try {
     res.json(await archivosDelDrive());
   } catch (e) {
-    // OneDrive SITTI caído, sin config o sesión expirada: se informa sin tumbar la pantalla.
+    // OneDrive SITTI caído, sin config o sesión expirada: mensaje de usuario (sin env/paths).
     if (e instanceof SessionExpiredError || e instanceof SittiConfigError) {
       res.status(503).json({ error: e.message, code: e.name });
       return;
     }
-    res.status(503).json({ error: e instanceof Error ? e.message : 'OneDrive SITTI no está disponible' });
+    res.status(503).json({
+      error: e instanceof Error ? e.message : 'OneDrive SITTI no está disponible. Avise a operaciones.',
+    });
   }
 });
 

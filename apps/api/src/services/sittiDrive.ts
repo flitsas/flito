@@ -17,22 +17,30 @@ const ES_PDF = /\.pdf$/i;
 /** Cookies mínimas de sesión SharePoint Online (PoC). */
 const REQUIRED_SP_COOKIE_NAMES = new Set(['FedAuth', 'rtFa', 'SPOIDCRL']);
 
+/** Mensajes al cliente: sin nombres de env, paths ni jerga ops. Detalle → log. */
+export const MSG_SITTI_NO_DISPONIBLE =
+  'OneDrive SITTI no está disponible. Avise a operaciones.';
+export const MSG_SITTI_SESION =
+  'La sesión de OneDrive SITTI caducó o no está disponible. Avise a operaciones para renovarla e intente de nuevo.';
+export const MSG_SITTI_PDF_INVALIDO =
+  'El archivo descargado de OneDrive SITTI no es un PDF válido.';
+
 export class SessionExpiredError extends Error {
-  constructor(message: string) {
+  constructor(message: string = MSG_SITTI_SESION) {
     super(message);
     this.name = 'SessionExpiredError';
   }
 }
 
 export class InvalidPdfDownloadError extends Error {
-  constructor(message: string) {
+  constructor(message: string = MSG_SITTI_PDF_INVALIDO) {
     super(message);
     this.name = 'InvalidPdfDownloadError';
   }
 }
 
 export class SittiConfigError extends Error {
-  constructor(message: string) {
+  constructor(message: string = MSG_SITTI_NO_DISPONIBLE) {
     super(message);
     this.name = 'SittiConfigError';
   }
@@ -76,10 +84,16 @@ function requireConfig(): {
   const flitFolderItemId = env.SITTI_FLIT_FOLDER_ITEM_ID;
   const storageStatePath = env.SITTI_STORAGE_STATE_PATH;
   if (!baseSiteUrl || !driveId || !flitFolderItemId || !storageStatePath) {
-    throw new SittiConfigError(
-      'OneDrive SITTI no está configurado (faltan SITTI_BASE_SITE_URL, SITTI_DRIVE_ID, '
-      + 'SITTI_FLIT_FOLDER_ITEM_ID o SITTI_STORAGE_STATE_PATH).',
+    log.warn(
+      {
+        hasBaseSiteUrl: Boolean(baseSiteUrl),
+        hasDriveId: Boolean(driveId),
+        hasFlitFolder: Boolean(flitFolderItemId),
+        hasStorageStatePath: Boolean(storageStatePath),
+      },
+      'SITTI sin config completa (vars de entorno)',
     );
+    throw new SittiConfigError();
   }
   return {
     baseSiteUrl,
@@ -112,9 +126,11 @@ export function validateSameOriginUrl(nextUrl: string, expectedSiteUrl: string):
 export function validatePdfBytes(data: Buffer, filename = ''): void {
   if (!data.length || !data.subarray(0, 4).equals(PDF_MAGIC)) {
     const preview = data.subarray(0, 32).toString('latin1');
-    throw new InvalidPdfDownloadError(
-      `El archivo ${filename || '(sin nombre)'} no contiene cabecera %PDF válida (primeros bytes: ${JSON.stringify(preview)})`,
+    log.warn(
+      { filename: filename || null, preview: JSON.stringify(preview) },
+      'descarga SITTI sin magic %PDF',
     );
+    throw new InvalidPdfDownloadError();
   }
 }
 
@@ -149,10 +165,11 @@ export function buildCookieHeader(
   }
 
   if (![...REQUIRED_SP_COOKIE_NAMES].some((n) => names.has(n))) {
-    throw new SessionExpiredError(
-      'La sesión de OneDrive SITTI no tiene cookies FedAuth/rtFa válidas. '
-      + 'Renueva el storage_state (script ops / PoC capture_session).',
+    log.warn(
+      { cookieNames: [...names] },
+      'sesión SITTI sin cookies SharePoint requeridas',
     );
+    throw new SessionExpiredError();
   }
   return parts.join('; ');
 }
@@ -161,17 +178,19 @@ async function loadCookieHeader(storageStatePath: string, baseSiteUrl: string): 
   let raw: string;
   try {
     raw = await readFile(storageStatePath, 'utf8');
-  } catch {
-    throw new SessionExpiredError(
-      `No se pudo leer la sesión SITTI en ${storageStatePath}. `
-      + 'Captura o monta el storage_state y vuelve a intentar.',
+  } catch (err) {
+    log.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      'no se pudo leer el archivo de sesión SITTI',
     );
+    throw new SessionExpiredError();
   }
   let state: StorageStateFile;
   try {
     state = JSON.parse(raw) as StorageStateFile;
   } catch {
-    throw new SessionExpiredError('El archivo de sesión SITTI no es JSON válido.');
+    log.warn('archivo de sesión SITTI no es JSON válido');
+    throw new SessionExpiredError();
   }
   return buildCookieHeader(state, baseSiteUrl);
 }
@@ -228,19 +247,17 @@ async function fetchPaginatedV2(
     });
 
     if (resp.status === 401 || resp.status === 403) {
-      throw new SessionExpiredError(
-        `SharePoint rechazó el acceso (HTTP ${resp.status}). Renueva la sesión SITTI (storage_state).`,
-      );
+      log.warn({ status: resp.status, path: new URL(nextUrl).pathname }, 'SharePoint rechazó listado SITTI');
+      throw new SessionExpiredError();
     }
     if (resp.status >= 300 && resp.status < 400) {
       // Redirect a login de Entra suele indicar sesión muerta.
-      throw new SessionExpiredError(
-        `SharePoint redirigió la petición (HTTP ${resp.status}). La sesión SITTI probablemente expiró.`,
-      );
+      log.warn({ status: resp.status, path: new URL(nextUrl).pathname }, 'SharePoint redirigió listado SITTI');
+      throw new SessionExpiredError();
     }
     if (!resp.ok) {
       log.warn({ status: resp.status, path: new URL(nextUrl).pathname }, 'listado SITTI falló');
-      throw new Error(`No se pudo listar OneDrive SITTI (HTTP ${resp.status}).`);
+      throw new Error(MSG_SITTI_NO_DISPONIBLE);
     }
 
     const payload = await resp.json() as { value?: unknown[]; '@odata.nextLink'?: string };
@@ -317,12 +334,12 @@ export async function downloadSittiPdf(
       redirect: 'manual',
     });
     if (metaResp.status === 401 || metaResp.status === 403 || (metaResp.status >= 300 && metaResp.status < 400)) {
-      throw new SessionExpiredError(
-        `SharePoint rechazó metadatos del archivo (HTTP ${metaResp.status}). Renueva la sesión SITTI.`,
-      );
+      log.warn({ status: metaResp.status, fileId }, 'SharePoint rechazó metadatos SITTI');
+      throw new SessionExpiredError();
     }
     if (!metaResp.ok) {
-      throw new Error(`No se encontró el archivo en OneDrive SITTI (HTTP ${metaResp.status}).`);
+      log.warn({ status: metaResp.status, fileId }, 'metadatos SITTI no disponibles');
+      throw new Error(MSG_SITTI_NO_DISPONIBLE);
     }
     const meta = await metaResp.json() as { name?: string };
     name = meta.name || `${fileId}.pdf`;
@@ -333,12 +350,12 @@ export async function downloadSittiPdf(
     redirect: 'follow',
   });
   if (resp.status === 401 || resp.status === 403) {
-    throw new SessionExpiredError(
-      `SharePoint rechazó la descarga (HTTP ${resp.status}). Renueva la sesión SITTI.`,
-    );
+    log.warn({ status: resp.status, fileId, name }, 'SharePoint rechazó descarga SITTI');
+    throw new SessionExpiredError();
   }
   if (!resp.ok) {
-    throw new Error(`Error HTTP ${resp.status} descargando ${name}`);
+    log.warn({ status: resp.status, fileId, name }, 'descarga SITTI falló');
+    throw new Error(MSG_SITTI_NO_DISPONIBLE);
   }
 
   const buffer = Buffer.from(await resp.arrayBuffer());
