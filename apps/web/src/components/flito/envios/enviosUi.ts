@@ -4,8 +4,8 @@
 // cada código conocido tiene su frase y lo demás cae al copy genérico de quien llama.
 import {
   ETIQUETA_TIPO_SOPORTE_ENVIO, LIMITES_ENVIO_SOPORTES,
-  type CampoConfigEnvioSoportes, type EmpaquetadoEnvioSoportes, type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja,
-  type TipoSoporteEnvio,
+  type CampoConfigEnvioSoportes, type ConfigEnvioSoportesDto, type EmpaquetadoEnvioSoportes,
+  type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja, type TipoSoporteEnvio,
 } from '@operaciones/shared-types';
 import type { ChipTone } from '../../flit/StatusChip';
 import { ApiError } from '../../../lib/api';
@@ -163,7 +163,16 @@ export function chipResultado(resultado: 'enviado' | 'error' | 'omitido', modo: 
 export const ETIQUETA_CAMPO_CONFIG: Record<CampoConfigEnvioSoportes, string> = {
   estado: 'Estado', tiposSoporte: 'Soportes', horas: 'Horas', para: 'Para', cc: 'CC', asuntoPlantilla: 'Asunto',
   empaquetadoManualDefecto: 'Envío manual', usuarioPrueba: 'Usuario de prueba',
+  nombre: 'Nombre', organismos: 'Organismos de tránsito',
 };
+
+/** Programaciones abiertas: `programaciones` si viene; si no, compat con `vigente` sola. */
+export function programacionesAbiertas(
+  datos: { programaciones?: ConfigEnvioSoportesDto[]; vigente: ConfigEnvioSoportesDto | null },
+): ConfigEnvioSoportesDto[] {
+  if (datos.programaciones && datos.programaciones.length > 0) return datos.programaciones;
+  return datos.vigente ? [datos.vigente] : [];
+}
 
 // ── Errores del API → copy pulido ──────────────────────────────────────────────────────────────────────
 

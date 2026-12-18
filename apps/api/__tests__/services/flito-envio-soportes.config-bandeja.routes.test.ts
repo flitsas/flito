@@ -62,7 +62,10 @@ const configValida = {
   ccOrigenes: ['compania', 'libre'], paraLibres: [], ccLibres: ['otro@example.com'], asuntoPlantilla: 'Soportes {placa} - {tramite} - {compania} - {tipoTramite}',
   usuarioPruebaId: 5,
 };
-const respuestaConfig = { compania: { id: 7, nombre: 'Demo' }, correosCompania: ['ops@example.com'], vigente: null, proximoEnvio: null };
+const respuestaConfig = {
+  compania: { id: 7, nombre: 'Demo' }, correosCompania: ['ops@example.com'],
+  vigente: null, programaciones: [], proximoEnvio: null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -59,6 +59,23 @@ describe('resolverDestinatarios (Épica #14712)', () => {
     });
     expect(r.para).toEqual(['ok@x.co']);
   });
+  it('Bug #15200: origen organismo aporta correos OT; sin correo se omite (no falla)', () => {
+    const r = resolverDestinatarios({
+      ...base, paraOrigenes: ['organismo'], ccOrigenes: ['organismo'],
+    }, {
+      correoComprador: null, correosCompania: [],
+      correosOrganismos: ['Ot@Transito.gov.co', 'invalido', 'otro@ot.gov.co'],
+    });
+    expect(r.para).toEqual(['ot@transito.gov.co', 'otro@ot.gov.co']);
+    expect(r.cc).toEqual([]);
+    expect(r.destinatarios.every((d) => d.origen === 'organismo')).toBe(true);
+  });
+  it('Bug #15200: organismo sin correos → Para vacío (motor omite con sin_destinatarios)', () => {
+    const r = resolverDestinatarios({ ...base, paraOrigenes: ['organismo'] }, {
+      correoComprador: null, correosCompania: [], correosOrganismos: [],
+    });
+    expect(r.para).toEqual([]);
+  });
 });
 
 describe('destinatariosDesdeManual', () => {

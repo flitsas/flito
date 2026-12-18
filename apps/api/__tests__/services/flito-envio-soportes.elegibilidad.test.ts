@@ -75,18 +75,19 @@ describe('RN-14 — un soporte sin trámite asociado no es elegible por construc
   });
 });
 
-describe('idempotencia (D1)', () => {
-  it('modo real: excluye pendiente viva, envío real previo con la misma firma (cualquier config) y error/omitido de esta config', () => {
+describe('idempotencia (D1 + Bug #15200)', () => {
+  it('modo real: pendiente y enviado anclados a config_id (multi-programación = dos correos)', () => {
     const { sql: s, params } = texto(sentenciaCandidatos({ companiaId: 7, configId: CONFIG, tipos: ['soat'], modo: 'real', elegibleDesde: REF }));
     const q = plano(s);
     expect(q).toContain("o.estado = 'pendiente'");
-    expect(q).toMatch(/r\.firma_soportes = l\.firma AND r\.resultado = 'enviado' AND r\.modo = \$\d+ \)/);
+    expect(q).toMatch(/o\.config_id = \$\d+::uuid/);
+    expect(q).toMatch(/r\.config_id = \$\d+::uuid\s+AND r\.firma_soportes = l\.firma AND r\.resultado = 'enviado'/);
     expect(q).toMatch(/r\.resultado IN \('error','omitido'\) AND r\.modo = \$\d+ AND r\.config_id = \$\d+::uuid/);
     expect(params).toContain('real');
   });
   it('modo prueba: el envío previo solo cuenta si fue con ESTA versión de la config', () => {
     const q = plano(texto(sentenciaCandidatos({ companiaId: 7, configId: CONFIG, tipos: ['soat'], modo: 'prueba', elegibleDesde: REF })).sql);
-    expect(q).toMatch(/r\.resultado = 'enviado' AND r\.modo = \$\d+ AND r\.config_id = \$\d+::uuid/);
+    expect(q).toMatch(/r\.config_id = \$\d+::uuid\s+AND r\.firma_soportes = l\.firma AND r\.resultado = 'enviado'/);
   });
   it('la firma SQL concatena `tipo:hash` en orden alfabético (misma fórmula que firmaSoportes)', () => {
     const q = plano(texto(firmaSql(['soat', 'derecho_transito', 'impuesto'])).sql);
@@ -158,15 +159,24 @@ describe('decisión A — histórico: solo lo que quedó listo desde la referenc
   });
 });
 
-describe('cola (D1/D7)', () => {
-  it('encolar no duplica: ON CONFLICT sobre la pendiente viva (trámite, compañía)', () => {
-    const q = plano(texto(sentenciaEncolar({ tramiteId: CONFIG, companiaId: 7, firmaSoportes: 'f'.repeat(64), origenCola: 'automatico' })).sql);
-    expect(q).toContain("ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO NOTHING");
+describe('cola (D1/D7 + Bug #15200)', () => {
+  it('encolar automático: ON CONFLICT (tramite_id, config_id) pendiente', () => {
+    const q = plano(texto(sentenciaEncolar({
+      tramiteId: CONFIG, companiaId: 7, configId: CONFIG, firmaSoportes: 'f'.repeat(64), origenCola: 'automatico',
+    })).sql);
+    expect(q).toContain("ON CONFLICT (tramite_id, config_id) WHERE estado = 'pendiente' AND config_id IS NOT NULL DO NOTHING");
   });
-  it('la toma usa SKIP LOCKED + arrendamiento y solo toma con la config ABIERTA activa|en_prueba (pausada no)', () => {
+  it('encolar manual libre: ON CONFLICT (tramite_id, compania_id) pendiente sin config_id', () => {
+    const q = plano(texto(sentenciaEncolar({
+      tramiteId: CONFIG, companiaId: 7, firmaSoportes: 'f'.repeat(64), origenCola: 'manual',
+    })).sql);
+    expect(q).toContain("ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' AND config_id IS NULL DO NOTHING");
+  });
+  it('la toma usa SKIP LOCKED + arrendamiento; con config_id exige abierta activa|en_prueba; manual sin config_id pasa', () => {
     const q = plano(texto(sentenciaTomaEnvioSoportes({ limite: 5, tomadoPor: 'h', ahora: new Date('2026-12-10T13:00:00Z') })).sql);
     expect(q).toContain('FOR UPDATE OF o SKIP LOCKED');
-    expect(q).toContain("c.vigente_hasta IS NULL AND c.estado IN ('activa','en_prueba')");
+    expect(q).toContain("c.estado IN ('activa', 'en_prueba')");
+    expect(q).toContain("o.config_id IS NULL AND o.origen_cola IN ('manual', 'reenvio')");
     expect(q).toContain('version = x.version + 1');
   });
   it('la toma con el motor apagado excluye `automatico`; encendida (o por defecto) incluye todo', () => {
@@ -177,10 +187,10 @@ describe('cola (D1/D7)', () => {
     expect(texto(sentenciaTomaEnvioSoportes({ ...base, incluirAutomaticos: true })).params).toContain(true);
     expect(texto(sentenciaTomaEnvioSoportes(base)).params).toContain(true);
   });
-  it('encolar con promoción solo pisa una pendiente `automatico`', () => {
+  it('encolar con promoción solo pisa una pendiente `automatico` (rama sin config_id)', () => {
     const e = { tramiteId: CONFIG, companiaId: 7, firmaSoportes: 'f'.repeat(64), origenCola: 'manual' as const, promoverAutomatica: true };
     const q = plano(texto(sentenciaEncolar(e)).sql);
-    expect(q).toContain("DO UPDATE SET origen_cola = EXCLUDED.origen_cola");
+    expect(q).toContain('DO UPDATE');
     expect(q).toContain("WHERE flito_envio_soportes_outbox.origen_cola = 'automatico'");
   });
   // Bug #15151 — array JS suelto en drizzle → ($1,$2) record → 500 en /enviar (manual masa)
