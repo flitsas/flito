@@ -92,7 +92,7 @@ const tramite = (tamanoBytes = 1000) => ({
 });
 const fila = (over: Record<string, unknown> = {}) => ({
   id: 'o1', tramiteId: TRAMITE, companiaId: 7, origenCola: 'automatico' as const, firmaSoportes: 'f', intentos: 0, version: 2,
-  solicitadoPorId: null, ...over,
+  solicitadoPorId: null, tiposSoporte: null, destinatariosOverride: null, tramitesAgrupados: null, ...over,
 });
 const AHORA = new Date('2026-12-10T13:30:00Z'); // 08:30 Bogotá
 
@@ -308,8 +308,76 @@ describe('D2 — «Probar envío» (anti-relé)', () => {
 describe('encolado manual', () => {
   it('config pausada → 422', async () => {
     configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
-    await expect(motor.encolarManual({ companiaId: 7, tramiteIds: [TRAMITE], userId: 1 }))
-      .rejects.toMatchObject({ status: 422, code: 'config_pausada' });
+    await expect(motor.encolarManual({
+      companiaId: 7, tramiteIds: [TRAMITE], tiposSoporte: ['soat'], userId: 1,
+    })).rejects.toMatchObject({ status: 422, code: 'config_pausada' });
+  });
+  it('sin config pero con Para en el body → evalúa solo los tipos pedidos', async () => {
+    configAbiertaMock.mockResolvedValue(null);
+    const cola = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js');
+    const encolarMock = vi.spyOn(cola, 'encolarEnvioSoportes').mockResolvedValue({ insertado: true, id: 'o-new' });
+    vi.spyOn(cola, 'hayPendienteEnvioSoportes').mockResolvedValue(false);
+    const r = await motor.encolarManual({
+      companiaId: 7, tramiteIds: [TRAMITE], tiposSoporte: ['soat'], para: ['cli@x.co'], userId: 1,
+    });
+    expect(r.encolados).toBe(1);
+    expect(encolarMock).toHaveBeenCalledWith(expect.objectContaining({
+      tiposSoporte: ['soat'], destinatariosOverride: { para: ['cli@x.co'], cc: [] },
+    }));
+    encolarMock.mockRestore();
+  });
+
+  it('empaquetado un_correo_varios_tramites → una fila outbox con tramitesAgrupados', async () => {
+    const t2 = '22222222-2222-4222-8222-222222222222';
+    configAbiertaMock.mockResolvedValue(null);
+    const cola = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js');
+    const encolarMock = vi.spyOn(cola, 'encolarEnvioSoportes').mockResolvedValue({ insertado: true, id: 'o-agr' });
+    vi.spyOn(cola, 'hayPendienteEnvioSoportes').mockResolvedValue(false);
+    soportesDeTramiteMock.mockImplementation(async (id: string) => ({
+      ...tramite(),
+      tramiteId: id,
+    }));
+    const r = await motor.encolarManual({
+      companiaId: 7,
+      tramiteIds: [TRAMITE, t2],
+      tiposSoporte: ['soat'],
+      para: ['cli@x.co'],
+      empaquetado: 'un_correo_varios_tramites',
+      userId: 1,
+    });
+    expect(r.encolados).toBe(2);
+    expect(encolarMock).toHaveBeenCalledTimes(1);
+    expect(encolarMock).toHaveBeenCalledWith(expect.objectContaining({
+      tramiteId: TRAMITE,
+      tramitesAgrupados: [TRAMITE, t2],
+      tiposSoporte: ['soat'],
+      destinatariosOverride: { para: ['cli@x.co'], cc: [] },
+    }));
+    encolarMock.mockRestore();
+  });
+
+  it('empaquetado un_correo_por_tramite (default) → una fila outbox por trámite', async () => {
+    const t2 = '22222222-2222-4222-8222-222222222222';
+    configAbiertaMock.mockResolvedValue(null);
+    const cola = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js');
+    const encolarMock = vi.spyOn(cola, 'encolarEnvioSoportes').mockResolvedValue({ insertado: true, id: 'o-n' });
+    vi.spyOn(cola, 'hayPendienteEnvioSoportes').mockResolvedValue(false);
+    soportesDeTramiteMock.mockImplementation(async (id: string) => ({
+      ...tramite(),
+      tramiteId: id,
+    }));
+    const r = await motor.encolarManual({
+      companiaId: 7,
+      tramiteIds: [TRAMITE, t2],
+      tiposSoporte: ['soat'],
+      para: ['cli@x.co'],
+      empaquetado: 'un_correo_por_tramite',
+      userId: 1,
+    });
+    expect(r.encolados).toBe(2);
+    expect(encolarMock).toHaveBeenCalledTimes(2);
+    expect(encolarMock.mock.calls.every((c) => c[0].tramitesAgrupados == null)).toBe(true);
+    encolarMock.mockRestore();
   });
 });
 

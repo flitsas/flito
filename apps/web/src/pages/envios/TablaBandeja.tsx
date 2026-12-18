@@ -9,16 +9,15 @@ import Placa from '../../components/flit/Placa';
 import { MenuFila, type OpcionMenuFila } from '../../components/flit/MenuFila';
 import { FlitTable, FlitTh, FlitTr } from '../../components/flit/flitPageKit';
 import {
-  ESTADO_CONFIG, ORIGEN_ENVIO, chipResultado, chipSoporte, fechaCorta, motivoCorto, soloHora, textoFaltan,
+  ESTADO_CONFIG, ORIGEN_ENVIO, bloqueoEnvioManualFila, chipResultado, chipSoporte, fechaCorta, motivoCorto, soloHora,
+  tiposPresentes,
 } from '../../components/flito/envios/enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
 
-/** Motivo por el que la casilla queda deshabilitada (falta soporte, pausada, ya en cola). `null` = se puede marcar. */
+/** Motivo por el que la casilla queda deshabilitada (sin soporte presente, pausada, ya en cola). `null` = se puede marcar. */
 export function bloqueoFila(f: FilaBandejaEnvioSoportes): string | null {
-  if (f.segmento === 'en_cola') return 'Ya está en cola';
-  if (f.estadoConfig === 'pausada') return `La configuración de ${f.companiaNombre} está pausada`;
-  return textoFaltan(f.soportes);
+  return bloqueoEnvioManualFila(f);
 }
 
 export const nombreFila = (f: FilaBandejaEnvioSoportes) => f.idFlit ?? 'Trámite sin ID FLIT';
@@ -144,13 +143,13 @@ function UltimoEnvio({ f }: { f: FilaBandejaEnvioSoportes }) {
 }
 
 function opcionesMenu(f: FilaBandejaEnvioSoportes, bloqueo: string | null, a: AccionesFila): OpcionMenuFila[] {
-  const faltan = textoFaltan(f.soportes);
+  const sinPresentes = tiposPresentes(f.soportes).length === 0;
   const xs: OpcionMenuFila[] = [];
   if (a.verEnvios) xs.push({ id: 'ver', texto: 'Ver envíos', onElegir: () => a.verEnvios!(f) });
   if (a.probar) {
     xs.push({
       id: 'probar', texto: 'Probar envío', onElegir: () => a.probar!(f),
-      deshabilitada: !!faltan, motivo: faltan ? 'Faltan soportes para armar el correo' : undefined,
+      deshabilitada: sinPresentes, motivo: sinPresentes ? 'No hay soportes para armar el correo' : undefined,
     });
   }
   if (a.reenviar && f.ultimoEnvio) {

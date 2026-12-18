@@ -53,8 +53,8 @@ import {
   reenviarSoportes,
 } from './flito-envio-soportes.service.js';
 import {
-  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyGuardarConfig, bodyReenviar, companiaIdParam,
-  queryHistorial, tramiteIdParam,
+  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyEnviar, bodyGuardarConfig, bodyProbar,
+  bodyReenviar, companiaIdParam, queryHistorial, tramiteIdParam,
 } from './flito-envio-soportes.esquemas.js';
 
 const log = loggerFor('flito-envio-soportes.routes');
@@ -64,8 +64,6 @@ router.use(authMiddleware);
 const companiaId = z.number().int().positive();
 const uuid = z.string().uuid();
 
-const bodyProbar = z.object({ companiaId, tramiteId: uuid }).strict();
-const bodyEnviar = z.object({ companiaId, tramiteIds: z.array(uuid).min(1).max(100) }).strict();
 const queryAvisos = z.object({
   companiaId: z.coerce.number().int().positive().optional(),
   limite: z.coerce.number().int().min(1).max(100).optional(),
@@ -165,7 +163,7 @@ router.post('/reenviar', exigirFuncion('envio_soportes.envios.reenviar'), envioS
   const parsed = bodyReenviar.safeParse(req.body);
   if (!parsed.success) return invalido(res, parsed.error);
   try {
-    const r = await reenviarSoportes({ tramiteId: parsed.data.tramiteId, userId: req.user!.sub });
+    const r = await reenviarSoportes({ ...parsed.data, userId: req.user!.sub });
     await audit(req, {
       action: 'create', resource: 'flito_envio_soportes_reenvio', resourceId: parsed.data.tramiteId,
       detail: `compania=${r.companiaId} outbox=${r.outboxId}`,

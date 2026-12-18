@@ -36,6 +36,13 @@
   /* Pestañas (Pestanas.tsx): la misma aportación de min-content (Logística +7 px a 360). Bloque a lo ancho. */
   .kit-pestanas { contain: inline-size; min-width: 0; }
 }
+/* Modales acotados (max-w-*): en escritorio `display: contents` deja el grupo sin ancho útil y las pills
+   finales no alcanzan scroll (Bug #15151, ficha Clientes). */
+.kit-modal__cuerpo .kit-segmentado-caja {
+  display: flex; align-items: center; min-width: 0; max-width: 100%; width: 100%; flex: 0 1 auto;
+  contain: inline-size; contain-intrinsic-inline-size: 14rem;
+}
+.kit-modal__cuerpo .kit-segmentado-caja > .kit-segmentado { max-width: 100%; min-width: 0; }
 /* ≥768 el filtro segmentado envuelve (md:flex-wrap): sin scroll propio no recorta el foco de sus chips. */
 @media (min-width: 768px) { .kit-segmentado.md\:flex-wrap { overflow: visible; } }
 
