@@ -135,16 +135,22 @@ export interface PdfAnalizado {
  * disparar el límite de tasa del proveedor. Una página que falla no tumba el lote — simplemente no
  * produce cuenta, y la página se queda fuera sin ruido.
  */
-export async function analizarPdfDeDrive(fileId: string): Promise<PdfAnalizado> {
+/** Quién baja el PDF. Por defecto Google Drive (explorador admin); derechos-Medellín pasa SITTI. */
+export type DescargadorPdf = (fileId: string) => Promise<{ buffer: Buffer; name: string }>;
+
+export async function analizarPdfDeDrive(
+  fileId: string,
+  descargar: DescargadorPdf = downloadFile,
+): Promise<PdfAnalizado> {
   // Contrato `ia-consumo` v1: todas las páginas del PDF son una operación (mismo `correlacion_id`).
   return conContextoIa(
     { ...procesoIa('ocr_pagina_drive'), promptCodigo: 'ocr_pagina_drive', entidadTipo: 'drive_archivo', entidadId: fileId },
-    () => analizarPdfEnContexto(fileId),
+    () => analizarPdfEnContexto(fileId, descargar),
   );
 }
 
-async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
-  const { buffer, name } = await downloadFile(fileId);
+async function analizarPdfEnContexto(fileId: string, descargar: DescargadorPdf): Promise<PdfAnalizado> {
+  const { buffer, name } = await descargar(fileId);
   if (!name?.toLowerCase().endsWith('.pdf')) {
     throw new ProcesadorError(400, 'El archivo debe ser PDF');
   }

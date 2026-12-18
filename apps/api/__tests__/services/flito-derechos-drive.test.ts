@@ -20,12 +20,15 @@ vi.mock('../../src/db/client.js', () => ({
   getPoolStats: vi.fn(),
 }));
 
-const listFilesMock = vi.fn();
-vi.mock('../../src/services/googleDrive.js', () => ({
-  listFiles: listFilesMock,
-  downloadFile: vi.fn(),
-  listFolders: vi.fn(),
-  searchFiles: vi.fn(),
+const listSittiPdfsMock = vi.fn();
+const downloadSittiPdfMock = vi.fn();
+vi.mock('../../src/services/sittiDrive.js', () => ({
+  listSittiPdfs: listSittiPdfsMock,
+  downloadSittiPdf: downloadSittiPdfMock,
+  sittiDriveConfigured: () => true,
+  SessionExpiredError: class SessionExpiredError extends Error { name = 'SessionExpiredError'; },
+  InvalidPdfDownloadError: class InvalidPdfDownloadError extends Error { name = 'InvalidPdfDownloadError'; },
+  SittiConfigError: class SittiConfigError extends Error { name = 'SittiConfigError'; },
 }));
 
 const analizarPdfDeDriveMock = vi.fn();
@@ -46,16 +49,23 @@ const { archivosDelDrive, procesarArchivoDrive, ORGANISMO_DRIVE } =
 
 beforeEach(() => {
   selectMock.mockReset(); insertMock.mockReset(); updateMock.mockReset();
-  listFilesMock.mockReset(); analizarPdfDeDriveMock.mockReset(); separarPorPlacaMock.mockReset();
+  listSittiPdfsMock.mockReset(); downloadSittiPdfMock.mockReset();
+  analizarPdfDeDriveMock.mockReset(); separarPorPlacaMock.mockReset();
   registrarDesdeExtraccionMock.mockReset();
 });
 
 const CTX = { userId: 1, username: 'ops@x.io', role: 'admin' };
 
-const archivoDrive = (id: string, name: string, modifiedTime = '2026-07-18T10:00:00Z') => ({
-  id, name, mimeType: 'application/pdf', size: '2048', createdTime: modifiedTime, modifiedTime,
-  webViewLink: '', parents: [],
-  lastModifyingUser: { displayName: 'carteraitsmedellin', emailAddress: 'cartera@its.gov.co' },
+/** Ítem plano como lo devuelve `listSittiPdfs` (SharePoint id inmutable). */
+const archivoDrive = (id: string, name: string, lastModifiedDateTime = '2026-07-18T10:00:00Z') => ({
+  id,
+  name,
+  size: 2048,
+  lastModifiedDateTime,
+  modificadoPor: 'carteraitsmedellin',
+  downloadUrl: null,
+  isFolder: false,
+  childCount: 0,
 });
 
 /** El alta del registro de auditoría, que toda llamada a `procesarArchivoDrive` hace primero. */
@@ -77,28 +87,28 @@ const resultadoVacio = () => ({
 });
 
 describe('archivosDelDrive — qué se ofrece para procesar', () => {
-  it('deja fuera lo que no es PDF: la carpeta también tiene hojas de cálculo', async () => {
-    listFilesMock.mockResolvedValueOnce([
+  it('lista los PDF que ya vienen filtrados del conector SITTI', async () => {
+    // El filtrado no-PDF vive en listSittiPdfs; aquí solo se proyecta a ArchivoDrive.
+    listSittiPdfsMock.mockResolvedValueOnce([
       archivoDrive('f1', 'FLIT 18-07-2026.pdf'),
-      archivoDrive('f2', 'control interno.xlsx'),
-      archivoDrive('f3', 'notas.txt'),
     ]);
     selectMock.mockReturnValueOnce(chain([]));
 
     const out = await archivosDelDrive();
 
     expect(out.map((a) => a.nombre)).toEqual(['FLIT 18-07-2026.pdf']);
+    expect(out[0].fileId).toBe('f1');
   });
 
   it('no consulta la base si la carpeta no trae ningún PDF', async () => {
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f2', 'control interno.xlsx')]);
+    listSittiPdfsMock.mockResolvedValueOnce([]);
 
     expect(await archivosDelDrive()).toEqual([]);
     expect(selectMock).not.toHaveBeenCalled();
   });
 
   it('marca el ya procesado con su fecha, y el resto en null', async () => {
-    listFilesMock.mockResolvedValueOnce([
+    listSittiPdfsMock.mockResolvedValueOnce([
       archivoDrive('f1', 'FLIT 18-07-2026.pdf'),
       archivoDrive('f2', 'FLIT 19-07-2026.pdf'),
     ]);
@@ -113,7 +123,7 @@ describe('archivosDelDrive — qué se ofrece para procesar', () => {
   });
 
   it('haber procesado dos veces el mismo archivo muestra la vez más reciente', async () => {
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
+    listSittiPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
     // La consulta viene ordenada por fecha descendente: la primera fila es la buena.
     selectMock.mockReturnValueOnce(chain([
       { fileId: 'f1', createdAt: new Date('2026-07-20T09:00:00Z') },
@@ -128,8 +138,7 @@ describe('archivosDelDrive — qué se ofrece para procesar', () => {
 
 describe('archivosDelDrive — quién modificó', () => {
   it('nombra a quien tocó el archivo, no solo cuándo', async () => {
-    // En una carpeta compartida la fecha sola no es accionable: hace falta saber a quién preguntar.
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
+    listSittiPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
     selectMock.mockReturnValueOnce(chain([]));
 
     const [a] = await archivosDelDrive();
@@ -137,18 +146,8 @@ describe('archivosDelDrive — quién modificó', () => {
     expect(a.modificadoPor).toBe('carteraitsmedellin');
   });
 
-  it('cae al correo si Google no expone el nombre', async () => {
-    listFilesMock.mockResolvedValueOnce([{
-      ...archivoDrive('f1', 'FLIT 18-07-2026.pdf'),
-      lastModifyingUser: { emailAddress: 'cartera@its.gov.co' },
-    }]);
-    selectMock.mockReturnValueOnce(chain([]));
-
-    expect((await archivosDelDrive())[0].modificadoPor).toBe('cartera@its.gov.co');
-  });
-
   it('sin autor no inventa nada', async () => {
-    listFilesMock.mockResolvedValueOnce([{ ...archivoDrive('f1', 'a.pdf'), lastModifyingUser: undefined }]);
+    listSittiPdfsMock.mockResolvedValueOnce([{ ...archivoDrive('f1', 'a.pdf'), modificadoPor: null }]);
     selectMock.mockReturnValueOnce(chain([]));
 
     expect((await archivosDelDrive())[0].modificadoPor).toBeNull();
@@ -156,7 +155,7 @@ describe('archivosDelDrive — quién modificó', () => {
 
   it('distingue el dado por visto del nunca mirado', async () => {
     // «Omitido» lo escribe el arranque del barrido: es distinto de no tener registro.
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f1', 'visto.pdf'), archivoDrive('f2', 'nuevo.pdf')]);
+    listSittiPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'visto.pdf'), archivoDrive('f2', 'nuevo.pdf')]);
     selectMock.mockReturnValueOnce(chain([
       { fileId: 'f1', estado: 'omitido', createdAt: new Date('2026-07-29T14:00:00Z') },
     ]));

@@ -1,9 +1,8 @@
-// FLITO Derechos de tránsito — el Drive de la secretaría, desde el módulo (HU #11010).
+// FLITO Derechos de tránsito — el Drive de la secretaría, desde el módulo (HU #11010 / Épica #15156).
 //
-// La secretaría de Medellín publica en un Drive compartido un PDF consolidado por día con las
-// cuentas de cobro de los derechos. Antes esto solo se podía procesar desde Administración → Google
-// Drive, un explorador de archivos genérico; ahora se hace desde el propio módulo de derechos, que
-// es donde se ve el resultado.
+// La secretaría de Medellín publica consolidados diarios (PDF) con las cuentas de cobro. Desde
+// #15156 el origen es OneDrive/SharePoint de SITTI (cookies + REST v2.0), no Google Drive. El
+// explorador admin `/drive` sigue en Google; este módulo no lo toca.
 //
 // Es BAJO DEMANDA, a propósito: quien opera elige el día y lo procesa. Un barrido automático se
 // comería el OCR de los cincuenta PDF acumulados en la carpeta sin que nadie lo pidiera.
@@ -12,11 +11,10 @@
 // carpeta configurada, pero ninguno la tenía ni había forma de ponérsela desde la aplicación: era
 // generalidad sin demanda. El resto de secretarías siguen cargando sus recibos a mano.
 
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { ESTADO_PROCESAMIENTO, procesamientoCuentas, systemKv } from '../../db/schema.js';
-import { listFiles } from '../../services/googleDrive.js';
-import { env } from '../../config/env.js';
+import { downloadSittiPdf, listSittiPdfs } from '../../services/sittiDrive.js';
 import { loggerFor } from '../../shared/logger.js';
 import {
   analizarPdfDeDrive, extraccionDeCuenta, separarPorPlaca, ProcesadorError, type CuentaCobro,
@@ -36,17 +34,14 @@ const log = loggerFor('flito-derechos-drive');
  */
 export const ORGANISMO_DRIVE = '05001';
 
-/** Solo PDF: la carpeta puede tener hojas de cálculo u otros adjuntos que no son consolidados. */
-const ES_PDF = /\.pdf$/i;
-
 export interface ArchivoDrive {
   fileId: string;
   nombre: string;
   tamanoBytes: number | null;
   modificadoEn: string | null;
   /**
-   * Quién tocó el archivo por última vez en el Drive. La fecha sola no era accionable: en una
-   * carpeta compartida lo que hace falta es saber a quién preguntar. Null si Google no lo expone.
+   * Quién tocó el archivo por última vez. La fecha sola no era accionable: en una carpeta
+   * compartida lo que hace falta es saber a quién preguntar. Null si SharePoint no lo expone.
    */
   modificadoPor: string | null;
   /** Si ya se procesó antes, cuándo. Null = nunca. */
@@ -63,8 +58,8 @@ export interface ArchivoDrive {
  * recibo, que ya vive en la carga de derechos.
  */
 export async function archivosDelDrive(): Promise<ArchivoDrive[]> {
-  const archivos = await listFiles(env.GOOGLE_DRIVE_FOLDER_ID, 100);
-  const pdfs = archivos.filter((a) => ES_PDF.test(a.name));
+  // listSittiPdfs ya filtra PDF y aplana subcarpetas mensuales; fileId = id inmutable SharePoint.
+  const pdfs = await listSittiPdfs();
   if (pdfs.length === 0) return [];
 
   const registros = await db.select({
@@ -88,17 +83,12 @@ export async function archivosDelDrive(): Promise<ArchivoDrive[]> {
   return pdfs.map((a) => ({
     fileId: a.id,
     nombre: a.name,
-    tamanoBytes: a.size ? Number(a.size) : null,
-    modificadoEn: a.modifiedTime ?? null,
-    modificadoPor: nombreDe(a.lastModifyingUser),
+    tamanoBytes: a.size > 0 ? a.size : null,
+    modificadoEn: a.lastModifiedDateTime,
+    modificadoPor: a.modificadoPor,
     procesadoEn: completado.get(a.id)?.toISOString() ?? null,
     omitidoEn: omitido.get(a.id)?.toISOString() ?? null,
   }));
-}
-
-/** Nombre legible de quien modificó, con el correo como respaldo. */
-function nombreDe(u: { displayName?: string; emailAddress?: string } | undefined): string | null {
-  return u?.displayName?.trim() || u?.emailAddress?.trim() || null;
 }
 
 export interface ResultadoProcesoDrive extends ResultadoDerechos {
@@ -129,7 +119,11 @@ export async function procesarArchivoDrive(fileId: string, ctx: DerechoCtx): Pro
   }).returning({ id: procesamientoCuentas.id });
 
   try {
-    const { name, srcDoc, totalPaginas, cuentas, paginasPorPlaca } = await analizarPdfDeDrive(fileId);
+    // Misma tubería OCR; solo cambia quién baja el PDF (SITTI, no Google).
+    const { name, srcDoc, totalPaginas, cuentas, paginasPorPlaca } = await analizarPdfDeDrive(
+      fileId,
+      (id) => downloadSittiPdf(id),
+    );
     const pdfsPorPlaca = await separarPorPlaca(srcDoc, paginasPorPlaca);
 
     // Una cuenta por placa: si el consolidado trae varias páginas de la misma, la primera manda —
