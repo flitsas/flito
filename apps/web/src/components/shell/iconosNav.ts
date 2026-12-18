@@ -41,6 +41,7 @@ const META_RUTA: Record<string, MetaRuta> = {
   '/clients': { icono: 'empresas' },
   '/tramite': { icono: '@tramite-traspaso', descripcion: 'Traspasos' },
   '/flito/tramites': { icono: 'tramites', descripcion: 'Gestión unificada de trámites' },
+  '/flito/drives-secretarias': { icono: 'nube-bajar' },
   '/flito/derechos': { icono: 'mazo' },
   '/flito/revisiones': { icono: 'historial-placa' },
   '/flito/bitacora': { icono: 'portapapeles' },
