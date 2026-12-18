@@ -100,6 +100,9 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   { page: 'flito_informes', to: '/flito/informes',               section: 'operaciones',       keywords: 'informe informes cliente pdf periodo hallazgos revisar confirmar mensual' },
   { page: 'flito_informes_modelos', to: '/flito/informes/modelos', section: 'operaciones',     keywords: 'modelo modelos informe secciones indicadores revision programacion plantilla' },
   { page: 'flito_derechos', to: '/flito/derechos',               section: 'operaciones',       keywords: 'flito derecho tramite cuenta cobro organismo recibo valor radicado carga masiva zip consolidado pendientes' },
+  // Drives y secretarías (Épica #15149, ADR-0067): carpetas compartidas de las secretarías (Google / OneDrive) y su procesamiento.
+  // Va junto a Derechos (su principal consumidor); su slug `flito_drives_secretarias` lo reparte el árbol de permisos.
+  { page: 'flito_drives_secretarias', to: '/flito/drives-secretarias', section: 'operaciones', keywords: 'drive google onedrive secretaria organismo carpeta derechos impuestos pdf compartida conexion automatico' },
   { page: 'flito_revisiones', to: '/flito/revisiones',           section: 'operaciones',       keywords: 'flito revision ocr cola confirmar campos umbral' },
   { page: 'flito_bitacora', to: '/flito/bitacora',               section: 'operaciones',       keywords: 'flito auditoria rastro movimientos audit log' },
   // Comparendos monitoreados (Feature #11495): SIN `funcion`, a diferencia de SOAT e Impuestos: el
