@@ -20,7 +20,7 @@ import { toastError, toastOk } from '../components/flit/ToastFlito';
 import { useAuth } from '../lib/auth';
 import { envioSoportesApi } from '../lib/api';
 import {
-  ESTADO_CONFIG, FN_ENVIOS, copyErrorEnvios, cuandoRelativo, esConflicto, esNoEncontrado,
+  ESTADO_CONFIG, FN_ENVIOS, copyErrorEnvios, cuandoRelativo, esConflicto, esNoEncontrado, programacionesAbiertas,
 } from '../components/flito/envios/enviosUi';
 import AjustesMotorEnvios from './envios/AjustesMotorEnvios';
 import EditorConfigEnvios from './envios/EditorConfigEnvios';
@@ -30,6 +30,8 @@ const secundario = 'text-[color:var(--color-text-secondary)]';
 const rojo = 'text-[color:var(--kit-rojo-texto)]';
 const barra = (ancho: string, i: number) => <div key={i} className={`kit-esqueleto h-5 ${ancho}`} />;
 type Filtro = 'todas' | 'configuradas' | 'sin';
+/** `null` = lectura; `'nueva'` = alta; string = configId a editar. */
+type ModoEdicion = null | 'nueva' | string;
 
 export default function FlitoEnviosConfig() {
   const { user, hasFuncion } = useAuth();
@@ -48,10 +50,10 @@ export default function FlitoEnviosConfig() {
   const [datos, setDatos] = useState<ConfigCompaniaEnvioSoportesRespuesta | null>(null);
   const [errorPanel, setErrorPanel] = useState<null | 'error' | 'no_existe'>(null);
   const [noncePanel, setNoncePanel] = useState(0);
-  const [editando, setEditando] = useState(false);
+  const [editando, setEditando] = useState<ModoEdicion>(null);
   const [enfocarEstado, setEnfocarEstado] = useState(false);
   const [historial, setHistorial] = useState(false);
-  const [pausar, setPausar] = useState(false);
+  const [pausarId, setPausarId] = useState<string | null>(null);
   const [pausando, setPausando] = useState(false);
   const [anuncio, setAnuncio] = useState('');
   const sucio = useRef(false);
@@ -65,7 +67,7 @@ export default function FlitoEnviosConfig() {
   }, [nonceLista]);
 
   useEffect(() => {
-    setEditando(false); setHistorial(false); setDatos(null); setErrorPanel(null);
+    setEditando(null); setHistorial(false); setDatos(null); setErrorPanel(null); setPausarId(null);
     if (companiaId === null) return;
     let vivo = true;
     envioSoportesApi.config(companiaId)
@@ -81,37 +83,38 @@ export default function FlitoEnviosConfig() {
     navigate(`/flito/envios/config/${id}`, { replace: true });
   };
 
-  const actualizarEstadoLista = (r: ConfigCompaniaEnvioSoportesRespuesta) => setLista((l) => (l ? {
-    ...l, companias: l.companias.map((c) => (c.id === r.compania.id ? { ...c, estado: r.vigente?.estado ?? null } : c)),
-  } : l));
+  const actualizarEstadoLista = (r: ConfigCompaniaEnvioSoportesRespuesta) => {
+    const progs = programacionesAbiertas(r);
+    const estadoLista = progs[0]?.estado ?? r.vigente?.estado ?? null;
+    setLista((l) => (l ? {
+      ...l, companias: l.companias.map((c) => (c.id === r.compania.id ? { ...c, estado: estadoLista } : c)),
+    } : l));
+  };
 
   const alGuardar = (r: ConfigCompaniaEnvioSoportesRespuesta) => {
-    const antes = datos?.vigente?.estado ?? null;
-    setDatos(r); setEditando(false); actualizarEstadoLista(r);
+    setDatos(r); setEditando(null); actualizarEstadoLista(r);
     const nombre = r.compania.nombre;
-    const ahora = r.vigente?.estado;
-    if (ahora === 'pausada' && antes !== 'pausada') toastOk(`Envíos de ${nombre} pausados.`);
-    else if (ahora === 'activa' && antes !== 'activa' && r.proximoEnvio) {
-      toastOk(`Configuración de envíos de ${nombre} guardada. El próximo envío automático es ${cuandoRelativo(r.proximoEnvio)}.`);
-    } else toastOk(`Configuración de envíos de ${nombre} guardada.`);
+    if (r.proximoEnvio) {
+      toastOk(`Programación de ${nombre} guardada. El próximo envío automático es ${cuandoRelativo(r.proximoEnvio)}.`);
+    } else toastOk(`Programación de ${nombre} guardada.`);
     if (!lista?.companias.some((c) => c.id === r.compania.id && c.estado)) setNonceLista((x) => x + 1);
     requestAnimationFrame(() => tituloRef.current?.focus());
   };
 
   const confirmarPausa = async () => {
-    if (!datos?.vigente) return;
+    if (!datos || !pausarId) return;
     setPausando(true);
     try {
-      const r = await envioSoportesApi.cambiarEstado(datos.compania.id, { versionBaseId: datos.vigente.id, estado: 'pausada' });
+      const r = await envioSoportesApi.cambiarEstado(datos.compania.id, { versionBaseId: pausarId, estado: 'pausada' });
       setDatos(r); actualizarEstadoLista(r);
-      toastOk(`Envíos de ${r.compania.nombre} pausados.`);
+      toastOk(`Programación de ${r.compania.nombre} pausada.`);
     } catch (e) {
       toastError(esConflicto(e)
         ? 'Alguien cambió esta configuración mientras tanto. Ya ves la vigente: revísala antes de pausar.'
         : copyErrorEnvios(e, 'No se pudieron pausar los envíos.'));
       setNoncePanel((x) => x + 1);
     } finally {
-      setPausando(false); setPausar(false);
+      setPausando(false); setPausarId(null);
     }
   };
 
@@ -192,32 +195,53 @@ export default function FlitoEnviosConfig() {
         <div role="status" aria-label={`Cargando la configuración de ${nombreElegida}`} className="space-y-3">{['w-1/3', 'w-full', 'w-full', 'w-2/3'].map(barra)}</div>
       </FlitCard>
     );
-  } else if (editando) {
+  } else if (editando !== null) {
+    const prog = editando === 'nueva' ? null : programacionesAbiertas(datos).find((p) => p.id === editando) ?? null;
     panel = (
-      <EditorConfigEnvios key={datos.vigente?.id ?? 'nueva'} datos={datos} usuarioSesionId={user?.id ?? null} enfocarEstado={enfocarEstado}
-        onCancelar={() => { setEditando(false); requestAnimationFrame(() => tituloRef.current?.focus()); }}
-        onGuardado={alGuardar} onSucio={(s) => { sucio.current = s; }}
-        onVerVigente={() => { setNoncePanel((x) => x + 1); }} />
+      <EditorConfigEnvios
+        key={editando === 'nueva' ? 'nueva' : editando}
+        datos={datos}
+        programacion={prog}
+        usuarioSesionId={user?.id ?? null}
+        enfocarEstado={enfocarEstado}
+        onCancelar={() => { setEditando(null); requestAnimationFrame(() => tituloRef.current?.focus()); }}
+        onGuardado={alGuardar}
+        onSucio={(s) => { sucio.current = s; }}
+        onVerVigente={() => { setNoncePanel((x) => x + 1); }}
+      />
     );
-  } else if (!datos.vigente) {
+  } else if (programacionesAbiertas(datos).length === 0) {
     panel = (
       <FlitCard>
         <h2 ref={tituloRef} tabIndex={-1} className="text-base font-bold text-[color:var(--color-text-primary)] outline-none">{datos.compania.nombre}</h2>
         <div className="mt-3">
           <FlitEmpty>
             <p className="m-0">{datos.compania.nombre} todavía no tiene envío de soportes. Al configurarlo eliges a quién le llegan, qué soportes y a qué horas.</p>
-            {puedeEditar && <GradientButton className="mt-3" onClick={() => { setEnfocarEstado(false); setEditando(true); }}>Configurar envíos</GradientButton>}
+            {puedeEditar && (
+              <GradientButton className="mt-3" onClick={() => { setEnfocarEstado(false); setEditando('nueva'); }}>
+                Configurar envíos
+              </GradientButton>
+            )}
           </FlitEmpty>
         </div>
       </FlitCard>
     );
   } else {
     panel = (
-      <LecturaConfigEnvios datos={datos} tituloRef={tituloRef} puedeEditar={puedeEditar} puedeHistorial={puedeHistorial}
-        onEditar={() => { setEnfocarEstado(false); setEditando(true); }}
-        onReanudar={() => { setEnfocarEstado(true); setEditando(true); }}
-        onPausar={() => setPausar(true)}
-        onHistorial={() => { setHistorial(true); requestAnimationFrame(() => document.getElementById('historial-config-envios')?.scrollIntoView({ block: 'start' })); }} />
+      <LecturaConfigEnvios
+        datos={datos}
+        tituloRef={tituloRef}
+        puedeEditar={puedeEditar}
+        puedeHistorial={puedeHistorial}
+        onEditar={(configId) => { setEnfocarEstado(false); setEditando(configId); }}
+        onNueva={() => { setEnfocarEstado(false); setEditando('nueva'); }}
+        onReanudar={(configId) => { setEnfocarEstado(true); setEditando(configId); }}
+        onPausar={(configId) => setPausarId(configId)}
+        onHistorial={() => {
+          setHistorial(true);
+          requestAnimationFrame(() => document.getElementById('historial-config-envios')?.scrollIntoView({ block: 'start' }));
+        }}
+      />
     );
   }
 
@@ -279,24 +303,29 @@ export default function FlitoEnviosConfig() {
 
         <section className="min-w-0 space-y-5" aria-label="Configuración de la compañía">
           {panel}
-          {datos?.vigente && puedeHistorial && (
+          {datos && programacionesAbiertas(datos).length > 0 && puedeHistorial && (
             <div id="historial-config-envios" className="scroll-mt-20">
-            <HistorialConfigEnvios key={`${datos.compania.id}-${datos.vigente.id}`} companiaId={datos.compania.id} nombre={datos.compania.nombre}
-              abierto={historial} onToggle={() => setHistorial((x) => !x)} />
+              <HistorialConfigEnvios
+                key={`${datos.compania.id}-${programacionesAbiertas(datos)[0]?.id ?? 'h'}`}
+                companiaId={datos.compania.id}
+                nombre={datos.compania.nombre}
+                abierto={historial}
+                onToggle={() => setHistorial((x) => !x)}
+              />
             </div>
           )}
         </section>
       </div>
 
-      {pausar && datos?.vigente && (
-        <FlitModal title="Pausar envíos" onClose={() => setPausar(false)} cierreBloqueado={pausando}>
+      {pausarId && datos && (
+        <FlitModal title="Pausar programación" onClose={() => setPausarId(null)} cierreBloqueado={pausando}>
           <div className="space-y-4">
             <p className="m-0 text-base">
-              Mientras esté pausada, no sale ningún correo de {datos.compania.nombre}, ni automático ni a mano. Lo que está en cola se queda esperando.
+              Mientras esté pausada, no sale ningún correo de esta programación de {datos.compania.nombre}, ni automático ni a mano. Las otras programaciones no se tocan. Lo que está en cola se queda esperando.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
-              <GradientButton variant="secondary" onClick={() => setPausar(false)} disabled={pausando}>Cancelar</GradientButton>
-              <GradientButton variant="alerta" onClick={confirmarPausa} disabled={pausando}>{pausando ? 'Pausando…' : 'Pausar envíos'}</GradientButton>
+              <GradientButton variant="secondary" onClick={() => setPausarId(null)} disabled={pausando}>Cancelar</GradientButton>
+              <GradientButton variant="alerta" onClick={confirmarPausa} disabled={pausando}>{pausando ? 'Pausando…' : 'Pausar programación'}</GradientButton>
             </div>
           </div>
         </FlitModal>
