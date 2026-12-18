@@ -29606,6 +29606,589 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/derechos/drive/sesion/cancelar:
+    post:
+      operationId: post-api-flito-derechos-drive-sesion-cancelar
+      tags:
+        - flito-derechos
+      summary: POST /api/flito/derechos/drive/sesion/cancelar
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - derechos.drive.listar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobId:
+                  type: string
+                  format: uuid
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - cancelled
+                required:
+                  - status
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+  /api/flito/derechos/drive/sesion/estado:
+    get:
+      operationId: get-api-flito-derechos-drive-sesion-estado
+      tags:
+        - flito-derechos
+      summary: GET /api/flito/derechos/drive/sesion/estado
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - derechos.drive.listar
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - failed
+                      - cancelled
+                      - idle
+                      - starting
+                      - awaiting_login
+                      - succeeded
+                  jobId:
+                    type: string
+                  message:
+                    type: string
+                required:
+                  - status
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+  /api/flito/derechos/drive/sesion/iniciar:
+    post:
+      operationId: post-api-flito-derechos-drive-sesion-iniciar
+      tags:
+        - flito-derechos
+      summary: POST /api/flito/derechos/drive/sesion/iniciar
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - derechos.drive.listar
+      responses:
+        "202":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobId:
+                    type: string
+                  status:
+                    type: string
+                    enum:
+                      - failed
+                      - cancelled
+                      - idle
+                      - starting
+                      - awaiting_login
+                      - succeeded
+                  novncPath:
+                    type: string
+                  expiresAt:
+                    type: string
+                required:
+                  - jobId
+                  - status
+                  - novncPath
+                  - expiresAt
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+  /api/flito/derechos/drive/sesion/vnc:
+    get:
+      operationId: get-api-flito-derechos-drive-sesion-vnc
+      tags:
+        - flito-derechos
+      summary: GET /api/flito/derechos/drive/sesion/vnc
+      description: "Proxy noVNC (HTTP). Ticket en cookie HttpOnly (preferido) o query `ticket`. Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - derechos.drive.listar
+      parameters:
+        - name: ticket
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+  "/api/flito/derechos/drive/sesion/vnc/*":
+    get:
+      operationId: get-api-flito-derechos-drive-sesion-vnc
+      tags:
+        - flito-derechos
+      summary: "GET /api/flito/derechos/drive/sesion/vnc/*"
+      description: "Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path). Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - derechos.drive.listar
+      parameters:
+        - name: ticket
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
   /api/flito/derechos/facetas:
     get:
       operationId: get-api-flito-derechos-facetas
@@ -32939,6 +33522,27 @@ paths:
                   type: string
                   maxLength: 2000
                   format: uri
+                credenciales:
+                  type: object
+                  properties:
+                    tenantId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                      pattern: "^[A-Za-z0-9.-]+$"
+                    clientId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                      pattern: "^[A-Za-z0-9-]+$"
+                    clientSecret:
+                      type: string
+                      minLength: 1
+                      maxLength: 512
+                  required:
+                    - tenantId
+                    - clientId
+                    - clientSecret
               required:
                 - url
         description: Cuerpo que valida la ruta con su esquema de Zod.
@@ -33109,7 +33713,7 @@ paths:
       tags:
         - flito-drives-secretarias
       summary: POST /api/flito/drives-secretarias/conexiones/resolver-enlace
-      description: "OneDrive: URL → site/drive/item ANTES de guardar (sin conexión; con la identidad global de FLITO) → `DriveResolverEnlaceResultadoDto`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      description: "OneDrive: URL → site/drive/item ANTES de guardar (sin conexión). Sin `credenciales` → identidad global FLITO; con ellas → app de la secretaría (nunca se loguean). → `DriveResolverEnlaceResultadoDto`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -33124,6 +33728,27 @@ paths:
                   type: string
                   maxLength: 2000
                   format: uri
+                credenciales:
+                  type: object
+                  properties:
+                    tenantId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                      pattern: "^[A-Za-z0-9.-]+$"
+                    clientId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                      pattern: "^[A-Za-z0-9-]+$"
+                    clientSecret:
+                      type: string
+                      minLength: 1
+                      maxLength: 512
+                  required:
+                    - tenantId
+                    - clientId
+                    - clientSecret
               required:
                 - url
         description: Cuerpo que valida la ruta con su esquema de Zod.
