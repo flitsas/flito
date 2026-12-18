@@ -26,10 +26,13 @@ import {
 } from '../../services/sittiDrive.js';
 import type { ArchivoPlano } from '../../shared/archivos/expandir-zip.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
-import { drFlitGestionLimiter } from '../../shared/middleware/rateLimiter.js';
+import { drFlitGestionLimiter, sittiSesionLimiter } from '../../shared/middleware/rateLimiter.js';
 import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import type { ResultadoGestion, TarjetaDerechoGestion } from '@operaciones/shared-types';
+import {
+  iniciarSesion, estadoSesion, cancelarSesion, proxyNovncHttp, SittiSesionError,
+} from './flito-derechos-sitti-sesion.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -214,6 +217,123 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
     procesando.delete(fileId);
   }
 });
+
+// ── Sesión OneDrive SITTI (Épica #15156, ADR-0067) ───────────────────────────
+// Renovar cookies FedAuth vía sidecar noVNC. Auth + derechos.drive.listar; sin Chromium en API.
+const cancelarSesionSchema = z.object({ jobId: z.string().uuid().optional() });
+
+router.post(
+  '/drive/sesion/iniciar',
+  soloSinEnlace(),
+  exigirFuncion('derechos.drive.listar'),
+  sittiSesionLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const r = await iniciarSesion(Number(req.user!.sub));
+      await audit(req, {
+        action: 'update',
+        resource: 'sitti_session',
+        resourceId: r.jobId.slice(0, 36),
+        detail: 'iniciar renovación acceso Drive Medellín',
+      });
+      res.setHeader('Set-Cookie', r.cookieHeader);
+      res.status(202).json({
+        jobId: r.jobId,
+        status: r.status,
+        novncPath: r.novncPath,
+        expiresAt: r.expiresAt,
+      });
+    } catch (e) {
+      if (e instanceof SittiSesionError) {
+        res.status(e.status).json({ error: e.message, code: e.code });
+        return;
+      }
+      handleError(res, e);
+    }
+  },
+);
+
+router.get(
+  '/drive/sesion/estado',
+  soloSinEnlace(),
+  exigirFuncion('derechos.drive.listar'),
+  async (_req: Request, res: Response) => {
+    try {
+      res.json(await estadoSesion());
+    } catch (e) {
+      if (e instanceof SittiSesionError) {
+        res.status(e.status).json({ error: e.message, code: e.code });
+        return;
+      }
+      handleError(res, e);
+    }
+  },
+);
+
+// Proxy noVNC (HTTP). Ticket en cookie HttpOnly (preferido) o query `ticket`.
+router.get(
+  '/drive/sesion/vnc',
+  soloSinEnlace(),
+  exigirFuncion('derechos.drive.listar'),
+  (req: Request, res: Response) => {
+    try {
+      proxyNovncHttp(req, res);
+    } catch (e) {
+      if (e instanceof SittiSesionError) {
+        res.status(e.status).json({ error: e.message, code: e.code });
+        return;
+      }
+      handleError(res, e);
+    }
+  },
+);
+
+// Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path).
+router.get(
+  '/drive/sesion/vnc/*',
+  soloSinEnlace(),
+  exigirFuncion('derechos.drive.listar'),
+  (req: Request, res: Response) => {
+    try {
+      proxyNovncHttp(req, res);
+    } catch (e) {
+      if (e instanceof SittiSesionError) {
+        res.status(e.status).json({ error: e.message, code: e.code });
+        return;
+      }
+      handleError(res, e);
+    }
+  },
+);
+
+router.post(
+  '/drive/sesion/cancelar',
+  soloSinEnlace(),
+  exigirFuncion('derechos.drive.listar'),
+  sittiSesionLimiter,
+  async (req: Request, res: Response) => {
+    const parsed = cancelarSesionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Cuerpo inválido' });
+      return;
+    }
+    try {
+      const r = await cancelarSesion(parsed.data.jobId);
+      await audit(req, {
+        action: 'update',
+        resource: 'sitti_session',
+        detail: 'cancelar renovación acceso Drive Medellín',
+      });
+      res.json(r);
+    } catch (e) {
+      if (e instanceof SittiSesionError) {
+        res.status(e.status).json({ error: e.message, code: e.code });
+        return;
+      }
+      handleError(res, e);
+    }
+  },
+);
 
 // GET /candidatos/:placa — trámites vivos de una placa, para elegir en la cola de revisión.
 const placaSchema = z.string().min(4).max(10);
