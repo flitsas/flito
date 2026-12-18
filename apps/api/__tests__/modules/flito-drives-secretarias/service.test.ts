@@ -37,7 +37,8 @@ import {
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import { DrivesEncKeyError, descifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
 import {
-  aDto, configurarAutomatico, crearConexion, editarConexion, listarConexiones, listarHistorial, obtenerDetalleArchivo,
+  aDto, configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarConexiones, listarHistorial,
+  obtenerDetalleArchivo, reactivarConexion,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
 
 const LLAVE = '4d7a1c9e2b5f8031a6c4e7b0d3f6a9c2e5b8d1f4a7c0e3b6d9f2a5c8e1b4d7a0';
@@ -81,6 +82,35 @@ describe('DTO y listado: nunca credenciales', () => {
     expect(r.conexiones).toHaveLength(2);
     expect(JSON.stringify(r)).not.toContain('blob-cifrado');
     expect(r.conexiones.map((c) => c.tieneCredenciales)).toEqual([true, false]);
+  });
+  it('GET con incluirDesactivadas: el listado llega (filtro en SQL; mock devuelve lo encolado)', async () => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    const r = await listarConexiones(true);
+    expect(r.conexiones).toHaveLength(1);
+    expect(r.conexiones[0]!.estado).toBe('desactivada');
+  });
+});
+
+describe('desactivar / reactivar', () => {
+  it('desactivar: estado desactivada, automatico false, audita', async () => {
+    h.colas.select.push([fila({ automatico: true, autoModo: 'hora_fija', autoHora: 9 })]);
+    h.colas.update.push([fila({ estado: 'desactivada', automatico: false })]);
+    const dto = await desactivarConexion(ID, 7, req);
+    expect(dto.estado).toBe('desactivada');
+    expect(h.llamadas.set[0]).toMatchObject({ estado: 'desactivada', automatico: false, actualizadoPorId: 7 });
+    expect(h.audit).toHaveBeenCalledWith(req, expect.objectContaining({ detail: 'Desactivación de conexión Drive' }));
+  });
+  it('reactivar: solo desde desactivada → activa', async () => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    h.colas.update.push([fila({ estado: 'activa' })]);
+    const dto = await reactivarConexion(ID, 7, req);
+    expect(dto.estado).toBe('activa');
+    expect(h.llamadas.set[0]).toMatchObject({ estado: 'activa' });
+    expect(h.audit).toHaveBeenCalledWith(req, expect.objectContaining({ detail: 'Reactivación de conexión Drive' }));
+  });
+  it('reactivar: si no está desactivada → DriveDatosInvalidosError', async () => {
+    h.colas.select.push([fila({ estado: 'activa' })]);
+    await expect(reactivarConexion(ID, 7, req)).rejects.toBeInstanceOf(DriveDatosInvalidosError);
   });
 });
 

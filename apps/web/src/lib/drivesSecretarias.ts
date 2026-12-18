@@ -15,8 +15,12 @@ export const RUTA_DRIVES_SECRETARIAS = '/flito/drives-secretarias';
 export const ETIQUETA_PROVEEDOR: Record<DriveProveedor, string> = { google: 'Google Drive', onedrive: 'OneDrive' };
 export const ETIQUETA_PROVEEDOR_CORTA: Record<DriveProveedor, string> = { google: 'Google', onedrive: 'OneDrive' };
 
-export const ETIQUETA_ESTADO: Record<DriveEstadoConexion, string> = { activa: 'Activa', pausada: 'Pausada', error_acceso: 'Sin acceso' };
-export const TONO_ESTADO: Record<DriveEstadoConexion, ChipTone> = { activa: 'success', pausada: 'draft', error_acceso: 'danger' };
+export const ETIQUETA_ESTADO: Record<DriveEstadoConexion, string> = {
+  activa: 'Activa', pausada: 'Pausada', error_acceso: 'Sin acceso', desactivada: 'Desactivada',
+};
+export const TONO_ESTADO: Record<DriveEstadoConexion, ChipTone> = {
+  activa: 'success', pausada: 'draft', error_acceso: 'danger', desactivada: 'neutral',
+};
 
 export const ETIQUETA_MODO_ACCESO: Record<DriveModoAcceso, string> = {
   identidad_flito: 'Identidad de FLITO', credenciales_propias: 'Credenciales de la secretaría',

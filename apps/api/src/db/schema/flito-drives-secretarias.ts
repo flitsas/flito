@@ -30,7 +30,7 @@ export const flitoDriveConexiones = pgTable('flito_drive_conexiones', {
   modoAcceso: varchar('modo_acceso', { length: 32 }).notNull().default('identidad_flito'),
   /** Blob cifrado de las credenciales propias; NULL con `identidad_flito`. Forma distinta por proveedor (dentro del cifrado). */
   credencialesCifradas: bytea('credenciales_cifradas'),
-  /** 'activa' | 'pausada' | 'error_acceso' (`DriveEstadoConexion`). */
+  /** 'activa' | 'pausada' | 'error_acceso' | 'desactivada' (`DriveEstadoConexion`). */
   estado: varchar('estado', { length: 20 }).notNull().default('activa'),
   googleFolderId: varchar('google_folder_id', { length: 128 }),
   onedriveSiteId: varchar('onedrive_site_id', { length: 256 }),
@@ -55,9 +55,10 @@ export const flitoDriveConexiones = pgTable('flito_drive_conexiones', {
   creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  // Evita dar de alta dos veces la misma carpeta de la misma secretaría.
+  // Misma carpeta una sola vez entre filas no desactivadas (soft-delete libera el slot).
   carpetaUq: uniqueIndex('uq_flito_drive_conexiones_carpeta')
-    .on(t.organismoCodigo, t.proveedor, sql`coalesce(${t.googleFolderId}, '')`, sql`coalesce(${t.onedriveItemId}, '')`),
+    .on(t.organismoCodigo, t.proveedor, sql`coalesce(${t.googleFolderId}, '')`, sql`coalesce(${t.onedriveItemId}, '')`)
+    .where(sql`${t.estado} <> 'desactivada'`),
   // El cron elige las activas con automático que ya tocan.
   automaticasIdx: index('idx_flito_drive_conexiones_automaticas').on(t.lastPollAt)
     .where(sql`${t.estado} = 'activa' AND ${t.automatico}`),
@@ -65,7 +66,7 @@ export const flitoDriveConexiones = pgTable('flito_drive_conexiones', {
   organismoChk: check('ck_flito_drive_conexiones_organismo', sql`${t.organismoCodigo} ~ '^[0-9]{5}$'`),
   proveedorChk: check('ck_flito_drive_conexiones_proveedor', sql`${t.proveedor} IN ('google', 'onedrive')`),
   modoChk: check('ck_flito_drive_conexiones_modo_acceso', sql`${t.modoAcceso} IN ('identidad_flito', 'credenciales_propias')`),
-  estadoChk: check('ck_flito_drive_conexiones_estado', sql`${t.estado} IN ('activa', 'pausada', 'error_acceso')`),
+  estadoChk: check('ck_flito_drive_conexiones_estado', sql`${t.estado} IN ('activa', 'pausada', 'error_acceso', 'desactivada')`),
   carpetaChk: check('ck_flito_drive_conexiones_carpeta', sql`(${t.proveedor} <> 'google' OR ${t.googleFolderId} IS NOT NULL)
     AND (${t.proveedor} <> 'onedrive' OR (${t.onedriveDriveId} IS NOT NULL AND ${t.onedriveItemId} IS NOT NULL))`),
   credencialesChk: check('ck_flito_drive_conexiones_credenciales', sql`(${t.modoAcceso} = 'credenciales_propias') = (${t.credencialesCifradas} IS NOT NULL)`),

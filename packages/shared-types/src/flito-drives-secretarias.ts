@@ -9,7 +9,7 @@
 // ── Funciones (operaciones del árbol de permisos; ítem `pagina.flito_drives_secretarias`) ─────────────────────────────
 /** `GET /conexiones`. */
 export const FUNCION_DRIVES_SECRETARIAS_VER = 'drives_secretarias.conexion.ver';
-/** `POST /conexiones`, `PATCH /conexiones/:id`, `POST …/probar`, `POST …/resolver-enlace`, `PATCH …/automatico`. */
+/** `POST /conexiones`, `PATCH /conexiones/:id`, `POST …/probar`, `POST …/resolver-enlace`, `POST …/desactivar`, `POST …/reactivar`, `PATCH …/automatico`. */
 export const FUNCION_DRIVES_SECRETARIAS_GESTIONAR = 'drives_secretarias.conexion.gestionar';
 /** `GET /conexiones/:id/archivos`. */
 export const FUNCION_DRIVES_SECRETARIAS_LISTAR_ARCHIVOS = 'drives_secretarias.conexion.listar_archivos';
@@ -26,7 +26,7 @@ export type DriveProveedor = (typeof DRIVE_PROVEEDOR)[number];
 export const DRIVE_MODO_ACCESO = ['identidad_flito', 'credenciales_propias'] as const;
 export type DriveModoAcceso = (typeof DRIVE_MODO_ACCESO)[number];
 
-export const DRIVE_ESTADO_CONEXION = ['activa', 'pausada', 'error_acceso'] as const;
+export const DRIVE_ESTADO_CONEXION = ['activa', 'pausada', 'error_acceso', 'desactivada'] as const;
 export type DriveEstadoConexion = (typeof DRIVE_ESTADO_CONEXION)[number];
 
 export const DRIVE_ARCHIVO_ESTADO = ['procesando', 'completado', 'error', 'omitido'] as const;
@@ -226,7 +226,7 @@ export type CrearConexionDriveBody =
 export interface EditarConexionDriveBody {
   etiqueta?: string;
   organismoCodigo?: string;
-  /** Solo `activa` | `pausada`; `error_acceso` lo pone el sistema. */
+  /** Solo `activa` | `pausada`; `error_acceso` lo pone el sistema; `desactivada` va por `POST …/desactivar`. */
   estado?: 'activa' | 'pausada';
   googleFolderId?: string;
   onedriveSiteId?: string | null;

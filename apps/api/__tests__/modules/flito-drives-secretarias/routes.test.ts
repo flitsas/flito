@@ -14,6 +14,7 @@ vi.mock('../../../src/shared/redis.js', () => ({
 const svc = vi.hoisted(() => ({
   listar: vi.fn(), crear: vi.fn(), editar: vi.fn(), auto: vi.fn(), historial: vi.fn(), detalle: vi.fn(),
   probar: vi.fn(), enlaceLibre: vi.fn(), enlaceConexion: vi.fn(), archivos: vi.fn(), procesar: vi.fn(),
+  desactivar: vi.fn(), reactivar: vi.fn(),
 }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js', () => ({ procesarArchivoManual: svc.procesar }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js', async (orig) => {
@@ -22,6 +23,7 @@ vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.
     ...real, listarConexiones: svc.listar, crearConexion: svc.crear, editarConexion: svc.editar, configurarAutomatico: svc.auto,
     listarHistorial: svc.historial, obtenerDetalleArchivo: svc.detalle,
     probarConexion: svc.probar, resolverEnlaceLibre: svc.enlaceLibre, resolverEnlaceDeConexion: svc.enlaceConexion, listarArchivosConexion: svc.archivos,
+    desactivarConexion: svc.desactivar, reactivarConexion: svc.reactivar,
   };
 });
 
@@ -58,6 +60,8 @@ beforeEach(async () => {
   svc.enlaceConexion.mockResolvedValue({ driveId: 'D2' });
   svc.archivos.mockResolvedValue({ archivos: [], total: 0 });
   svc.procesar.mockResolvedValue({ archivoId: ARCHIVO, estado: 'completado', clasificacion: 'derechos', numTramites: 1 });
+  svc.desactivar.mockResolvedValue({ ...DTO, estado: 'desactivada' });
+  svc.reactivar.mockResolvedValue({ ...DTO, estado: 'activa' });
   todo = await testToken({ role: 'admin', sub: 9101, funciones: Object.values(F) });
   sinNada = await testToken({ role: 'transito', sub: 9103 });
 });
@@ -75,6 +79,8 @@ const RUTAS: Array<[string, string, object | undefined, string]> = [
   ['get', `/conexiones/${ID}/historial/${ARCHIVO}`, undefined, F.historial],
   ['post', `/conexiones/${ID}/procesar`, { fileId: 'F1' }, F.procesar],
   ['patch', `/conexiones/${ID}/automatico`, { automatico: false }, F.gestionar],
+  ['post', `/conexiones/${ID}/desactivar`, {}, F.gestionar],
+  ['post', `/conexiones/${ID}/reactivar`, {}, F.gestionar],
 ];
 const llamar = (t: string | null, m: string, ruta: string, body?: object) => {
   const r = (request(app) as unknown as Record<string, (u: string) => request.Test>)[m](`${BASE}${ruta}`);
@@ -83,11 +89,11 @@ const llamar = (t: string | null, m: string, ruta: string, body?: object) => {
 };
 
 describe('guardas', () => {
-  it('sin sesión → 401 en las once rutas', async () => {
+  it('sin sesión → 401 en las trece rutas', async () => {
     for (const [m, ruta, body] of RUTAS) expect((await llamar(null, m, ruta, body)).status, `${m} ${ruta}`).toBe(401);
     expect(Object.values(svc).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
-  it('sin ninguna operación → 403 en las once rutas, sin llamar al servicio', async () => {
+  it('sin ninguna operación → 403 en las trece rutas, sin llamar al servicio', async () => {
     for (const [m, ruta, body] of RUTAS) expect((await llamar(sinNada, m, ruta, body)).status, `${m} ${ruta}`).toBe(403);
     expect(Object.values(svc).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
@@ -115,6 +121,16 @@ describe('catálogo', () => {
     const r = await llamar(todo, 'get', '/conexiones');
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ conexiones: [DTO] });
+    expect(svc.listar).toHaveBeenCalledWith(false);
+  });
+  it('GET /conexiones?incluirDesactivadas=1 → listar(true); desactivar/reactivar → 200', async () => {
+    const r = await request(app).get(`${BASE}/conexiones?incluirDesactivadas=1`).set(auth(todo));
+    expect(r.status).toBe(200);
+    expect(svc.listar).toHaveBeenCalledWith(true);
+    expect((await llamar(todo, 'post', `/conexiones/${ID}/desactivar`, {})).status).toBe(200);
+    expect(svc.desactivar).toHaveBeenCalledWith(ID, 9101, expect.anything());
+    expect((await llamar(todo, 'post', `/conexiones/${ID}/reactivar`, {})).status).toBe(200);
+    expect(svc.reactivar).toHaveBeenCalledWith(ID, 9101, expect.anything());
   });
   it('POST /conexiones → 201; el servicio recibe el cuerpo validado y el usuario', async () => {
     const r = await llamar(todo, 'post', '/conexiones', ALTA);

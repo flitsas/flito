@@ -20,7 +20,7 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { DRIVE_PROBAR_MAX_ARCHIVOS } from '@operaciones/shared-types';
-import { and, count, desc, eq, asc, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, asc, inArray, ne } from 'drizzle-orm';
 import type {
   AutomaticoDriveBody, DriveArchivoDto, DriveProbarResultadoDto, DriveResolverEnlaceResultadoDto, RespuestaArchivosDrive, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveAutoModo, DriveConcepto, DriveConexionDto,
   DriveClasificacion, DriveEstadoConexion, DriveHistorialItemDto, DriveModoAcceso, DriveProveedor, EditarConexionDriveBody,
@@ -72,11 +72,48 @@ export async function cargarFila(id: string): Promise<FilaConexion> {
   return fila;
 }
 
-/** `GET /conexiones`: el catálogo, sin secretos. */
-export async function listarConexiones(): Promise<RespuestaConexionesDrive> {
-  const filas = await db.select().from(flitoDriveConexiones)
+/**
+ * `GET /conexiones`: el catálogo, sin secretos.
+ * Por defecto oculta `desactivada`; `incluirDesactivadas` las incluye para reactivar.
+ */
+export async function listarConexiones(incluirDesactivadas = false): Promise<RespuestaConexionesDrive> {
+  const base = db.select().from(flitoDriveConexiones);
+  const filtrado = incluirDesactivadas
+    ? base
+    : base.where(ne(flitoDriveConexiones.estado, 'desactivada'));
+  const filas = await filtrado
     .orderBy(asc(flitoDriveConexiones.organismoCodigo), asc(flitoDriveConexiones.etiqueta)).limit(CONEXIONES_LIMITE);
   return { conexiones: filas.map(aDto) };
+}
+
+/** Soft-delete: `estado = desactivada` + apaga automático. Historial y credenciales se conservan. `audit()`. */
+export async function desactivarConexion(id: string, userId: number, req: Request): Promise<DriveConexionDto> {
+  await cargarFila(id);
+  const [nueva] = await db.update(flitoDriveConexiones).set({
+    estado: 'desactivada', automatico: false, actualizadoPorId: userId, actualizadoEn: new Date(),
+  }).where(eq(flitoDriveConexiones.id, id)).returning();
+  if (!nueva) throw new DriveConexionNoEncontradaError();
+  await audit(req, { action: 'update', resource: 'flito_drive_conexiones', resourceId: id, detail: 'Desactivación de conexión Drive' });
+  return aDto(nueva);
+}
+
+/** Vuelve a `activa` una conexión desactivada. `audit()`. */
+export async function reactivarConexion(id: string, userId: number, req: Request): Promise<DriveConexionDto> {
+  const fila = await cargarFila(id);
+  if (fila.estado !== 'desactivada') {
+    throw new DriveDatosInvalidosError([{ campo: 'estado', mensaje: 'Solo se puede reactivar una conexión desactivada.' }]);
+  }
+  try {
+    const [nueva] = await db.update(flitoDriveConexiones).set({
+      estado: 'activa', actualizadoPorId: userId, actualizadoEn: new Date(),
+    }).where(eq(flitoDriveConexiones.id, id)).returning();
+    if (!nueva) throw new DriveConexionNoEncontradaError();
+    await audit(req, { action: 'update', resource: 'flito_drive_conexiones', resourceId: id, detail: 'Reactivación de conexión Drive' });
+    return aDto(nueva);
+  } catch (err) {
+    if (esViolacionUnica(err)) throw new DriveConexionDuplicadaError();
+    throw err;
+  }
 }
 
 /** 23505 de Postgres (la carpeta ya existe). Drizzle puede envolver el error: se mira también `cause`. */
