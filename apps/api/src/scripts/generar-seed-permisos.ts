@@ -4,7 +4,7 @@
 //   npm run permisos:seed -w apps/api        → escupe el bloque SQL por stdout
 //   npm run permisos:seed -w apps/api -- --reagrupar
 //       → solo el UPDATE de `modulo` de la HU #12716 (lo pegado en 0205_permisos_reagrupar_modulos.sql)
-//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes|clientes-360|informes|comprobantes-outlook [--tramo registro] [--reparto]
+//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes|clientes-360|informes|comprobantes-outlook|drives-secretarias [--tramo registro] [--reparto]
 //       → Épica #14548 (ADR-0051): `ia-consumo` (0321) siembra su ítem y reparte solo a `admin` (sin SQL de la Torre).
 //       → HU #12873 (ADR-0025): la siembra del árbol (0232) o su reparto «todos» (0233); `legado` (HU #13429):
 //         elementos, cadena e ítems antiguos (0238) y su reparto con el retiro de transitorios (0239)
@@ -33,6 +33,7 @@ import { sqlRepartoEnvioSoportes, sqlSiembraEnvioSoportes } from '../modules/per
 import { sqlRepartoClientes360, sqlSiembraClientes360 } from '../modules/permisos/arbol/sql-clientes-360.js';
 import { sqlRepartoInformes, sqlSiembraInformes } from '../modules/permisos/arbol/sql-informes.js';
 import { sqlRepartoComprobantesOutlook, sqlSiembraComprobantesOutlook } from '../modules/permisos/arbol/sql-comprobantes-outlook.js';
+import { sqlRepartoDrivesSecretarias, sqlSiembraDrivesSecretarias } from '../modules/permisos/arbol/sql-drives-secretarias.js';
 import {
   sqlRepartoProcesosAutomaticos, sqlSiembraProcesosAutomaticos,
 } from '../modules/permisos/arbol/sql-procesos-automaticos.js';
@@ -136,8 +137,12 @@ function arbol(): string {
   if (area === 'comprobantes-outlook') {
     return process.argv.includes('--reparto') ? sqlRepartoComprobantesOutlook() : sqlSiembraComprobantesOutlook();
   }
+  // Épica #15149 (ADR-0067): `drives-secretarias` (0385) estrena su ítem bajo Operaciones; el generado reparte solo a `admin`.
+  if (area === 'drives-secretarias') {
+    return process.argv.includes('--reparto') ? sqlRepartoDrivesSecretarias() : sqlSiembraDrivesSecretarias();
+  }
   if (area !== 'gestion' && area !== 'finanzas' && area !== 'administracion') {
-    throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos, envio-soportes, clientes-360, informes, comprobantes-outlook).`);
+    throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos, envio-soportes, clientes-360, informes, comprobantes-outlook, drives-secretarias).`);
   }
   return process.argv.includes('--reparto') ? sqlRepartoArbol(area) : sqlSiembraArbol(area);
 }

@@ -535,6 +535,21 @@ const envSchema = z.object({
   ),
   // Latido del cron de la ingesta (el interruptor vive en BD, `flito_outlook_config.ingesta_activa`).
   OUTLOOK_INGESTA_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
+  // ── Catálogo de Drives de secretarías (Épica #15149, ADR-0067) ─────────────────────────────────────────────────────
+  // Todas OPCIONALES y SIN valores por defecto sensibles: sin ellas OneDrive con identidad FLITO responde 503 al probar o procesar
+  // y nada más cae. Los secretos viven en el gestor de secretos del ambiente (flit-gitops), nunca en el repo ni por carpeta.
+  /** App Entra «Files» (permisos de APLICACIÓN), distinta de la de Outlook. */
+  ONEDRIVE_CLIENT_ID: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  ONEDRIVE_CLIENT_SECRET: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  ONEDRIVE_TENANT_ID: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  /** Llave AES-256-GCM dedicada de las credenciales propias por conexión (64 hex). Sin derivación de respaldo en desarrollo. */
+  DRIVES_ENC_KEY: z.preprocess(
+    vacioComoAusente,
+    z.string().regex(/^[0-9a-fA-F]{64}$/, 'DRIVES_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
+  ),
+  // Kill-switch positivo del cron multi-conexión (bloque 2): apagado salvo `true`/`1`. No sustituye el switch por fila.
+  DRIVES_SECRETARIAS_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  DRIVES_SECRETARIAS_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
 }).superRefine((data, ctx) => {
   // Feature #13978 (ADR-0034 D2): etapa estática de las llaves PII. La de arranque, con BD, está en
   // `modules/privacy/rotacion/comprobar-llaves.ts`. `process.env` porque el esquema descarta `PII_ENC_KEY_V<n>`.

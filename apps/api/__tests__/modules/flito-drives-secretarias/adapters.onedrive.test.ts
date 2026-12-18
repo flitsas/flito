@@ -1,0 +1,232 @@
+// Épica #15149 (ADR-0067, bloque 2) — adaptador de OneDrive/SharePoint (Graph, `fetch` nativo): paginación por `@odata.nextLink`
+// (solo al host de Graph), filtro SOLO PDF, token client-credentials cacheado con expiración, identidad global vs propia, descarga
+// que exige que el archivo cuelgue de la carpeta, traducción de errores sin filtrar secretos, reintento acotado y resolver enlace.
+// `fetch` se sustituye: no hay red ni credenciales reales.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.stubGlobal('fetch', fetchMock);
+
+import { env } from '../../../src/config/env.js';
+import { ajustesAdaptadores, crearAdaptador, MAX_BYTES_PDF } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.adapters.js';
+import { cifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
+import {
+  DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveDatosInvalidosError, DriveSecretariasNoConfiguradoError,
+} from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
+import {
+  credencialesGlobalesOnedrive, resolverEnlaceOnedrive, tokenDeEnlace, vaciarCacheTokensOnedrive,
+} from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.onedrive.js';
+
+const LLAVE = '4d7a1c9e2b5f8031a6c4e7b0d3f6a9c2e5b8d1f4a7c0e3b6d9f2a5c8e1b4d7a0';
+const ID = '0b9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e11';
+const SECRETO_GLOBAL = 'secreto-global-entra-que-no-sale';
+const SECRETO_PROPIO = 'secreto-propio-de-la-secretaria';
+const original = { t: env.ONEDRIVE_TENANT_ID, c: env.ONEDRIVE_CLIENT_ID, s: env.ONEDRIVE_CLIENT_SECRET, enc: env.DRIVES_ENC_KEY };
+
+const fila = (extra: Record<string, unknown> = {}) => ({
+  id: ID, proveedor: 'onedrive', modoAcceso: 'identidad_flito', credencialesCifradas: null, googleFolderId: null,
+  onedriveDriveId: 'DRIVE1', onedriveItemId: 'CARPETA1', ...extra,
+}) as never;
+const json = (cuerpo: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(cuerpo), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+const token = (expires_in = 3600) => json({ access_token: 'TOKEN-A', expires_in });
+const item = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id, name, size: 100, lastModifiedDateTime: '2035-03-01T10:00:00Z', lastModifiedBy: { user: { displayName: 'Ana' } },
+  file: { mimeType: 'application/pdf' }, parentReference: { id: 'CARPETA1', driveId: 'DRIVE1' }, ...extra,
+});
+const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vaciarCacheTokensOnedrive();
+  env.ONEDRIVE_TENANT_ID = 'tenant-flit'; env.ONEDRIVE_CLIENT_ID = 'client-flit'; env.ONEDRIVE_CLIENT_SECRET = SECRETO_GLOBAL;
+  env.DRIVES_ENC_KEY = LLAVE;
+  ajustesAdaptadores.esperaReintentoMs = 0;
+});
+afterEach(() => {
+  env.ONEDRIVE_TENANT_ID = original.t; env.ONEDRIVE_CLIENT_ID = original.c; env.ONEDRIVE_CLIENT_SECRET = original.s; env.DRIVES_ENC_KEY = original.enc;
+  vi.useRealTimers();
+});
+
+describe('listarPdfs', () => {
+  it('sigue @odata.nextLink, filtra SOLO PDF (mime o extensión), descarta carpetas y ordena del más reciente al más viejo', async () => {
+    fetchMock
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({
+        value: [item('1', 'viejo.pdf', { lastModifiedDateTime: '2035-01-01T00:00:00Z' }), item('2', 'hoja.xlsx', { file: { mimeType: 'application/vnd.ms-excel' } }), item('3', 'sub', { folder: {}, file: undefined })],
+        '@odata.nextLink': 'https://graph.microsoft.com/v1.0/drives/DRIVE1/items/CARPETA1/children?$skiptoken=abc',
+      }))
+      .mockResolvedValueOnce(json({ value: [item('4', 'nuevo.PDF', { file: { mimeType: 'application/octet-stream' } }), item('5', 'foto.png', { file: { mimeType: 'image/png' } })] }));
+    const r = await (await crearAdaptador(fila())).listarPdfs(50);
+    expect(r.map((a) => a.fileId)).toEqual(['4', '1']);
+    expect(r[0]).toMatchObject({ nombre: 'nuevo.PDF', tamanoBytes: 100, modificadoPor: 'Ana' });
+    const u = urls();
+    expect(u[1]).toContain('/drives/DRIVE1/items/CARPETA1/children');
+    expect(u[2]).toContain('$skiptoken=abc');
+  });
+  it('un @odata.nextLink fuera del host de Graph NO se sigue (el token no viaja a otro host) → respuesta_invalida', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ value: [], '@odata.nextLink': 'https://evil.example.com/robo?x=1' }));
+    const e = await (await crearAdaptador(fila())).listarPdfs().catch((x) => x);
+    expect(e).toBeInstanceOf(DriveAccesoDenegadoError);
+    expect(e.codigo).toBe('respuesta_invalida');
+    expect(urls().some((x) => x.includes('evil.example.com'))).toBe(false);
+  });
+  it('los ids se codifican en la URL (sin inyectar segmentos)', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ value: [] }));
+    await (await crearAdaptador(fila({ onedriveDriveId: 'b!a/b', onedriveItemId: '01X?Y' }))).listarPdfs();
+    expect(urls()[1]).toContain('/drives/b!a%2Fb/items/01X%3FY/children');
+  });
+});
+
+describe('token client-credentials', () => {
+  it('se pide UNA vez y se reutiliza mientras no expire; el secreto va al endpoint de Entra, nunca a Graph', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockImplementation(() => Promise.resolve(json({ value: [] })));
+    const a = await crearAdaptador(fila());
+    await a.listarPdfs(); await a.listarPdfs();
+    const llamadasToken = fetchMock.mock.calls.filter((c) => String(c[0]).includes('login.microsoftonline.com'));
+    expect(llamadasToken).toHaveLength(1);
+    expect(String(llamadasToken[0]![0])).toBe('https://login.microsoftonline.com/tenant-flit/oauth2/v2.0/token');
+    expect(String((llamadasToken[0]![1] as RequestInit).body)).toContain('grant_type=client_credentials');
+    const graph = fetchMock.mock.calls.filter((c) => String(c[0]).includes('graph.microsoft.com'));
+    expect(graph.every((c) => !String((c[1] as RequestInit).body ?? '').includes(SECRETO_GLOBAL))).toBe(true);
+    expect(((graph[0]![1] as RequestInit).headers as Record<string, string>).Authorization).toBe('Bearer TOKEN-A');
+  });
+  it('al expirar se renueva', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2035-03-01T10:00:00Z'));
+    fetchMock.mockResolvedValueOnce(token(3600)).mockResolvedValueOnce(json({ value: [] }))
+      .mockResolvedValueOnce(json({ access_token: 'TOKEN-B', expires_in: 3600 })).mockResolvedValueOnce(json({ value: [] }));
+    const a = await crearAdaptador(fila());
+    await a.listarPdfs();
+    vi.setSystemTime(new Date('2035-03-01T11:05:00Z'));
+    await a.listarPdfs();
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('login.microsoftonline.com'))).toHaveLength(2);
+    expect(((fetchMock.mock.calls[3]![1] as RequestInit).headers as Record<string, string>).Authorization).toBe('Bearer TOKEN-B');
+  });
+  it('un 401 de Graph renueva el token UNA vez y reintenta la misma llamada', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({ access_token: 'TOKEN-B', expires_in: 3600 })).mockResolvedValueOnce(json({ value: [item('1', 'a.pdf')] }));
+    expect(await (await crearAdaptador(fila())).listarPdfs()).toHaveLength(1);
+  });
+  it('Entra rechaza el cliente (400/401) → credenciales_invalidas, sin eco del cuerpo ni del secreto', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'invalid_client', error_description: `AADSTS7000215 ${SECRETO_GLOBAL}` }, 401));
+    const e = await (await crearAdaptador(fila())).listarPdfs().catch((x) => x);
+    expect(e.codigo).toBe('credenciales_invalidas');
+    expect(JSON.stringify({ m: e.message, c: e.codigo })).not.toContain(SECRETO_GLOBAL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('identidad', () => {
+  it('identidad_flito sin ONEDRIVE_* → DriveSecretariasNoConfiguradoError (503) y sin llamar a la red', async () => {
+    env.ONEDRIVE_CLIENT_SECRET = undefined;
+    await expect(crearAdaptador(fila())).rejects.toBeInstanceOf(DriveSecretariasNoConfiguradoError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('credenciales_propias: pide el token al tenant de la secretaría con SU client_id/secret (no las globales)', async () => {
+    const blob = cifrarCredenciales(JSON.stringify({ tenant_id: 'tenant-secretaria', client_id: 'client-sec', client_secret: SECRETO_PROPIO }), ID, 'onedrive');
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ value: [] }));
+    await (await crearAdaptador(fila({ modoAcceso: 'credenciales_propias', credencialesCifradas: blob }))).listarPdfs();
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://login.microsoftonline.com/tenant-secretaria/oauth2/v2.0/token');
+    const cuerpo = String((fetchMock.mock.calls[0]![1] as RequestInit).body);
+    expect(cuerpo).toContain('client_id=client-sec');
+    expect(cuerpo).toContain(SECRETO_PROPIO);
+    expect(cuerpo).not.toContain(SECRETO_GLOBAL);
+  });
+  it('credenciales propias incompletas o con un tenant que no es un nombre válido → credenciales_invalidas', async () => {
+    for (const malo of [{ tenant_id: 't', client_id: 'c' }, { tenant_id: '../x', client_id: 'c', client_secret: 's' }]) {
+      const blob = cifrarCredenciales(JSON.stringify(malo), ID, 'onedrive');
+      const e = await crearAdaptador(fila({ modoAcceso: 'credenciales_propias', credencialesCifradas: blob })).catch((x) => x);
+      expect([e.name, e.codigo]).toEqual(['DriveAccesoDenegadoError', 'credenciales_invalidas']);
+    }
+  });
+});
+
+describe('descargar', () => {
+  it('verifica que cuelga de la carpeta y baja por /content', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json(item('F1', 'a.pdf')))
+      .mockResolvedValueOnce(new Response(Buffer.from('%PDF-1.7 contenido'), { status: 200 }));
+    const d = await (await crearAdaptador(fila())).descargar('F1');
+    expect(d.nombre).toBe('a.pdf');
+    expect(d.buffer.toString()).toBe('%PDF-1.7 contenido');
+    expect(urls()[2]).toContain('/drives/DRIVE1/items/F1/content');
+  });
+  it('un item de otra carpeta, o que es una carpeta, no se baja (carpeta_no_encontrada)', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json(item('F2', 'x.pdf', { parentReference: { id: 'OTRA', driveId: 'DRIVE1' } })));
+    const a = await crearAdaptador(fila());
+    expect((await a.descargar('F2').catch((x) => x)).codigo).toBe('carpeta_no_encontrada');
+    fetchMock.mockResolvedValueOnce(json(item('F3', 'sub', { file: undefined, folder: {} })));
+    expect((await a.descargar('F3').catch((x) => x)).codigo).toBe('carpeta_no_encontrada');
+    expect(urls().some((x) => x.endsWith('/content'))).toBe(false);
+  });
+  it('por encima del tope → DriveArchivoDemasiadoGrandeError antes de descargar', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json(item('F4', 'g.pdf', { size: MAX_BYTES_PDF + 1 })));
+    await expect((await crearAdaptador(fila())).descargar('F4')).rejects.toBeInstanceOf(DriveArchivoDemasiadoGrandeError);
+  });
+});
+
+describe('errores de Graph: código corto, nunca su cuerpo', () => {
+  it.each([[403, 'acceso_denegado'], [404, 'carpeta_no_encontrada'], [400, 'solicitud_invalida']])('HTTP %i → %s (sin reintento)', async (status, codigo) => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ error: { message: 'detalle interno SECRETO' } }, status));
+    const e = await (await crearAdaptador(fila())).listarPdfs().catch((x) => x);
+    expect(e.codigo).toBe(codigo);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(e.message).not.toContain('SECRETO');
+  });
+  it('429/503 se reintenta UNA vez; si se recupera, ok', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({}, 429)).mockResolvedValueOnce(json({ value: [item('1', 'a.pdf')] }));
+    expect(await (await crearAdaptador(fila())).listarPdfs()).toHaveLength(1);
+  });
+  it('503 persistente: 2 intentos y proveedor_no_disponible', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValue(json({}, 503));
+    const e = await (await crearAdaptador(fila())).listarPdfs().catch((x) => x);
+    expect(e.codigo).toBe('proveedor_no_disponible');
+    expect(fetchMock).toHaveBeenCalledTimes(3); // 1 token + 2 intentos
+  });
+  it('caída de red → proveedor_no_disponible, sin el mensaje de la excepción', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockRejectedValue(new Error('getaddrinfo ENOTFOUND graph.microsoft.com SECRETO'));
+    const e = await (await crearAdaptador(fila())).listarPdfs().catch((x) => x);
+    expect(e.codigo).toBe('proveedor_no_disponible');
+    expect(e.message).not.toContain('SECRETO');
+  });
+});
+
+describe('probar', () => {
+  it('ok y falla traducida (sin lanzar)', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ value: [item('1', 'a.pdf')] }));
+    const a = await crearAdaptador(fila());
+    expect(await a.probar()).toEqual({ ok: true, archivosPdf: 1, muestra: ['a.pdf'], errorCodigo: null });
+    fetchMock.mockResolvedValueOnce(json({}, 403));
+    expect(await a.probar()).toEqual({ ok: false, archivosPdf: 0, muestra: [], errorCodigo: 'acceso_denegado' });
+  });
+});
+
+describe('resolver enlace', () => {
+  const URL_SP = 'https://flit.sharepoint.com/:f:/s/secretaria/Eabc?e=xyz';
+  it('tokenDeEnlace: `u!` + base64url sin relleno', () => {
+    const t = tokenDeEnlace(URL_SP);
+    expect(t.startsWith('u!')).toBe(true);
+    expect(t).not.toMatch(/[+/=]/);
+    expect(Buffer.from(t.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).toBe(URL_SP);
+  });
+  it('carpeta → site/drive/item; llama a /shares/{token}/driveItem', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({
+      id: '01ITEM', name: 'Soportes', webUrl: URL_SP, folder: { childCount: 3 }, parentReference: { driveId: 'b!DRIVE', siteId: 'host,sid,wid' },
+    }));
+    const r = await resolverEnlaceOnedrive(URL_SP, credencialesGlobalesOnedrive());
+    expect(r).toEqual({ siteId: 'host,sid,wid', driveId: 'b!DRIVE', itemId: '01ITEM', nombre: 'Soportes', webUrl: URL_SP });
+    expect(urls()[1]).toContain(`/shares/${tokenDeEnlace(URL_SP)}/driveItem`);
+  });
+  it('un archivo (no carpeta) → 400 con el campo `url`; una respuesta sin drive → respuesta_invalida', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ id: 'X', name: 'a.pdf', file: {}, parentReference: { driveId: 'D' } }));
+    const e = await resolverEnlaceOnedrive(URL_SP, credencialesGlobalesOnedrive()).catch((x) => x);
+    expect(e).toBeInstanceOf(DriveDatosInvalidosError);
+    expect(e.campos[0].campo).toBe('url');
+    fetchMock.mockResolvedValueOnce(json({ id: 'X', name: 'c', folder: {} }));
+    expect((await resolverEnlaceOnedrive(URL_SP, credencialesGlobalesOnedrive()).catch((x) => x)).codigo).toBe('respuesta_invalida');
+  });
+  it('403 de Graph (la app no ve el enlace) → acceso_denegado', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({}, 403));
+    expect((await resolverEnlaceOnedrive(URL_SP, credencialesGlobalesOnedrive()).catch((x) => x)).codigo).toBe('acceso_denegado');
+  });
+});

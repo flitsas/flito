@@ -59,6 +59,8 @@ tags:
     description: Módulo flito-descarte de apps/api.
   - name: flito-dr-flit
     description: Módulo flito-dr-flit de apps/api.
+  - name: flito-drives-secretarias
+    description: Módulo flito-drives-secretarias de apps/api.
   - name: flito-envio-soportes
     description: Módulo flito-envio-soportes de apps/api.
   - name: flito-impuestos
@@ -748,6 +750,7 @@ paths:
                         - flito_envios_config
                         - flito_clientes_360
                         - flito_informes_modelos
+                        - flito_drives_secretarias
                         - flito_logistica
                         - flito_logistica_ruta
                         - flito_comparendos
@@ -21256,7 +21259,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-7897de777d"
+                "$ref": "#/components/schemas/Forma-a79feb8ee8"
         "400":
           description: Petición inválida.
           content:
@@ -29259,12 +29262,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
   /api/flito/derechos/drive/procesar:
     post:
       operationId: post-api-flito-derechos-drive-procesar
@@ -29401,6 +29414,20 @@ paths:
                     type: string
                 required:
                   - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -29418,6 +29445,20 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
         default:
           description: Estado calculado en tiempo de ejecución.
           content:
@@ -30752,6 +30793,2501 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/drives-secretarias/conexiones:
+    get:
+      operationId: get-api-flito-drives-secretarias-conexiones
+      tags:
+        - flito-drives-secretarias
+      summary: GET /api/flito/drives-secretarias/conexiones
+      description: "`RespuestaConexionesDrive`: el catálogo, sin secretos. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conexiones:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-552521be9b"
+                required:
+                  - conexiones
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones
+      tags:
+        - flito-drives-secretarias
+      summary: POST /api/flito/drives-secretarias/conexiones
+      description: "`CrearConexionDriveBody` → 201 `DriveConexionDto`. Cuerpo distinto por proveedor y modo de acceso. `audit()`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - anyOf:
+                    - type: object
+                      properties:
+                        proveedor:
+                          type: string
+                          enum:
+                            - google
+                        modoAcceso:
+                          type: string
+                          enum:
+                            - identidad_flito
+                        googleFolderId:
+                          type: string
+                        etiqueta:
+                          type: string
+                        organismoCodigo:
+                          type: string
+                      required:
+                        - proveedor
+                        - modoAcceso
+                        - googleFolderId
+                        - etiqueta
+                        - organismoCodigo
+                    - type: object
+                      properties:
+                        proveedor:
+                          type: string
+                          enum:
+                            - google
+                        modoAcceso:
+                          type: string
+                          enum:
+                            - credenciales_propias
+                        googleFolderId:
+                          type: string
+                        credencialesJson:
+                          type: string
+                        etiqueta:
+                          type: string
+                        organismoCodigo:
+                          type: string
+                      required:
+                        - proveedor
+                        - modoAcceso
+                        - googleFolderId
+                        - credencialesJson
+                        - etiqueta
+                        - organismoCodigo
+                - anyOf:
+                    - type: object
+                      properties:
+                        onedriveSiteId:
+                          type:
+                            - string
+                            - "null"
+                        onedriveDriveId:
+                          type: string
+                        onedriveItemId:
+                          type: string
+                        onedriveWebUrl:
+                          type:
+                            - string
+                            - "null"
+                        proveedor:
+                          type: string
+                          enum:
+                            - onedrive
+                        modoAcceso:
+                          type: string
+                          enum:
+                            - identidad_flito
+                        etiqueta:
+                          type: string
+                        organismoCodigo:
+                          type: string
+                      required:
+                        - onedriveDriveId
+                        - onedriveItemId
+                        - proveedor
+                        - modoAcceso
+                        - etiqueta
+                        - organismoCodigo
+                    - type: object
+                      properties:
+                        credenciales:
+                          type: object
+                          properties:
+                            tenantId:
+                              type: string
+                            clientId:
+                              type: string
+                            clientSecret:
+                              type: string
+                          required:
+                            - tenantId
+                            - clientId
+                            - clientSecret
+                        onedriveSiteId:
+                          type:
+                            - string
+                            - "null"
+                        onedriveDriveId:
+                          type: string
+                        onedriveItemId:
+                          type: string
+                        onedriveWebUrl:
+                          type:
+                            - string
+                            - "null"
+                        proveedor:
+                          type: string
+                          enum:
+                            - onedrive
+                        modoAcceso:
+                          type: string
+                          enum:
+                            - credenciales_propias
+                        etiqueta:
+                          type: string
+                        organismoCodigo:
+                          type: string
+                      required:
+                        - credenciales
+                        - onedriveDriveId
+                        - onedriveItemId
+                        - proveedor
+                        - modoAcceso
+                        - etiqueta
+                        - organismoCodigo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "201":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-552521be9b"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}":
+    patch:
+      operationId: patch-api-flito-drives-secretarias-conexiones-id
+      tags:
+        - flito-drives-secretarias
+      summary: "PATCH /api/flito/drives-secretarias/conexiones/:id"
+      description: "`EditarConexionDriveBody` → `DriveConexionDto`. Parcial; el proveedor y el modo no cambian. `audit()`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                etiqueta:
+                  type: string
+                organismoCodigo:
+                  type: string
+                estado:
+                  type: string
+                  enum:
+                    - activa
+                    - pausada
+                googleFolderId:
+                  type: string
+                onedriveSiteId:
+                  type:
+                    - string
+                    - "null"
+                onedriveDriveId:
+                  type: string
+                onedriveItemId:
+                  type: string
+                onedriveWebUrl:
+                  type:
+                    - string
+                    - "null"
+                credencialesJson:
+                  type: string
+                credenciales:
+                  type: object
+                  properties:
+                    tenantId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                      pattern: "^[A-Za-z0-9.-]+$"
+                    clientId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                      pattern: "^[A-Za-z0-9-]+$"
+                    clientSecret:
+                      type: string
+                      minLength: 1
+                      maxLength: 512
+                  required:
+                    - tenantId
+                    - clientId
+                    - clientSecret
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-552521be9b"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/archivos":
+    get:
+      operationId: get-api-flito-drives-secretarias-conexiones-id-archivos
+      tags:
+        - flito-drives-secretarias
+      summary: "GET /api/flito/drives-secretarias/conexiones/:id/archivos"
+      description: "PDF de la carpeta con sus marcas procesado/omitido (`RespuestaArchivosDrive`), paginado. Deja registro PII. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.listar_archivos."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.listar_archivos
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  archivos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        fileId:
+                          type: string
+                        archivoId:
+                          type:
+                            - string
+                            - "null"
+                        nombre:
+                          type: string
+                        tamanoBytes:
+                          type:
+                            - number
+                            - "null"
+                        modificadoEn:
+                          type:
+                            - string
+                            - "null"
+                        modificadoPor:
+                          type:
+                            - string
+                            - "null"
+                        procesado:
+                          type: boolean
+                        omitido:
+                          type: boolean
+                        estado:
+                          type:
+                            - string
+                            - "null"
+                          enum:
+                            - error
+                            - completado
+                            - procesando
+                            - omitido
+                            - null
+                      required:
+                        - fileId
+                        - archivoId
+                        - nombre
+                        - tamanoBytes
+                        - modificadoEn
+                        - modificadoPor
+                        - procesado
+                        - omitido
+                        - estado
+                  total:
+                    type: number
+                required:
+                  - archivos
+                  - total
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/automatico":
+    patch:
+      operationId: patch-api-flito-drives-secretarias-conexiones-id-automatico
+      tags:
+        - flito-drives-secretarias
+      summary: "PATCH /api/flito/drives-secretarias/conexiones/:id/automatico"
+      description: "`AutomaticoDriveBody` → `DriveConexionDto`. Switch + `hora_fija` (0–23) o `intervalo` (15–1440). `audit()`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                automatico:
+                  type: boolean
+                modo:
+                  type: string
+                  enum:
+                    - hora_fija
+                    - intervalo
+                hora:
+                  type: integer
+                intervaloMinutos:
+                  type: integer
+              required:
+                - automatico
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-552521be9b"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/historial":
+    get:
+      operationId: get-api-flito-drives-secretarias-conexiones-id-historial
+      tags:
+        - flito-drives-secretarias
+      summary: "GET /api/flito/drives-secretarias/conexiones/:id/historial"
+      description: "`RespuestaHistorialDrive`: el ledger, paginado. Deja registro PII. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.ver_historial."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.ver_historial
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        fileId:
+                          type: string
+                        nombreArchivo:
+                          type:
+                            - string
+                            - "null"
+                        estado:
+                          type: string
+                          enum:
+                            - error
+                            - completado
+                            - procesando
+                            - omitido
+                        concepto:
+                          type:
+                            - string
+                            - "null"
+                          enum:
+                            - impuestos
+                            - derechos
+                            - null
+                        clasificacion:
+                          type:
+                            - string
+                            - "null"
+                          enum:
+                            - derechos
+                            - impuestos_suelto
+                            - impuestos_consolidado
+                            - desconocido
+                            - null
+                        tamanoBytes:
+                          type:
+                            - number
+                            - "null"
+                        numTramites:
+                          type: number
+                        modificadoPor:
+                          type:
+                            - string
+                            - "null"
+                        driveModificadoEn:
+                          type:
+                            - string
+                            - "null"
+                        creadoEn:
+                          type: string
+                      required:
+                        - id
+                        - fileId
+                        - nombreArchivo
+                        - estado
+                        - concepto
+                        - clasificacion
+                        - tamanoBytes
+                        - numTramites
+                        - modificadoPor
+                        - driveModificadoEn
+                        - creadoEn
+                  total:
+                    type: number
+                required:
+                  - items
+                  - total
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/historial/{archivoId}":
+    get:
+      operationId: get-api-flito-drives-secretarias-conexiones-id-historial-archivoId
+      tags:
+        - flito-drives-secretarias
+      summary: "GET /api/flito/drives-secretarias/conexiones/:id/historial/:archivoId"
+      description: "`DriveArchivoDetalleDto`: un archivo del ledger con sus trámites (D11). Deja registro PII. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.ver_historial."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.ver_historial
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+        - name: archivoId
+          in: path
+          required: true
+          description: Parámetro archivoId de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resumen:
+                    type:
+                      - object
+                      - "null"
+                    additionalProperties:
+                      type: number
+                  error:
+                    type:
+                      - string
+                      - "null"
+                  tramites:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        placa:
+                          type:
+                            - string
+                            - "null"
+                        flitId:
+                          type:
+                            - string
+                            - "null"
+                        concepto:
+                          type: string
+                          enum:
+                            - impuestos
+                            - derechos
+                        resultado:
+                          type: string
+                          enum:
+                            - error
+                            - sin_coincidencia
+                            - omitido
+                            - aplicado
+                            - duplicado
+                      required:
+                        - placa
+                        - flitId
+                        - concepto
+                        - resultado
+                  id:
+                    type: string
+                  fileId:
+                    type: string
+                  nombreArchivo:
+                    type:
+                      - string
+                      - "null"
+                  estado:
+                    type: string
+                    enum:
+                      - error
+                      - completado
+                      - procesando
+                      - omitido
+                  concepto:
+                    type:
+                      - string
+                      - "null"
+                    enum:
+                      - impuestos
+                      - derechos
+                      - null
+                  clasificacion:
+                    type:
+                      - string
+                      - "null"
+                    enum:
+                      - derechos
+                      - impuestos_suelto
+                      - impuestos_consolidado
+                      - desconocido
+                      - null
+                  tamanoBytes:
+                    type:
+                      - number
+                      - "null"
+                  numTramites:
+                    type: number
+                  modificadoPor:
+                    type:
+                      - string
+                      - "null"
+                  driveModificadoEn:
+                    type:
+                      - string
+                      - "null"
+                  creadoEn:
+                    type: string
+                required:
+                  - resumen
+                  - error
+                  - tramites
+                  - id
+                  - fileId
+                  - nombreArchivo
+                  - estado
+                  - concepto
+                  - clasificacion
+                  - tamanoBytes
+                  - numTramites
+                  - modificadoPor
+                  - driveModificadoEn
+                  - creadoEn
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/probar":
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones-id-probar
+      tags:
+        - flito-drives-secretarias
+      summary: "POST /api/flito/drives-secretarias/conexiones/:id/probar"
+      description: "Prueba el acceso con la identidad de la conexión (`DriveProbarResultadoDto`); anota `error_acceso` si falla. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  archivosPdf:
+                    type: number
+                  muestra:
+                    type: array
+                    items:
+                      type: string
+                  errorCodigo:
+                    type:
+                      - string
+                      - "null"
+                  detalle:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - ok
+                  - archivosPdf
+                  - muestra
+                  - errorCodigo
+                  - detalle
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/procesar":
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones-id-procesar
+      tags:
+        - flito-drives-secretarias
+      summary: "POST /api/flito/drives-secretarias/conexiones/:id/procesar"
+      description: "`ProcesarArchivoDriveBody` → `DriveProcesarResultadoDto`. Manual; reproceso permitido. `audit()`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.procesar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.procesar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fileId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                concepto:
+                  type: string
+                  enum:
+                    - impuestos
+                    - derechos
+              required:
+                - fileId
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  archivoId:
+                    type: string
+                  estado:
+                    type: string
+                    enum:
+                      - error
+                      - completado
+                      - procesando
+                      - omitido
+                  clasificacion:
+                    type:
+                      - string
+                      - "null"
+                    enum:
+                      - derechos
+                      - impuestos_suelto
+                      - impuestos_consolidado
+                      - desconocido
+                      - null
+                  numTramites:
+                    type: number
+                required:
+                  - archivoId
+                  - estado
+                  - clasificacion
+                  - numTramites
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/resolver-enlace":
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones-id-resolver-enlace
+      tags:
+        - flito-drives-secretarias
+      summary: "POST /api/flito/drives-secretarias/conexiones/:id/resolver-enlace"
+      description: "OneDrive sobre una conexión existente: URL → site/drive/item (`DriveResolverEnlaceResultadoDto`), con la identidad de la conexión. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  maxLength: 2000
+                  format: uri
+              required:
+                - url
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-df789bd22c"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  /api/flito/drives-secretarias/conexiones/resolver-enlace:
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones-resolver-enlace
+      tags:
+        - flito-drives-secretarias
+      summary: POST /api/flito/drives-secretarias/conexiones/resolver-enlace
+      description: "OneDrive: URL → site/drive/item ANTES de guardar (sin conexión; con la identidad global de FLITO) → `DriveResolverEnlaceResultadoDto`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  maxLength: 2000
+                  format: uri
+              required:
+                - url
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-df789bd22c"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   /api/flito/envio-soportes/ajustes:
     get:
       operationId: get-api-flito-envio-soportes-ajustes
@@ -35689,8 +38225,8 @@ paths:
                           - archivo_invalido
                           - no_encontrado
                           - estado_no_permitido
-                          - sin_liquidacion
                           - duplicado
+                          - sin_liquidacion
                     required:
                       - error
                       - codigo
@@ -64067,6 +66603,22 @@ paths:
                     required:
                       - editar
                       - verHistorial
+                  proveedor:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      nombre:
+                        type: string
+                      activo:
+                        type: boolean
+                      eliminado:
+                        type: boolean
+                    required:
+                      - id
+                      - nombre
+                      - activo
+                      - eliminado
                   filas:
                     type: array
                     items:
@@ -64164,26 +66716,10 @@ paths:
                         - servicio
                         - concepto
                         - vigencia
-                  proveedor:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                      nombre:
-                        type: string
-                      activo:
-                        type: boolean
-                      eliminado:
-                        type: boolean
-                    required:
-                      - id
-                      - nombre
-                      - activo
-                      - eliminado
                 required:
                   - capacidades
-                  - filas
                   - proveedor
+                  - filas
         "400":
           description: Petición inválida.
           content:
@@ -66495,7 +69031,7 @@ paths:
                     items:
                       anyOf:
                         - "$ref": "#/components/schemas/Forma-750df98b0a"
-                        - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                        - "$ref": "#/components/schemas/Forma-289eddc5ee"
                   total:
                     type: number
                   page:
@@ -66597,7 +69133,7 @@ paths:
                       - "$ref": "#/components/schemas/Forma-750df98b0a"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
         "401":
           description: No autenticado.
@@ -66698,7 +69234,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -66865,7 +69401,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -67415,7 +69951,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -67645,7 +70181,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -67813,7 +70349,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -67959,7 +70495,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -68111,7 +70647,7 @@ paths:
               schema:
                 anyOf:
                   - allOf:
-                      - "$ref": "#/components/schemas/Forma-9f00ecb3de"
+                      - "$ref": "#/components/schemas/Forma-289eddc5ee"
                       - "$ref": "#/components/schemas/Forma-d89e19b589"
                   - type: object
                     properties:
@@ -69563,6 +72099,7 @@ paths:
                         enum:
                           - soat_vigente
                           - sin_compania
+                          - archivo_no_pdf
                           - canal_desactivado
                           - compania_requerida
                           - compania_no_permitida
@@ -69573,7 +72110,6 @@ paths:
                           - runt_sin_vin
                           - soat_sin_anterior
                           - vin_ya_tiene_soat
-                          - archivo_no_pdf
                           - solicitud_no_encontrada
                           - no_es_del_canal
                           - estado_no_permite
@@ -69704,6 +72240,7 @@ paths:
                         enum:
                           - soat_vigente
                           - sin_compania
+                          - archivo_no_pdf
                           - canal_desactivado
                           - compania_requerida
                           - compania_no_permitida
@@ -69714,7 +72251,6 @@ paths:
                           - runt_sin_vin
                           - soat_sin_anterior
                           - vin_ya_tiene_soat
-                          - archivo_no_pdf
                           - solicitud_no_encontrada
                           - no_es_del_canal
                           - estado_no_permite
@@ -69889,6 +72425,7 @@ paths:
                         enum:
                           - soat_vigente
                           - sin_compania
+                          - archivo_no_pdf
                           - canal_desactivado
                           - compania_requerida
                           - compania_no_permitida
@@ -69899,7 +72436,6 @@ paths:
                           - runt_sin_vin
                           - soat_sin_anterior
                           - vin_ya_tiene_soat
-                          - archivo_no_pdf
                           - solicitud_no_encontrada
                           - no_es_del_canal
                           - estado_no_permite
@@ -70444,6 +72980,7 @@ paths:
                     enum:
                       - soat_vigente
                       - sin_compania
+                      - archivo_no_pdf
                       - canal_desactivado
                       - compania_requerida
                       - compania_no_permitida
@@ -70454,7 +72991,6 @@ paths:
                       - runt_sin_vin
                       - soat_sin_anterior
                       - vin_ya_tiene_soat
-                      - archivo_no_pdf
                       - solicitud_no_encontrada
                       - no_es_del_canal
                       - estado_no_permite
@@ -70635,6 +73171,7 @@ paths:
                     enum:
                       - soat_vigente
                       - sin_compania
+                      - archivo_no_pdf
                       - canal_desactivado
                       - compania_requerida
                       - compania_no_permitida
@@ -70645,7 +73182,6 @@ paths:
                       - runt_sin_vin
                       - soat_sin_anterior
                       - vin_ya_tiene_soat
-                      - archivo_no_pdf
                       - solicitud_no_encontrada
                       - no_es_del_canal
                       - estado_no_permite
@@ -70912,6 +73448,7 @@ paths:
                     enum:
                       - soat_vigente
                       - sin_compania
+                      - archivo_no_pdf
                       - canal_desactivado
                       - compania_requerida
                       - compania_no_permitida
@@ -70922,7 +73459,6 @@ paths:
                       - runt_sin_vin
                       - soat_sin_anterior
                       - vin_ya_tiene_soat
-                      - archivo_no_pdf
                       - solicitud_no_encontrada
                       - no_es_del_canal
                       - estado_no_permite
@@ -71345,6 +73881,7 @@ paths:
                         enum:
                           - soat_vigente
                           - sin_compania
+                          - archivo_no_pdf
                           - canal_desactivado
                           - compania_requerida
                           - compania_no_permitida
@@ -71355,7 +73892,6 @@ paths:
                           - runt_sin_vin
                           - soat_sin_anterior
                           - vin_ya_tiene_soat
-                          - archivo_no_pdf
                           - solicitud_no_encontrada
                           - no_es_del_canal
                           - estado_no_permite
@@ -72149,6 +74685,7 @@ paths:
                         enum:
                           - soat_vigente
                           - sin_compania
+                          - archivo_no_pdf
                           - canal_desactivado
                           - compania_requerida
                           - compania_no_permitida
@@ -72159,7 +74696,6 @@ paths:
                           - runt_sin_vin
                           - soat_sin_anterior
                           - vin_ya_tiene_soat
-                          - archivo_no_pdf
                           - solicitud_no_encontrada
                           - no_es_del_canal
                           - estado_no_permite
@@ -74198,8 +76734,8 @@ paths:
                           - "null"
                         enum:
                           - otro
-                          - cambio_clave
                           - credenciales
+                          - cambio_clave
                           - null
                       en:
                         type:
@@ -75675,6 +78211,7 @@ paths:
                         - valor_liquidado
                         - valor
                         - fecha_pago
+                        - creado_en
                         - organismo
                         - intentos
                         - enviada_en
@@ -75682,7 +78219,6 @@ paths:
                         - total_declarado
                         - total_cruzado
                         - solicitado_en
-                        - creado_en
                         - destino
                         - gestor
                         - registrado_en
@@ -75928,6 +78464,7 @@ paths:
                             - valor_liquidado
                             - valor
                             - fecha_pago
+                            - creado_en
                             - organismo
                             - intentos
                             - enviada_en
@@ -75935,7 +78472,6 @@ paths:
                             - total_declarado
                             - total_cruzado
                             - solicitado_en
-                            - creado_en
                             - destino
                             - gestor
                             - registrado_en
@@ -76120,6 +78656,15 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
+                            creado_en:
+                              anyOf:
+                                - type: string
+                                - type: number
+                                - type: boolean
+                                - type: array
+                                  items:
+                                    type: string
+                                - type: "null"
                             organismo:
                               anyOf:
                                 - type: string
@@ -76175,15 +78720,6 @@ paths:
                                     type: string
                                 - type: "null"
                             solicitado_en:
-                              anyOf:
-                                - type: string
-                                - type: number
-                                - type: boolean
-                                - type: array
-                                  items:
-                                    type: string
-                                - type: "null"
-                            creado_en:
                               anyOf:
                                 - type: string
                                 - type: number
@@ -76700,6 +79236,7 @@ paths:
                         - valor_liquidado
                         - valor
                         - fecha_pago
+                        - creado_en
                         - organismo
                         - intentos
                         - enviada_en
@@ -76707,7 +79244,6 @@ paths:
                         - total_declarado
                         - total_cruzado
                         - solicitado_en
-                        - creado_en
                         - destino
                         - gestor
                         - registrado_en
@@ -86481,7 +89017,7 @@ paths:
                   minLength: 1
                   maxLength: 200
                 filtros:
-                  "$ref": "#/components/schemas/Forma-6181da888d"
+                  "$ref": "#/components/schemas/Forma-0586ede561"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -86658,7 +89194,7 @@ paths:
                 hasta:
                   type: string
                 filtros:
-                  "$ref": "#/components/schemas/Forma-6181da888d"
+                  "$ref": "#/components/schemas/Forma-0586ede561"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -105242,6 +107778,7 @@ paths:
                             - flito_envios_config
                             - flito_clientes_360
                             - flito_informes_modelos
+                            - flito_drives_secretarias
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -106294,6 +108831,7 @@ paths:
                             - flito_envios_config
                             - flito_clientes_360
                             - flito_informes_modelos
+                            - flito_drives_secretarias
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -114515,8 +117053,8 @@ paths:
                   type: string
                   enum:
                     - transito
-                    - admin
                     - proveedor
+                    - admin
                     - compliance
                     - lider_pesv
                     - supervisor_flota
@@ -114787,8 +117325,8 @@ paths:
                   type: string
                   enum:
                     - transito
-                    - admin
                     - proveedor
+                    - admin
                     - compliance
                     - lider_pesv
                     - supervisor_flota
@@ -114987,8 +117525,8 @@ paths:
                         type: string
                         enum:
                           - transito
-                          - admin
                           - proveedor
+                          - admin
                           - compliance
                           - lider_pesv
                           - supervisor_flota
@@ -117364,7 +119902,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-7897de777d"
+                "$ref": "#/components/schemas/Forma-a79feb8ee8"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -120305,10 +122843,10 @@ paths:
                             - string
                             - "null"
                           enum:
+                            - activa
                             - borrador
                             - anulada
                             - cumplida
-                            - activa
                             - null
                         cantidadCargada:
                           type:
@@ -120826,10 +123364,10 @@ paths:
                         estado:
                           type: string
                           enum:
+                            - activa
                             - borrador
                             - anulada
                             - cumplida
-                            - activa
                       required:
                         - id
                         - numero
@@ -122215,10 +124753,10 @@ paths:
                         estado:
                           type: string
                           enum:
+                            - activa
                             - borrador
                             - anulada
                             - cumplida
-                            - activa
                         clientId:
                           type:
                             - number
@@ -122445,10 +124983,10 @@ paths:
                       estado:
                         type: string
                         enum:
+                          - activa
                           - borrador
                           - anulada
                           - cumplida
-                          - activa
                       numero:
                         type: string
                       ultimoError:
@@ -122783,7 +125321,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-e52824ccec"
+                    "$ref": "#/components/schemas/Forma-1c39db1d7e"
                 required:
                   - data
         "400":
@@ -122855,7 +125393,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-e52824ccec"
+                    "$ref": "#/components/schemas/Forma-1c39db1d7e"
                 required:
                   - data
         "400":
@@ -123029,7 +125567,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-e52824ccec"
+                    "$ref": "#/components/schemas/Forma-1c39db1d7e"
                 required:
                   - data
         "400":
@@ -123218,7 +125756,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-e52824ccec"
+                    "$ref": "#/components/schemas/Forma-1c39db1d7e"
                 required:
                   - data
         "400":
@@ -123304,7 +125842,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-e52824ccec"
+                    "$ref": "#/components/schemas/Forma-1c39db1d7e"
                 required:
                   - data
         "400":
@@ -123397,7 +125935,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-e52824ccec"
+                    "$ref": "#/components/schemas/Forma-1c39db1d7e"
                 required:
                   - data
         "400":
@@ -127610,8 +130148,8 @@ paths:
                             responsable:
                               type: string
                               enum:
-                                - operacion
                                 - automatico
+                                - operacion
                                 - soporte
                                 - contabilidad
                             responsableEtiqueta:
@@ -128400,8 +130938,8 @@ paths:
                             responsable:
                               type: string
                               enum:
-                                - operacion
                                 - automatico
+                                - operacion
                                 - soporte
                                 - contabilidad
                             responsableEtiqueta:
@@ -128675,8 +131213,8 @@ paths:
                             responsable:
                               type: string
                               enum:
-                                - operacion
                                 - automatico
+                                - operacion
                                 - soporte
                                 - contabilidad
                             responsableEtiqueta:
@@ -128958,17 +131496,17 @@ paths:
                   porResponsable:
                     type: object
                     properties:
-                      operacion:
-                        type: number
                       automatico:
+                        type: number
+                      operacion:
                         type: number
                       soporte:
                         type: number
                       contabilidad:
                         type: number
                     required:
-                      - operacion
                       - automatico
+                      - operacion
                       - soporte
                       - contabilidad
                   porCodigo:
@@ -134009,8 +136547,8 @@ paths:
                       - en_curso
                       - datos
                       - no_existe
-                      - no_verificable
                       - duplicado
+                      - no_verificable
                       - no_editable
                       - validacion
                 required:
@@ -134125,8 +136663,8 @@ paths:
                       - en_curso
                       - datos
                       - no_existe
-                      - no_verificable
                       - duplicado
+                      - no_verificable
                       - no_editable
                       - validacion
                 required:
@@ -134232,8 +136770,8 @@ paths:
                       - en_curso
                       - datos
                       - no_existe
-                      - no_verificable
                       - duplicado
+                      - no_verificable
                       - no_editable
                       - validacion
                 required:
@@ -134465,8 +137003,8 @@ paths:
                       - en_curso
                       - datos
                       - no_existe
-                      - no_verificable
                       - duplicado
+                      - no_verificable
                       - no_editable
                       - validacion
                 required:
@@ -134573,8 +137111,8 @@ paths:
                       - en_curso
                       - datos
                       - no_existe
-                      - no_verificable
                       - duplicado
+                      - no_verificable
                       - no_editable
                       - validacion
                 required:
@@ -134756,8 +137294,8 @@ paths:
                           - en_curso
                           - datos
                           - no_existe
-                          - no_verificable
                           - duplicado
+                          - no_verificable
                           - no_editable
                           - validacion
                     required:
@@ -134998,8 +137536,8 @@ paths:
                       - en_curso
                       - datos
                       - no_existe
-                      - no_verificable
                       - duplicado
+                      - no_verificable
                       - no_editable
                       - validacion
                 required:
@@ -146684,8 +149222,8 @@ paths:
             type: string
             enum:
               - transito
-              - admin
               - proveedor
+              - admin
               - compliance
               - lider_pesv
               - supervisor_flota
@@ -147672,6 +150210,7 @@ paths:
                             - flito_envios_config
                             - flito_clientes_360
                             - flito_informes_modelos
+                            - flito_drives_secretarias
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -149088,8 +151627,8 @@ paths:
             type: string
             enum:
               - transito
-              - admin
               - proveedor
+              - admin
               - compliance
               - lider_pesv
               - supervisor_flota
@@ -149248,8 +151787,8 @@ paths:
             type: string
             enum:
               - transito
-              - admin
               - proveedor
+              - admin
               - compliance
               - lider_pesv
               - supervisor_flota
@@ -153054,6 +155593,69 @@ components:
         - entradas
         - salidas
         - movimientos
+    Forma-0586ede561:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        usuario:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
+        placa:
+          type: string
+        entidad:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
+        origen:
+          type: string
+          enum:
+            - usuario
+            - sistema
+            - job
+            - ciudadano
+            - prueba_prompt
+        modulo:
+          type: string
+        proceso:
+          type: string
+        tipoTarea:
+          type: string
+          enum:
+            - validacion_identidad
+            - clasificacion
+            - ocr
+            - orientacion
+            - particion
+            - chat
+            - redaccion
+            - captcha
+            - recorte
+            - salud
+        proveedor:
+          type: string
+          enum:
+            - anthropic
+            - openai
+            - kimi
+            - deepseek
+            - tesseract
+        modelo:
+          type: string
+        resultado:
+          type: string
+          enum:
+            - rechazado
+            - timeout
+            - red
+            - cancelado
+            - no_configurado
+            - exito
+            - rate_limit
+            - error_proveedor
+            - respuesta_invalida
     Forma-06229809c2:
       description: Forma que comparten varias operaciones.
       type: object
@@ -154187,94 +156789,6 @@ components:
         - exclusion
         - creadaPorNombre
         - creadaEn
-    Forma-1972040376:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        motivo:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        estado:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        placa:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        estado_vigencia:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        vence_el:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        tipo_tramite:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        fecha_pago:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        organismo:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        creado_en:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        gestor:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        compania:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        dias_en_estado:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        aprobado_en:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
-        con_soporte:
-          anyOf:
-            - type: string
-            - type: number
-            - type: boolean
-            - type: "null"
     Forma-1ab64fbc97:
       description: Forma que comparten varias operaciones.
       type: object
@@ -154359,6 +156873,213 @@ components:
         - label
         - ctaId
         - step
+    Forma-1c39db1d7e:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        numero:
+          type: string
+        consecutivoRndc:
+          type:
+            - string
+            - "null"
+        clientId:
+          type:
+            - number
+            - "null"
+        propietarioCargaId:
+          type:
+            - number
+            - "null"
+        destinatarioCargaId:
+          type:
+            - number
+            - "null"
+        municipioOrigenDane:
+          type: string
+        municipioDestinoDane:
+          type: string
+        direccionCargue:
+          type:
+            - string
+            - "null"
+        direccionDescargue:
+          type:
+            - string
+            - "null"
+        productoCodigo:
+          type:
+            - string
+            - "null"
+        naturaleza:
+          type: string
+          enum:
+            - carga_normal
+            - carga_peligrosa
+            - carga_refrigerada
+            - carga_extradimensionada
+            - carga_extrapesada
+        empaqueCodigo:
+          type:
+            - string
+            - "null"
+        unidadMedidaCodigo:
+          type:
+            - string
+            - "null"
+        cantidadCargada:
+          type: string
+        cantidadEntregada:
+          type:
+            - string
+            - "null"
+        pesoKg:
+          type:
+            - string
+            - "null"
+        fechaCargue:
+          type: string
+        horaCargue:
+          type:
+            - string
+            - "null"
+        fechaDescargePactada:
+          type:
+            - string
+            - "null"
+        valorFlete:
+          type: string
+        valorAnticipo:
+          type: string
+        moneda:
+          type: string
+          enum:
+            - COP
+            - USD
+        modoPagoCodigo:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - activa
+            - borrador
+            - anulada
+            - cumplida
+        manifiestoId:
+          type:
+            - number
+            - "null"
+        cumplidoAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cumplidoObservaciones:
+          type:
+            - string
+            - "null"
+        cumplidoEvidenciaKeys:
+          type: array
+          items:
+            type: string
+        observaciones:
+          type:
+            - string
+            - "null"
+        estadoEnvio:
+          type: string
+          enum:
+            - fallido_definitivo
+            - aceptado
+            - no_aplica
+            - pendiente_envio
+            - enviando
+            - error_envio
+            - fallido_temporal
+            - cancelado_pre_envio
+        intentosEnvio:
+          type: number
+        ultimoIntentoAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        proximoIntentoAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        ultimoError:
+          type:
+            - string
+            - "null"
+        rowVersion:
+          type: number
+        deletedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        deletedBy:
+          type:
+            - number
+            - "null"
+        createdBy:
+          type:
+            - number
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - numero
+        - consecutivoRndc
+        - clientId
+        - propietarioCargaId
+        - destinatarioCargaId
+        - municipioOrigenDane
+        - municipioDestinoDane
+        - direccionCargue
+        - direccionDescargue
+        - productoCodigo
+        - naturaleza
+        - empaqueCodigo
+        - unidadMedidaCodigo
+        - cantidadCargada
+        - cantidadEntregada
+        - pesoKg
+        - fechaCargue
+        - horaCargue
+        - fechaDescargePactada
+        - valorFlete
+        - valorAnticipo
+        - moneda
+        - modoPagoCodigo
+        - estado
+        - manifiestoId
+        - cumplidoAt
+        - cumplidoObservaciones
+        - cumplidoEvidenciaKeys
+        - observaciones
+        - estadoEnvio
+        - intentosEnvio
+        - ultimoIntentoAt
+        - proximoIntentoAt
+        - ultimoError
+        - rowVersion
+        - deletedAt
+        - deletedBy
+        - createdBy
+        - createdAt
+        - updatedAt
     Forma-1fdc9fa5ac:
       description: Forma que comparten varias operaciones.
       type: object
@@ -155206,6 +157927,133 @@ components:
         - valor
         - confianza
         - confiable
+    Forma-289eddc5ee:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        vin:
+          type: string
+        cilindraje:
+          type:
+            - string
+            - "null"
+        carroceria:
+          type:
+            - string
+            - "null"
+        tipoServicio:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - pendiente
+            - solicitado
+            - con_novedad
+            - pagado
+            - descartado
+        enviadoEn:
+          type:
+            - string
+            - "null"
+        pagadoEn:
+          type:
+            - string
+            - "null"
+        motivoRechazo:
+          type:
+            - string
+            - "null"
+        placa:
+          type:
+            - string
+            - "null"
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        tipoPropiedad:
+          type: string
+          enum:
+            - unico_propietario
+            - multiple_propietario
+        fechaAprobacion:
+          type:
+            - string
+            - "null"
+        marca:
+          type:
+            - string
+            - "null"
+        linea:
+          type:
+            - string
+            - "null"
+        creadoEn:
+          type: string
+        tipoSoat:
+          type:
+            - string
+            - "null"
+          enum:
+            - INICIAL
+            - RENOVACION
+            - null
+        fechaCreacion:
+          type:
+            - string
+            - "null"
+        estancado:
+          type: boolean
+        concesion:
+          type:
+            - string
+            - "null"
+        esMultiplePropietario:
+          type: boolean
+        companiaNombre:
+          type: string
+        organismoNombre:
+          type:
+            - string
+            - "null"
+        compradores:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-3f0cbe80ea"
+        tramitesFlit:
+          type: array
+          items:
+            type: string
+      required:
+        - id
+        - vin
+        - cilindraje
+        - carroceria
+        - tipoServicio
+        - estado
+        - enviadoEn
+        - pagadoEn
+        - motivoRechazo
+        - placa
+        - tipoTramite
+        - tipoPropiedad
+        - fechaAprobacion
+        - marca
+        - linea
+        - creadoEn
+        - tipoSoat
+        - fechaCreacion
+        - estancado
+        - concesion
+        - esMultiplePropietario
+        - companiaNombre
+        - organismoNombre
+        - compradores
+        - tramitesFlit
     Forma-291f50d31e:
       description: Forma que comparten varias operaciones.
       type: object
@@ -157968,6 +160816,108 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-552521be9b:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        etiqueta:
+          type: string
+        organismoCodigo:
+          type: string
+        proveedor:
+          type: string
+          enum:
+            - google
+            - onedrive
+        modoAcceso:
+          type: string
+          enum:
+            - identidad_flito
+            - credenciales_propias
+        tieneCredenciales:
+          type: boolean
+        estado:
+          type: string
+          enum:
+            - activa
+            - pausada
+            - error_acceso
+        googleFolderId:
+          type:
+            - string
+            - "null"
+        onedriveSiteId:
+          type:
+            - string
+            - "null"
+        onedriveDriveId:
+          type:
+            - string
+            - "null"
+        onedriveItemId:
+          type:
+            - string
+            - "null"
+        onedriveWebUrl:
+          type:
+            - string
+            - "null"
+        automatico:
+          type: boolean
+        autoModo:
+          type:
+            - string
+            - "null"
+          enum:
+            - hora_fija
+            - intervalo
+            - null
+        autoHora:
+          type:
+            - number
+            - "null"
+        autoIntervaloMinutos:
+          type:
+            - number
+            - "null"
+        autoArrancado:
+          type: boolean
+        lastPollAt:
+          type:
+            - string
+            - "null"
+        lastErrorCode:
+          type:
+            - string
+            - "null"
+        creadoEn:
+          type: string
+        actualizadoEn:
+          type: string
+      required:
+        - id
+        - etiqueta
+        - organismoCodigo
+        - proveedor
+        - modoAcceso
+        - tieneCredenciales
+        - estado
+        - googleFolderId
+        - onedriveSiteId
+        - onedriveDriveId
+        - onedriveItemId
+        - onedriveWebUrl
+        - automatico
+        - autoModo
+        - autoHora
+        - autoIntervaloMinutos
+        - autoArrancado
+        - lastPollAt
+        - lastErrorCode
+        - creadoEn
+        - actualizadoEn
     Forma-5642b8efcf:
       description: Forma que comparten varias operaciones.
       type: object
@@ -158646,69 +161596,6 @@ components:
         - activo
         - createdAt
         - updatedAt
-    Forma-6181da888d:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        usuario:
-          type: string
-          minLength: 1
-          maxLength: 80
-          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
-        placa:
-          type: string
-        entidad:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
-        origen:
-          type: string
-          enum:
-            - usuario
-            - sistema
-            - job
-            - ciudadano
-            - prueba_prompt
-        modulo:
-          type: string
-        proceso:
-          type: string
-        tipoTarea:
-          type: string
-          enum:
-            - validacion_identidad
-            - ocr
-            - clasificacion
-            - orientacion
-            - particion
-            - chat
-            - redaccion
-            - captcha
-            - recorte
-            - salud
-        proveedor:
-          type: string
-          enum:
-            - anthropic
-            - openai
-            - kimi
-            - deepseek
-            - tesseract
-        modelo:
-          type: string
-        resultado:
-          type: string
-          enum:
-            - rechazado
-            - timeout
-            - red
-            - cancelado
-            - no_configurado
-            - exito
-            - rate_limit
-            - error_proveedor
-            - respuesta_invalida
     Forma-62db0e2171:
       description: Forma que comparten varias operaciones.
       type: object
@@ -160496,152 +163383,6 @@ components:
         - arranquePorDefecto
         - actualizadoEn
         - actualizadoPor
-    Forma-7897de777d:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        origen:
-          type: string
-          enum:
-            - en_curso
-            - creados
-            - aprobados
-            - alerta_borrador_abandonado
-            - alerta_sin_respuesta_organismo
-            - alerta_soat_por_vencer
-            - alerta_soat_sin_gestion
-            - alerta_impuesto_sin_gestion
-            - alerta_aprobado_sin_soporte
-            - alerta_retenido
-            - aprobados_de_creados
-            - rechazados_de_creados
-            - radicados_de_creados
-            - soat_pagados
-            - soat_vigencia
-            - soat_por_vencer
-            - impuestos_por_estado
-            - impuestos_con_diferencia
-            - impuestos_direccion_pendiente
-            - derechos_pagados
-            - derechos_sin_soporte
-            - derechos_con_soporte
-        corte:
-          type:
-            - object
-            - "null"
-          properties:
-            dimension:
-              type: string
-              enum:
-                - motivo
-                - estado
-                - flit_estado
-                - tipo_tramite
-                - organismo
-                - gestor
-                - severidad
-                - mes
-                - dia
-                - compania
-                - semana
-                - tramo_antiguedad
-                - vigencia
-            valor:
-              type:
-                - string
-                - "null"
-          required:
-            - dimension
-            - valor
-        hoy:
-          type: boolean
-        etiqueta:
-          type: string
-        definicion:
-          type: string
-        total:
-          type: number
-        columnas:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                enum:
-                  - motivo
-                  - estado
-                  - placa
-                  - estado_vigencia
-                  - vence_el
-                  - tipo_tramite
-                  - fecha_pago
-                  - organismo
-                  - creado_en
-                  - gestor
-                  - compania
-                  - dias_en_estado
-                  - aprobado_en
-                  - con_soporte
-              etiqueta:
-                type: string
-              tipo:
-                type: string
-                enum:
-                  - horas
-                  - numero
-                  - fecha
-                  - texto
-                  - booleano
-                  - cop
-                  - dias
-                  - lista
-            required:
-              - id
-              - etiqueta
-              - tipo
-        filas:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-1972040376"
-        pagina:
-          type: number
-        tamano:
-          type: number
-          enum:
-            - 50
-            - 100
-            - 25
-        truncado:
-          type: boolean
-        rango:
-          type:
-            - object
-            - "null"
-          properties:
-            desde:
-              type: string
-            hasta:
-              type: string
-          required:
-            - desde
-            - hasta
-        generadoEn:
-          type: string
-      required:
-        - origen
-        - corte
-        - hoy
-        - etiqueta
-        - definicion
-        - total
-        - columnas
-        - filas
-        - pagina
-        - tamano
-        - truncado
-        - rango
-        - generadoEn
     Forma-7963e34fea:
       description: Forma que comparten varias operaciones.
       type: object
@@ -162928,133 +165669,6 @@ components:
         - createdBy
         - createdAt
         - updatedAt
-    Forma-9f00ecb3de:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        vin:
-          type: string
-        cilindraje:
-          type:
-            - string
-            - "null"
-        carroceria:
-          type:
-            - string
-            - "null"
-        tipoServicio:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - pendiente
-            - solicitado
-            - con_novedad
-            - pagado
-            - descartado
-        enviadoEn:
-          type:
-            - string
-            - "null"
-        pagadoEn:
-          type:
-            - string
-            - "null"
-        motivoRechazo:
-          type:
-            - string
-            - "null"
-        placa:
-          type:
-            - string
-            - "null"
-        tipoTramite:
-          type:
-            - string
-            - "null"
-        tipoPropiedad:
-          type: string
-          enum:
-            - unico_propietario
-            - multiple_propietario
-        fechaAprobacion:
-          type:
-            - string
-            - "null"
-        marca:
-          type:
-            - string
-            - "null"
-        linea:
-          type:
-            - string
-            - "null"
-        tipoSoat:
-          type:
-            - string
-            - "null"
-          enum:
-            - INICIAL
-            - RENOVACION
-            - null
-        creadoEn:
-          type: string
-        fechaCreacion:
-          type:
-            - string
-            - "null"
-        estancado:
-          type: boolean
-        concesion:
-          type:
-            - string
-            - "null"
-        esMultiplePropietario:
-          type: boolean
-        companiaNombre:
-          type: string
-        organismoNombre:
-          type:
-            - string
-            - "null"
-        compradores:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-3f0cbe80ea"
-        tramitesFlit:
-          type: array
-          items:
-            type: string
-      required:
-        - id
-        - vin
-        - cilindraje
-        - carroceria
-        - tipoServicio
-        - estado
-        - enviadoEn
-        - pagadoEn
-        - motivoRechazo
-        - placa
-        - tipoTramite
-        - tipoPropiedad
-        - fechaAprobacion
-        - marca
-        - linea
-        - tipoSoat
-        - creadoEn
-        - fechaCreacion
-        - estancado
-        - concesion
-        - esMultiplePropietario
-        - companiaNombre
-        - organismoNombre
-        - compradores
-        - tramitesFlit
     Forma-9f250fc47b:
       description: Forma que comparten varias operaciones.
       type: object
@@ -163261,6 +165875,152 @@ components:
         - notas
         - destinatariosExtra
         - createdAt
+    Forma-a79feb8ee8:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        origen:
+          type: string
+          enum:
+            - en_curso
+            - creados
+            - aprobados
+            - alerta_borrador_abandonado
+            - alerta_sin_respuesta_organismo
+            - alerta_soat_por_vencer
+            - alerta_soat_sin_gestion
+            - alerta_impuesto_sin_gestion
+            - alerta_aprobado_sin_soporte
+            - alerta_retenido
+            - aprobados_de_creados
+            - rechazados_de_creados
+            - radicados_de_creados
+            - soat_pagados
+            - soat_vigencia
+            - soat_por_vencer
+            - impuestos_por_estado
+            - impuestos_con_diferencia
+            - impuestos_direccion_pendiente
+            - derechos_pagados
+            - derechos_sin_soporte
+            - derechos_con_soporte
+        corte:
+          type:
+            - object
+            - "null"
+          properties:
+            dimension:
+              type: string
+              enum:
+                - motivo
+                - estado
+                - flit_estado
+                - tipo_tramite
+                - organismo
+                - gestor
+                - severidad
+                - mes
+                - dia
+                - compania
+                - semana
+                - tramo_antiguedad
+                - vigencia
+            valor:
+              type:
+                - string
+                - "null"
+          required:
+            - dimension
+            - valor
+        hoy:
+          type: boolean
+        etiqueta:
+          type: string
+        definicion:
+          type: string
+        total:
+          type: number
+        columnas:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                enum:
+                  - motivo
+                  - estado
+                  - placa
+                  - estado_vigencia
+                  - vence_el
+                  - tipo_tramite
+                  - fecha_pago
+                  - creado_en
+                  - organismo
+                  - gestor
+                  - compania
+                  - dias_en_estado
+                  - aprobado_en
+                  - con_soporte
+              etiqueta:
+                type: string
+              tipo:
+                type: string
+                enum:
+                  - horas
+                  - numero
+                  - fecha
+                  - texto
+                  - booleano
+                  - cop
+                  - dias
+                  - lista
+            required:
+              - id
+              - etiqueta
+              - tipo
+        filas:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-d69e1c255b"
+        pagina:
+          type: number
+        tamano:
+          type: number
+          enum:
+            - 50
+            - 100
+            - 25
+        truncado:
+          type: boolean
+        rango:
+          type:
+            - object
+            - "null"
+          properties:
+            desde:
+              type: string
+            hasta:
+              type: string
+          required:
+            - desde
+            - hasta
+        generadoEn:
+          type: string
+      required:
+        - origen
+        - corte
+        - hoy
+        - etiqueta
+        - definicion
+        - total
+        - columnas
+        - filas
+        - pagina
+        - tamano
+        - truncado
+        - rango
+        - generadoEn
     Forma-aa38338561:
       description: Forma que comparten varias operaciones.
       type: object
@@ -166706,6 +169466,94 @@ components:
         - verificar
         - sinFactura
         - excluidos
+    Forma-d69e1c255b:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        estado:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        placa:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        estado_vigencia:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        vence_el:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        tipo_tramite:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        fecha_pago:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        creado_en:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        organismo:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        gestor:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        compania:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        dias_en_estado:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        aprobado_en:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        con_soporte:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
     Forma-d6f7f52103:
       description: Forma que comparten varias operaciones.
       type: object
@@ -167255,6 +170103,30 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-df789bd22c:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        siteId:
+          type:
+            - string
+            - "null"
+        driveId:
+          type: string
+        itemId:
+          type: string
+        nombre:
+          type:
+            - string
+            - "null"
+        webUrl:
+          type: string
+      required:
+        - siteId
+        - driveId
+        - itemId
+        - nombre
+        - webUrl
     Forma-df9aef594b:
       description: Forma que comparten varias operaciones.
       type: object
@@ -167621,213 +170493,6 @@ components:
         - id
         - label
         - obligatorio
-    Forma-e52824ccec:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        numero:
-          type: string
-        consecutivoRndc:
-          type:
-            - string
-            - "null"
-        clientId:
-          type:
-            - number
-            - "null"
-        propietarioCargaId:
-          type:
-            - number
-            - "null"
-        destinatarioCargaId:
-          type:
-            - number
-            - "null"
-        municipioOrigenDane:
-          type: string
-        municipioDestinoDane:
-          type: string
-        direccionCargue:
-          type:
-            - string
-            - "null"
-        direccionDescargue:
-          type:
-            - string
-            - "null"
-        productoCodigo:
-          type:
-            - string
-            - "null"
-        naturaleza:
-          type: string
-          enum:
-            - carga_normal
-            - carga_peligrosa
-            - carga_refrigerada
-            - carga_extradimensionada
-            - carga_extrapesada
-        empaqueCodigo:
-          type:
-            - string
-            - "null"
-        unidadMedidaCodigo:
-          type:
-            - string
-            - "null"
-        cantidadCargada:
-          type: string
-        cantidadEntregada:
-          type:
-            - string
-            - "null"
-        pesoKg:
-          type:
-            - string
-            - "null"
-        fechaCargue:
-          type: string
-        horaCargue:
-          type:
-            - string
-            - "null"
-        fechaDescargePactada:
-          type:
-            - string
-            - "null"
-        valorFlete:
-          type: string
-        valorAnticipo:
-          type: string
-        moneda:
-          type: string
-          enum:
-            - COP
-            - USD
-        modoPagoCodigo:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - borrador
-            - anulada
-            - cumplida
-            - activa
-        manifiestoId:
-          type:
-            - number
-            - "null"
-        cumplidoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        cumplidoObservaciones:
-          type:
-            - string
-            - "null"
-        cumplidoEvidenciaKeys:
-          type: array
-          items:
-            type: string
-        observaciones:
-          type:
-            - string
-            - "null"
-        estadoEnvio:
-          type: string
-          enum:
-            - fallido_definitivo
-            - aceptado
-            - no_aplica
-            - pendiente_envio
-            - enviando
-            - error_envio
-            - fallido_temporal
-            - cancelado_pre_envio
-        intentosEnvio:
-          type: number
-        ultimoIntentoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        proximoIntentoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        ultimoError:
-          type:
-            - string
-            - "null"
-        rowVersion:
-          type: number
-        deletedAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        deletedBy:
-          type:
-            - number
-            - "null"
-        createdBy:
-          type:
-            - number
-            - "null"
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - numero
-        - consecutivoRndc
-        - clientId
-        - propietarioCargaId
-        - destinatarioCargaId
-        - municipioOrigenDane
-        - municipioDestinoDane
-        - direccionCargue
-        - direccionDescargue
-        - productoCodigo
-        - naturaleza
-        - empaqueCodigo
-        - unidadMedidaCodigo
-        - cantidadCargada
-        - cantidadEntregada
-        - pesoKg
-        - fechaCargue
-        - horaCargue
-        - fechaDescargePactada
-        - valorFlete
-        - valorAnticipo
-        - moneda
-        - modoPagoCodigo
-        - estado
-        - manifiestoId
-        - cumplidoAt
-        - cumplidoObservaciones
-        - cumplidoEvidenciaKeys
-        - observaciones
-        - estadoEnvio
-        - intentosEnvio
-        - ultimoIntentoAt
-        - proximoIntentoAt
-        - ultimoError
-        - rowVersion
-        - deletedAt
-        - deletedBy
-        - createdBy
-        - createdAt
-        - updatedAt
     Forma-e7ace3daf8:
       description: Forma que comparten varias operaciones.
       type: object

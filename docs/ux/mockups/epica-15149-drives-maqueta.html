@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<!--
+  MAQUETA DESCARTABLE — Épica #15149 «Drives y secretarías»
+  Spec: docs/ux/epica-15149-drives-secretarias.md · ADR-0067 D10–D12
+  Calco visual del kit vivo. SIN OAuth usuario.
+  Alta: organismo + proveedor + modo acceso (identidad FLITO | credenciales propias) + IDs.
+  Credenciales propias ≠ mismas: OneDrive = tenant + client_id + secret; Google = JSON SA.
+  Archivos: modal de detalle (archivo + trámites), no acordeón. Historial: misma modal.
+  «Ver trámite» → /flito/tramites?placa=… · Sin conceptos en alta (OCR).
+  Query: ?vista=vacio|catalogo|detalle-archivo|sin-acceso|historial|auto-dirty|alta|alta-credenciales|cargando|error
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maqueta — Drives y secretarías · Épica 15149</title>
+<style>
+  @font-face { font-family: 'Poppins'; font-weight: 400; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 500; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 600; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 700; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
+  :root {
+    --color-surface: #eef5ff; --color-surface-elevated: #ffffff; --color-border: #dfe5ed;
+    --color-border-control: #74839f; --color-heading: #162744;
+    --color-text-primary: #162744; --color-text-secondary: #4a5878; --color-text-tertiary: #5d6b86;
+    --color-action: #3d5fd9; --kit-azul: #557eff; --kit-azul-relleno: #3d5fd9; --kit-tinta-fija: #162744;
+    --kit-verde: #8cc63f; --kit-naranja: #ff4e00; --kit-rojo: #c10000; --kit-rojo-texto: #c10000;
+    --kit-hover: #e1ebfb; --kit-sobre-relleno: #fff; --kit-gris: #8a96b0; --kit-linea: #a9c9fc;
+    --kit-naranja-boton: #ff4e00; --kit-sombra: 0 0 0 3px color-mix(in srgb, var(--kit-azul) 28%, transparent);
+    --kit-velo: color-mix(in srgb, #557eff 35%, transparent);
+    --space-4: 4px; --space-8: 8px; --space-12: 12px; --space-16: 16px; --space-24: 24px;
+    --text-caption: 0.8125rem; --text-body: 0.875rem; --text-h1: 2rem;
+    --radius-md: 12px; --radius-lg: 20px; --motion-fast: .12s; --ease: ease;
+  }
+  [data-theme="dark"] {
+    --color-surface: #0b182d; --color-surface-elevated: #132544; --color-border: #22375c;
+    --color-border-control: #3a5582; --color-heading: #f3f6ff;
+    --color-text-primary: #f3f6ff; --color-text-secondary: #c3cde6; --color-text-tertiary: #97a6c8;
+    --color-action: #8fb0ff; --kit-hover: #22385e; --kit-rojo-texto: #ff6b6b; --kit-gris: #7a8aaa;
+    --kit-linea: #3a5582;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; font-size: var(--text-body); background: var(--color-surface); color: var(--color-text-primary); }
+  :focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+
+  .barra-maqueta {
+    position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 10px 16px; background: var(--color-surface-elevated); border-bottom: 1px solid var(--color-border);
+  }
+  .barra-maqueta strong { font-size: .8rem; margin-right: 4px; }
+  .barra-maqueta button.vista {
+    font: inherit; font-size: .75rem; font-weight: 600; padding: 6px 10px; border-radius: 8px;
+    border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-action); cursor: pointer;
+  }
+  .barra-maqueta button.vista:hover { background: var(--kit-hover); }
+  .barra-maqueta button.vista[aria-current="true"] {
+    background: var(--kit-azul-relleno); color: #fff; border-color: var(--kit-azul-relleno);
+  }
+  .tema { margin-left: auto; height: 32px; border-radius: 999px; border: 1px solid var(--color-border);
+    background: var(--color-surface-elevated); color: var(--color-text-primary); font: inherit; font-size: .75rem; padding: 0 12px; cursor: pointer; }
+  .tema:hover { background: var(--kit-hover); }
+
+  .pagina { max-width: 1600px; margin: 0 auto; padding: 24px 16px 80px; display: flex; flex-direction: column; gap: 20px; }
+  @media (min-width: 1024px) { .pagina { gap: 24px; } }
+  .nota { font-size: .75rem; color: var(--color-text-tertiary); margin: 0; line-height: 1.45; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+  .page-header {
+    position: relative; display: flex; flex-wrap: wrap; gap: var(--space-16); align-items: center;
+    padding: var(--space-16) var(--space-24) var(--space-16) 92px;
+    border-radius: var(--radius-lg); border: 1px solid var(--color-border); background: var(--color-surface-elevated);
+  }
+  .page-header__ilus { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); width: 56px; height: 56px; }
+  .page-header__texto { flex: 1; min-width: 0; }
+  .page-header h1 { margin: 0; font-size: var(--text-h1); font-weight: 700; color: var(--color-heading); line-height: 1.15; }
+  .page-header p { margin: 6px 0 0; font-size: var(--text-body); color: var(--color-text-primary); max-width: 62ch; line-height: 1.45; }
+  .page-header__acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  @media (max-width: 640px) {
+    .page-header { padding: var(--space-16); }
+    .page-header__ilus { display: none; }
+    .page-header h1 { font-size: 1.625rem; }
+    .page-header__acciones { width: 100%; }
+    .page-header__acciones .btn { width: 100%; }
+  }
+
+  .kit-disco { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: var(--kit-hover); color: var(--kit-azul); }
+  .kit-disco > svg { width: 56%; height: 56%; display: block; }
+
+  .miga { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--space-4); font-size: var(--text-caption); font-weight: 500; }
+  .miga a, .miga span { color: var(--kit-gris); text-decoration: none; }
+  .miga a:hover { color: var(--kit-azul); }
+  .miga i { color: var(--kit-gris); font-style: normal; }
+  .miga .miga__actual { color: var(--kit-azul); border-bottom: 2px solid var(--kit-azul); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 24px;
+    border-radius: 999px; border: 0; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer;
+    transition: filter var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease);
+    color: #fff;
+  }
+  .btn:hover:not(:disabled) { filter: brightness(0.9); }
+  .btn:disabled { background: var(--kit-gris); cursor: not-allowed; filter: none; }
+  .btn.primario { background: var(--kit-azul-relleno); }
+  .btn.secundario { background: var(--kit-tinta-fija); }
+  [data-theme="dark"] .btn.secundario { box-shadow: inset 0 0 0 1px var(--kit-linea); }
+  .btn.alerta { background: var(--kit-naranja-boton); }
+  .btn.ghost {
+    background: transparent; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px;
+    height: auto; padding: 8px 12px; font-weight: 500;
+  }
+  .btn.ghost:hover { background: var(--kit-hover); filter: none; }
+  .btn.sm { height: 32px; padding: 0 14px; font-size: .8125rem; font-weight: 500; }
+  .btn.contorno {
+    height: 32px; padding: 0 14px; font-size: .8125rem; font-weight: 400;
+    background: var(--color-surface-elevated); color: var(--color-action);
+    border: 1px solid var(--color-border);
+  }
+  .btn.contorno:hover { border-color: var(--kit-azul); background: var(--kit-hover); filter: none; }
+
+  .kit-etiqueta {
+    --c: #5e6a7b; --ct: #5e6a7b; position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 22px 4px 10px; border-radius: 999px 0 0 999px;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 50%, 100% 100%, 0 100%);
+    color: var(--ct); border: 0; font-size: 0.8125rem; font-weight: 700; line-height: 1.25; white-space: nowrap;
+  }
+  .kit-etiqueta::before { content: ""; position: absolute; inset: 0; z-index: -2; border-radius: inherit; clip-path: inherit; background: var(--c); }
+  .kit-etiqueta::after {
+    content: ""; position: absolute; inset: 1px 2px 1px 1px; z-index: -1; border-radius: inherit;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%);
+    background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated));
+  }
+  .kit-etiqueta__punto { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--c); }
+  .kit-etiqueta[data-tono="ok"] { --c: #8cc63f; --ct: #4f7121; }
+  .kit-etiqueta[data-tono="warn"] { --c: #ff4e00; --ct: #bd3a00; }
+  .kit-etiqueta[data-tono="danger"] { --c: #c10000; --ct: #c10000; }
+  .kit-etiqueta[data-tono="info"] { --c: var(--kit-azul); --ct: var(--color-action); }
+  .kit-etiqueta[data-tono="neutro"] { --c: #5e6a7b; --ct: #5e6a7b; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="ok"] { --c: #a6d95f; --ct: #a6d95f; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="warn"] { --c: #ff7a40; --ct: #ff7a40; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="info"] { --c: #8fb0ff; --ct: #8fb0ff; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="neutro"] { --c: #a9b8d4; --ct: #a9b8d4; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="danger"] { --c: #ff6b6b; --ct: #ff6b6b; }
+
+  .kit-alerta {
+    --c: var(--kit-azul); display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; border-radius: 9px;
+    border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated)); color: var(--color-text-primary);
+  }
+  .kit-alerta[data-tono="ok"] { --c: var(--kit-verde); }
+  .kit-alerta[data-tono="warn"] { --c: var(--kit-naranja); }
+  .kit-alerta[data-tono="danger"] { --c: var(--kit-rojo); }
+  .kit-alerta__icono { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c); opacity: .85; }
+  .kit-alerta__cuerpo { flex: 1; min-width: 0; font-size: .875rem; }
+  .kit-alerta__cuerpo .titulo { display: block; font-weight: 600; margin: 0 0 2px; }
+  .kit-alerta__cuerpo p { margin: 0; }
+  .kit-alerta__accion { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  @media (min-width: 640px) {
+    .kit-alerta { flex-wrap: nowrap; }
+    .kit-alerta__accion { margin-top: 0; margin-left: auto; }
+  }
+  @media (max-width: 639px) { .kit-alerta__accion .btn { width: 100%; } }
+
+  .card {
+    border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-elevated);
+    padding: var(--space-16) var(--space-24) var(--space-24); display: flex; flex-direction: column; gap: 16px;
+  }
+  .card__cab { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .card__cab h2 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-text-primary); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .card__meta { font-size: .875rem; color: var(--color-text-secondary); margin: 4px 0 0; }
+
+  .fichas { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0; }
+  .fichas > div { padding: 12px 14px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--kit-azul) 8%, var(--color-surface-elevated)); }
+  .fichas dt { margin: 0 0 4px; color: var(--color-text-tertiary); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .fichas dd { margin: 0; color: var(--color-heading); font-size: .875rem; font-weight: 500; word-break: break-word; }
+
+  .campo { display: flex; flex-direction: column; gap: 6px; max-width: 24rem; }
+  .campo label { font-size: .8rem; font-weight: 600; }
+  .campo .ayuda { font-size: .75rem; color: var(--color-text-tertiary); margin: 0; }
+  .campo .error { font-size: .75rem; color: var(--kit-rojo-texto); margin: 0; }
+  .inp {
+    height: 40px; width: 100%; border-radius: 9px; border: 1px solid var(--color-border-control);
+    padding: 0 14px; font: inherit; font-size: .875rem; color: var(--color-text-primary);
+    background: var(--color-surface-elevated); outline: none;
+    transition: box-shadow .12s, border-color .12s;
+  }
+  .inp:hover { border-color: var(--kit-azul); }
+  .inp:focus { border-color: var(--kit-azul); box-shadow: var(--kit-sombra); }
+  select.inp { appearance: auto; }
+  .check-fila { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; font-size: .875rem; }
+  .check-fila label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500; }
+  .radios { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+  .radios label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: .875rem; font-weight: 500; }
+
+  .kit-vacio { display: grid; justify-items: center; gap: 8px; padding: 48px 16px; text-align: center; color: var(--kit-gris); font-weight: 600; }
+  .kit-vacio .kit-disco { width: 72px; height: 72px; color: var(--kit-gris); }
+  .kit-vacio p { margin: 0; max-width: 46ch; font-size: .875rem; }
+  .kit-vacio strong { color: var(--color-text-primary); display: block; margin-bottom: 4px; }
+  .kit-vacio small { font-weight: 400; color: var(--color-text-tertiary); display: block; margin-bottom: 12px; }
+
+  .esqueleto { height: 48px; border-radius: 9px; background: linear-gradient(90deg, var(--kit-hover), var(--color-surface-elevated), var(--kit-hover)); background-size: 200% 100%; }
+  @media (prefers-reduced-motion: no-preference) {
+    .esqueleto { animation: shimmer 1.2s ease-in-out infinite; }
+  }
+  @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+  .layout {
+    display: grid; gap: 20px;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 1024px) {
+    .layout { grid-template-columns: minmax(280px, 360px) 1fr; align-items: start; }
+  }
+  .seccion-titulo { margin: 0 0 10px; font-size: 1rem; font-weight: 600; color: var(--color-heading); }
+
+  .lista-conexiones { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-elevated); overflow: hidden; }
+  .lista-conexiones li { border-top: 1px solid var(--color-border); }
+  .lista-conexiones li:first-child { border-top: 0; }
+  .lista-conexiones button.fila {
+    width: 100%; text-align: left; display: flex; flex-direction: column; gap: 4px;
+    padding: 12px 14px; border: 0; background: transparent; cursor: pointer; font: inherit; color: inherit;
+  }
+  .lista-conexiones button.fila:hover { background: var(--kit-hover); }
+  .lista-conexiones button.fila[aria-selected="true"] { background: color-mix(in srgb, var(--kit-azul) 12%, var(--color-surface-elevated)); }
+  .lista-conexiones .fila__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .lista-conexiones .fila__nombre { font-weight: 600; font-size: .875rem; }
+  .lista-conexiones .fila__meta { font-size: .75rem; color: var(--color-text-tertiary); }
+
+  .kit-tabla-flit { border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-elevated); overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  th, td { text-align: left; padding: 10px 12px; vertical-align: top; }
+  .kit-th { background: var(--kit-linea); color: var(--kit-tinta-fija); font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+  [data-theme="dark"] .kit-th { color: var(--color-text-primary); }
+  .kit-tr { border-top: 1px solid var(--color-border); }
+  .kit-tr:hover { background: var(--kit-hover); }
+  .celda-meta { font-size: .75rem; color: var(--color-text-tertiary); margin-top: 2px; }
+
+  .pills { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface-elevated); }
+  .pill {
+    display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 0;
+    font: inherit; font-size: var(--text-caption); font-weight: 600; cursor: pointer;
+    background: transparent; color: var(--color-text-primary);
+  }
+  .pill:hover { background: var(--kit-hover); }
+  .pill[aria-pressed="true"] { background: var(--kit-azul-relleno); color: var(--kit-sobre-relleno); }
+
+  .bloque-auto {
+    display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 9px;
+    border: 1px solid var(--color-border); background: color-mix(in srgb, var(--kit-azul) 5%, var(--color-surface-elevated));
+  }
+  .bloque-auto__cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .interruptor { display: inline-flex; align-items: center; gap: 10px; font-size: .875rem; font-weight: 500; }
+  .switch {
+    width: 52px; height: 28px; border-radius: 999px; border: 2px solid #5e6a7b; position: relative;
+    background: transparent; cursor: pointer; padding: 0; flex: none;
+  }
+  .switch[aria-checked="true"] { border-color: var(--kit-verde); background: var(--kit-verde); }
+  .switch::after {
+    content: ''; position: absolute; top: 2px; width: 20px; height: 20px; border-radius: 50%;
+    background: #5e6a7b; left: 2px; transition: left .15s;
+  }
+  .switch[aria-checked="true"]::after { left: 26px; background: #fff; }
+  .acciones-form { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+  @media (max-width: 639px) { .acciones-form .btn { width: 100%; } }
+  .toolbar-archivos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+
+  .kit-aviso {
+    --c: var(--kit-verde); position: fixed; left: 1rem; right: 4rem; top: 1rem; z-index: 70;
+    display: none; align-items: center; gap: 10px; width: auto; max-width: 28rem;
+    padding: 10px 8px 10px 12px; border-radius: 9px; border: 1px solid var(--c); font-size: .875rem;
+    background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated));
+    box-shadow: 0 8px 24px rgba(22, 39, 68, .18);
+  }
+  @media (min-width: 640px) {
+    .kit-aviso { left: 50%; right: auto; width: 100%; transform: translateX(-50%); }
+  }
+  .kit-aviso[data-abierto="true"] { display: flex; }
+  .kit-aviso__texto { flex: 1; min-width: 0; margin: 0; }
+  .kit-aviso__cerrar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; color: inherit; }
+  .kit-aviso__cerrar:hover { background: var(--kit-hover); }
+
+  .kit-velo {
+    position: fixed; inset: 0; z-index: 60; display: none; place-items: center; padding: 16px;
+    background: var(--kit-velo); backdrop-filter: blur(5px);
+  }
+  .kit-velo[data-abierto="true"] { display: grid; }
+  .kit-modal {
+    position: relative; width: min(520px, 100%); border-radius: 9px; border: 1px solid var(--color-border);
+    background: var(--color-surface-elevated); color: var(--color-text-primary); max-height: min(90vh, 720px); overflow: auto;
+  }
+  .kit-modal__cabeza { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 56px 4px; text-align: center; }
+  .kit-modal__titulo { margin: 0; color: var(--color-heading); font-size: 1.375rem; font-weight: 700; line-height: 1.2; }
+  .kit-modal__cerrar { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; color: var(--color-text-primary); }
+  .kit-modal__cerrar:hover { background: var(--kit-hover); }
+  .kit-modal__cuerpo { padding: 16px 24px 24px; font-size: .875rem; line-height: 1.5; color: var(--color-text-secondary); display: flex; flex-direction: column; gap: 14px; }
+  .kit-modal__cuerpo .campo { max-width: none; }
+  .kit-modal__acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+  @media (max-width: 639px) { .kit-modal__acciones { flex-direction: column; } .kit-modal__acciones .btn { width: 100%; } }
+  #bloque-credenciales[hidden], #creds-google[hidden], #creds-onedrive[hidden],
+  #aviso-flito[hidden], #aviso-propia[hidden] { display: none !important; }
+  .fila-detalle-tramites td { background: color-mix(in srgb, var(--kit-azul) 6%, var(--color-surface-elevated)); font-size: .8125rem; }
+  .lista-tramites { margin: 6px 0 0; padding: 0; list-style: none; color: var(--color-text-primary); }
+  .lista-tramites li {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 12px;
+    margin: 0; padding: 8px 0; border-top: 1px solid var(--color-border);
+  }
+  .lista-tramites li:first-child { border-top: 0; padding-top: 4px; }
+  .lista-tramites .tramite-meta { color: var(--color-text-secondary); font-size: .75rem; }
+  .lista-tramites a.enlace-tramite {
+    font-weight: 600; color: var(--color-action); text-decoration: none; white-space: nowrap;
+  }
+  .lista-tramites a.enlace-tramite:hover { text-decoration: underline; }
+  .lista-tramites a.enlace-tramite:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; border-radius: 4px; }
+  .detalle-archivo {
+    margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--color-border);
+    background: var(--color-surface); color: var(--color-text-secondary); font-size: .8125rem; line-height: 1.45;
+  }
+  .detalle-archivo strong { color: var(--color-text-primary); font-weight: 600; }
+  .detalle-archivo dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; }
+  .detalle-archivo dt { color: var(--color-text-tertiary); font-size: .75rem; }
+  .detalle-archivo dd { margin: 0; color: var(--color-text-primary); font-size: .8125rem; }
+  #modal-archivo .kit-modal { width: min(560px, 100%); }
+  #modal-archivo .lista-tramites { max-height: min(40vh, 280px); overflow: auto; }
+  textarea.inp { min-height: 88px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; }
+
+  .placeholder-elige {
+    display: grid; place-items: center; min-height: 220px; padding: 24px; text-align: center;
+    border: 1px dashed var(--color-border); border-radius: 9px; color: var(--color-text-tertiary);
+  }
+</style>
+</head>
+<body>
+  <div class="barra-maqueta" role="navigation" aria-label="Vistas de la maqueta">
+    <strong>Épica 15149 · maqueta</strong>
+    <button type="button" class="vista" data-vista="vacio">Vacío</button>
+    <button type="button" class="vista" data-vista="catalogo">Catálogo + archivos</button>
+    <button type="button" class="vista" data-vista="detalle-archivo">Detalle archivo (modal)</button>
+    <button type="button" class="vista" data-vista="sin-acceso">Sin acceso</button>
+    <button type="button" class="vista" data-vista="historial">Historial</button>
+    <button type="button" class="vista" data-vista="auto-dirty">Auto + Guardar</button>
+    <button type="button" class="vista" data-vista="alta">Alta · identidad FLITO</button>
+    <button type="button" class="vista" data-vista="alta-credenciales">Alta · credenciales propias</button>
+    <button type="button" class="vista" data-vista="cargando">Cargando</button>
+    <button type="button" class="vista" data-vista="error">Error</button>
+    <button type="button" class="tema" id="btn-tema" aria-pressed="false">Tema oscuro</button>
+  </div>
+
+  <div class="kit-aviso" id="toast" data-abierto="false" role="status" aria-live="polite">
+    <p class="kit-aviso__texto" id="toast-texto">Conexión guardada.</p>
+    <button type="button" class="kit-aviso__cerrar" id="toast-cerrar" aria-label="Cerrar aviso">✕</button>
+  </div>
+
+  <main class="pagina">
+    <p class="nota">Maqueta descartable · Modelo A (IDs + Probar acceso, sin OAuth). Spec: <code>docs/ux/epica-15149-drives-secretarias.md</code>. No es producto.</p>
+
+    <header class="page-header" data-kit="cabecera">
+      <span class="kit-disco page-header__ilus" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3.5 8.5h17v10a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 18.5v-10Z"/>
+          <path d="M3.5 8.5 6 4.5h5l1.5 4"/>
+          <path d="M9 13h6"/>
+        </svg>
+      </span>
+      <div class="page-header__texto">
+        <nav class="miga" aria-label="Miga de pan">
+          <a href="#">Inicio</a><i aria-hidden="true">›</i>
+          <span>Operaciones</span><i aria-hidden="true">›</i>
+          <span class="miga__actual" aria-current="page">Drives y secretarías</span>
+        </nav>
+        <h1>Drives y secretarías</h1>
+        <p>Conecta carpetas compartidas de secretarías (Google o OneDrive) para listar y procesar PDF de derechos e impuestos.</p>
+      </div>
+      <div class="page-header__acciones" id="acciones-header">
+        <button type="button" class="btn primario" id="btn-nueva">Nueva conexión</button>
+      </div>
+    </header>
+
+    <div id="zona-avisos" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div id="contenido"></div>
+  </main>
+
+  <div class="kit-velo" id="modal" data-abierto="false" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+    <div class="kit-modal">
+      <div class="kit-modal__cabeza">
+        <h2 class="kit-modal__titulo" id="modal-titulo">Nueva conexión</h2>
+        <button type="button" class="kit-modal__cerrar" id="modal-x" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="kit-modal__cuerpo">
+        <div class="campo">
+          <label for="org">Organismo</label>
+          <select class="inp" id="org">
+            <option value="">Elige un organismo</option>
+            <option selected>Medellín (05001)</option>
+            <option>Palmira (76520)</option>
+            <option>La Calera (25377)</option>
+          </select>
+        </div>
+        <div class="campo">
+          <span id="label-prov">Proveedor</span>
+          <div class="radios" role="radiogroup" aria-labelledby="label-prov">
+            <label><input type="radio" name="prov" value="google" /> Google Drive</label>
+            <label><input type="radio" name="prov" value="onedrive" checked /> OneDrive</label>
+          </div>
+          <p class="ayuda">El OCR clasifica cada PDF (derecho o impuesto). No eliges conceptos en la conexión.</p>
+        </div>
+        <div class="campo">
+          <span id="label-acceso">Cómo accede FLITO</span>
+          <div class="radios" role="radiogroup" aria-labelledby="label-acceso">
+            <label><input type="radio" name="acceso" value="flito" id="acceso-flito" checked /> Identidad de FLITO (comparten la carpeta con nosotros)</label>
+            <label><input type="radio" name="acceso" value="propia" id="acceso-propia" /> Credenciales que entrega la secretaría / proveedor</label>
+          </div>
+        </div>
+        <div class="kit-alerta" data-tono="info" role="status" id="aviso-flito">
+          <span class="kit-alerta__icono" aria-hidden="true"></span>
+          <div class="kit-alerta__cuerpo">
+            <span class="titulo">Identidad FLITO</span>
+            <p>No pegas secretos. La secretaría comparte la carpeta con la cuenta/app de FLITO. Solo organismo, proveedor e IDs de carpeta.</p>
+          </div>
+        </div>
+        <div class="kit-alerta" data-tono="warn" role="status" id="aviso-propia" hidden>
+          <span class="kit-alerta__icono" aria-hidden="true"></span>
+          <div class="kit-alerta__cuerpo">
+            <span class="titulo">Credenciales propias</span>
+            <p>Cuando no pueden compartir con nuestra identidad. Los campos <b>cambian según el proveedor</b> (OneDrive ≠ Google). Los secretos se guardan <b>cifrados en esta conexión</b>; no van a gitops ni exigen redespliegue.</p>
+          </div>
+        </div>
+        <div id="bloque-credenciales" hidden>
+          <div id="creds-onedrive">
+            <div class="campo">
+              <label for="tenant">Id. de inquilino (tenant)</label>
+              <input class="inp" id="tenant" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" />
+              <p class="ayuda">Directorio Entra donde está registrada la app de la secretaría.</p>
+            </div>
+            <div class="campo">
+              <label for="cid">Id. de aplicación (client id)</label>
+              <input class="inp" id="cid" type="text" placeholder="Client ID de la app Entra" autocomplete="off" />
+            </div>
+            <div class="campo">
+              <label for="csec">Secreto de cliente</label>
+              <input class="inp" id="csec" type="password" placeholder="No se vuelve a mostrar en claro" autocomplete="new-password" />
+              <p class="ayuda">App-only Graph (Files). Distinto de Outlook. Tras guardar no se muestra el valor.</p>
+            </div>
+          </div>
+          <div id="creds-google" hidden>
+            <div class="campo">
+              <label for="sa-json">JSON de la cuenta de servicio</label>
+              <textarea class="inp" id="sa-json" rows="5" placeholder='{ "type": "service_account", "client_email": "…@….iam.gserviceaccount.com", "private_key": "-----BEGIN…", … }' autocomplete="off" spellcheck="false"></textarea>
+              <p class="ayuda">Pega el JSON completo que entrega la secretaría (o su proveedor). FLITO usa <code>client_email</code> + <code>private_key</code>; el resto se valida y se guarda cifrado. No es el mismo formulario que OneDrive.</p>
+            </div>
+          </div>
+        </div>
+        <div class="campo">
+          <label for="ids">Enlace o IDs de carpeta</label>
+          <input class="inp" id="ids" type="text" value="https://flit.sharepoint.com/sites/…/Soportes" autocomplete="off" />
+          <p class="ayuda">Pega el enlace o los IDs (site / drive / item). Tras Guardar, <b>Probar acceso</b> valida la lectura.</p>
+        </div>
+        <div class="campo">
+          <label for="eti">Etiqueta (opcional)</label>
+          <input class="inp" id="eti" type="text" value="Soportes Medellín" autocomplete="off" />
+        </div>
+        <div class="kit-modal__acciones">
+          <button type="button" class="btn secundario" id="modal-cancelar">Cancelar</button>
+          <button type="button" class="btn primario" id="modal-guardar">Guardar conexión</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="kit-velo" id="modal-archivo" data-abierto="false" role="dialog" aria-modal="true" aria-labelledby="modal-archivo-titulo">
+    <div class="kit-modal">
+      <div class="kit-modal__cabeza">
+        <h2 class="kit-modal__titulo" id="modal-archivo-titulo">Detalle del archivo</h2>
+        <button type="button" class="kit-modal__cerrar" id="modal-archivo-x" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="kit-modal__cuerpo" id="modal-archivo-cuerpo">
+        <!-- relleno por JS -->
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  let vista = params.get('vista') || 'catalogo';
+  const contenido = document.getElementById('contenido');
+  const zonaAvisos = document.getElementById('zona-avisos');
+  const modal = document.getElementById('modal');
+  const modalArchivo = document.getElementById('modal-archivo');
+  const toast = document.getElementById('toast');
+  const btnNueva = document.getElementById('btn-nueva');
+
+  function cerrarModalArchivo() {
+    modalArchivo.dataset.abierto = 'false';
+  }
+
+  function abrirDetalleArchivo(id) {
+    const d = DETALLES_ARCHIVO[id];
+    if (!d) return;
+    const filasMeta = Object.entries(d.meta).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    const items = d.tramites.map((t) => {
+      if (t.placa) {
+        return `<li>
+          <span>${t.texto}</span>
+          <a class="enlace-tramite" href="/flito/tramites?placa=${encodeURIComponent(t.placa)}" target="_blank" rel="noopener">Ver trámite</a>
+        </li>`;
+      }
+      return `<li><span>${t.texto}</span><span class="tramite-meta">Sin enlace</span></li>`;
+    }).join('');
+    document.getElementById('modal-archivo-titulo').textContent = d.titulo;
+    document.getElementById('modal-archivo-cuerpo').innerHTML = `
+      <div class="detalle-archivo">
+        <strong>Detalle del archivo</strong>
+        <dl>${filasMeta}</dl>
+      </div>
+      <strong style="color:var(--color-text-primary)">Trámites asociados</strong>
+      <ul class="lista-tramites">${items}</ul>
+      <div class="kit-modal__acciones">
+        <button type="button" class="btn secundario" id="modal-archivo-cerrar">Cerrar</button>
+      </div>`;
+    modalArchivo.dataset.abierto = 'true';
+    const btnCerrar = document.getElementById('modal-archivo-cerrar');
+    if (btnCerrar) btnCerrar.focus();
+  }
+
+  function chip(tono, texto) {
+    return `<span class="kit-etiqueta" data-tono="${tono}"><span class="kit-etiqueta__punto" aria-hidden="true"></span>${texto}</span>`;
+  }
+
+  function alerta(tono, titulo, cuerpo, accionHtml) {
+    return `<div class="kit-alerta" data-tono="${tono}" role="${tono === 'danger' ? 'alert' : 'status'}">
+      <span class="kit-alerta__icono" aria-hidden="true"></span>
+      <div class="kit-alerta__cuerpo">
+        <span class="titulo">${titulo}</span>
+        <p>${cuerpo}</p>
+        ${accionHtml ? `<div class="kit-alerta__accion">${accionHtml}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function listaCatalogo(seleccionada, estados) {
+    const filas = [
+      { id: 'med', nombre: 'Medellín', codigo: '05001', prov: 'OneDrive', acceso: 'Identidad FLITO', auto: 'Auto · 06:00', estado: estados?.med || 'ok', estadoTxt: estados?.medTxt || 'Activa' },
+      { id: 'pal', nombre: 'Palmira', codigo: '76520', prov: 'Google', acceso: 'Cred. propias', auto: 'Manual', estado: 'ok', estadoTxt: 'Activa' },
+      { id: 'cal', nombre: 'La Calera', codigo: '25377', prov: 'Google', acceso: 'Identidad FLITO', auto: 'Auto · cada 2 h', estado: 'ok', estadoTxt: 'Activa' },
+    ];
+    return `<section aria-labelledby="titulo-catalogo">
+      <h2 class="seccion-titulo" id="titulo-catalogo">Conexiones</h2>
+      <ul class="lista-conexiones" role="listbox" aria-label="Conexiones de Drive">
+        ${filas.map((f) => `
+          <li>
+            <button type="button" class="fila" role="option" aria-selected="${f.id === seleccionada}" data-sel="${f.id}">
+              <div class="fila__top">
+                <span class="fila__nombre">${f.nombre}</span>
+                ${chip(f.estado === 'danger' ? 'danger' : f.estado === 'warn' ? 'warn' : 'ok', f.estadoTxt)}
+              </div>
+              <div class="fila__meta">${f.codigo} · ${f.prov} · ${f.acceso} · ${f.auto}</div>
+            </button>
+          </li>`).join('')}
+      </ul>
+    </section>`;
+  }
+
+  function fichas(opts) {
+    return `<dl class="fichas">
+      <div><dt>Carpeta</dt><dd>${opts.carpeta}</dd></div>
+      <div><dt>Clasificación</dt><dd>${opts.clasificacion || 'OCR (derecho o impuesto)'}</dd></div>
+      <div><dt>Último acceso</dt><dd>${opts.acceso}</dd></div>
+      <div><dt>Automático</dt><dd>${opts.auto}</dd></div>
+    </dl>`;
+  }
+
+  function bloqueAuto({ on, dirty, modo }) {
+    const checked = on ? 'true' : 'false';
+    return `<div class="bloque-auto" aria-labelledby="titulo-auto">
+      <div class="bloque-auto__cab">
+        <div>
+          <h3 id="titulo-auto" style="margin:0;font-size:.9rem">Procesar en automático</h3>
+          <p class="card__meta" style="margin:4px 0 0">Al encenderlo por primera vez, FLITO marca visto lo que ya hay y solo procesa lo nuevo.</p>
+        </div>
+        <span class="interruptor">
+          <button type="button" class="switch" role="switch" aria-checked="${checked}" aria-label="Procesar en automático" id="sw-auto"></button>
+          <span>${on ? 'Encendido' : 'Apagado'}</span>
+        </span>
+      </div>
+      ${on ? `
+        <div class="radios" role="radiogroup" aria-label="Modo de frecuencia">
+          <label><input type="radio" name="modo" value="hora" ${modo !== 'intervalo' ? 'checked' : ''} /> Hora fija</label>
+          <label><input type="radio" name="modo" value="intervalo" ${modo === 'intervalo' ? 'checked' : ''} /> Intervalo</label>
+        </div>
+        <div class="campo">
+          <label for="hora">${modo === 'intervalo' ? 'Cada cuántas horas' : 'Hora (Colombia)'}</label>
+          <input class="inp" id="hora" type="${modo === 'intervalo' ? 'number' : 'time'}" value="${modo === 'intervalo' ? '2' : '06:00'}" min="1" max="24" style="max-width:10rem" />
+          <p class="ayuda">${modo === 'intervalo' ? 'Mínimo 1 hora. Evita barridos demasiado frecuentes (OCR).' : 'Se ejecuta una vez al día a esta hora (America/Bogota).'}</p>
+        </div>
+        ${dirty ? `<div class="acciones-form"><button type="button" class="btn ghost">Cancelar cambios</button><button type="button" class="btn primario" id="btn-guardar-auto">Guardar automático</button></div>` : ''}
+      ` : ''}
+    </div>`;
+  }
+
+  const DETALLES_ARCHIVO = {
+    viejo: {
+      titulo: 'recibo-viejo.pdf',
+      meta: { Tamaño: '180 KB', Modificado: 'hace 5 d', OCR: 'Impuesto', Estado: 'Procesado', Trámites: '1 asociado' },
+      tramites: [
+        { texto: 'ABC12D · FLIT-0132456 · Impuesto', placa: 'ABC12D' },
+      ],
+    },
+    feb: {
+      titulo: 'consolidado-feb.pdf',
+      meta: { Tamaño: '980 KB', Modificado: 'hace 8 d', OCR: 'Derechos', Estado: 'Procesado', Trámites: '8 asociados' },
+      tramites: [
+        { texto: 'QWE12A · FLIT-0132101 · Derecho', placa: 'QWE12A' },
+        { texto: 'RTY34B · FLIT-0132102 · Derecho', placa: 'RTY34B' },
+        { texto: 'UIO56C · FLIT-0132103 · Derecho', placa: 'UIO56C' },
+        { texto: '… 5 más (misma lista en producto)', placa: null },
+      ],
+    },
+    'hist-xyz': {
+      titulo: 'recibo-XYZ.pdf',
+      meta: { Cuándo: 'Hoy 06:02', OCR: 'Impuesto', Resultado: 'OK', Resumen: 'Asociado' },
+      tramites: [
+        { texto: 'ABC12D · FLIT-0132456 · Impuesto', placa: 'ABC12D' },
+      ],
+    },
+    'hist-feb': {
+      titulo: 'consolidado-feb.pdf',
+      meta: { Cuándo: 'Ayer 14:20', OCR: 'Derechos', Resultado: 'Parcial (8/10)', Resumen: '8 de 10 asociados; 2 sin trámite' },
+      tramites: [
+        { texto: 'QWE12A · FLIT-0132101 · Derecho · OK', placa: 'QWE12A' },
+        { texto: 'RTY34B · FLIT-0132102 · Derecho · OK', placa: 'RTY34B' },
+        { texto: 'UIO56C · — · Derecho · Sin trámite', placa: null },
+        { texto: '… 5 más', placa: null },
+      ],
+    },
+  };
+
+  function tablaArchivos() {
+    return `<div class="toolbar-archivos">
+      <div class="pills" role="group" aria-label="Vista del detalle">
+        <button type="button" class="pill" aria-pressed="true">Archivos</button>
+        <button type="button" class="pill" aria-pressed="false" data-ir="historial">Historial</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button type="button" class="btn ghost sm">Actualizar listado</button>
+        <button type="button" class="btn primario sm">Procesar seleccionados</button>
+      </div>
+    </div>
+    <div class="kit-tabla-flit">
+      <table aria-label="PDF en la carpeta">
+        <thead>
+          <tr>
+            <th class="kit-th" scope="col"><span class="sr-only">Seleccionar</span></th>
+            <th class="kit-th" scope="col">Nombre</th>
+            <th class="kit-th" scope="col">Modificado</th>
+            <th class="kit-th" scope="col">Estado</th>
+            <th class="kit-th" scope="col">Trámites</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="kit-tr">
+            <td><input type="checkbox" checked aria-label="Seleccionar recibo-ABC123.pdf" /></td>
+            <td>recibo-ABC123.pdf<div class="celda-meta">245 KB</div></td>
+            <td>hace 2 h</td>
+            <td>${chip('info', 'Nuevo')}</td>
+            <td><span style="font-size:.8125rem;color:var(--color-text-secondary)">—</span></td>
+          </tr>
+          <tr class="kit-tr">
+            <td><input type="checkbox" checked aria-label="Seleccionar consolidado-marzo.pdf" /></td>
+            <td>consolidado-marzo.pdf<div class="celda-meta">1.2 MB</div></td>
+            <td>hace 1 d</td>
+            <td>${chip('info', 'Nuevo')}</td>
+            <td><span style="font-size:.8125rem;color:var(--color-text-secondary)">—</span></td>
+          </tr>
+          <tr class="kit-tr">
+            <td><input type="checkbox" aria-label="Seleccionar recibo-viejo.pdf" /></td>
+            <td>
+              recibo-viejo.pdf
+              <div class="celda-meta">180 KB · Clasificado: Impuesto (OCR)</div>
+            </td>
+            <td>hace 5 d</td>
+            <td><span style="font-size:.8125rem;color:var(--color-text-secondary)">Procesado</span></td>
+            <td><button type="button" class="btn ghost sm" data-detalle-archivo="viejo" style="padding:0;min-height:0">1 trámite</button></td>
+          </tr>
+          <tr class="kit-tr">
+            <td><input type="checkbox" aria-label="Seleccionar consolidado-feb.pdf" /></td>
+            <td>
+              consolidado-feb.pdf
+              <div class="celda-meta">980 KB · Clasificado: Derechos (OCR)</div>
+            </td>
+            <td>hace 8 d</td>
+            <td><span style="font-size:.8125rem;color:var(--color-text-secondary)">Procesado</span></td>
+            <td><button type="button" class="btn ghost sm" data-detalle-archivo="feb" style="padding:0;min-height:0">8 trámites</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  function tablaHistorial() {
+    return `<div class="toolbar-archivos">
+      <div class="pills" role="group" aria-label="Vista del detalle">
+        <button type="button" class="pill" aria-pressed="false" data-ir="catalogo">Archivos</button>
+        <button type="button" class="pill" aria-pressed="true">Historial</button>
+      </div>
+    </div>
+    <div class="kit-tabla-flit">
+      <table aria-label="Historial de procesamiento">
+        <thead>
+          <tr>
+            <th class="kit-th" scope="col">Cuándo</th>
+            <th class="kit-th" scope="col">Archivo</th>
+            <th class="kit-th" scope="col">Resultado</th>
+            <th class="kit-th" scope="col">Resumen</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="kit-tr">
+            <td>Hoy 06:02</td>
+            <td>recibo-XYZ.pdf<div class="celda-meta">Clasificado: Impuesto (OCR)</div></td>
+            <td>${chip('ok', 'OK')}</td>
+            <td>
+              Asociado
+              <div class="celda-meta">
+                <button type="button" class="btn ghost sm" data-detalle-archivo="hist-xyz" style="padding:0;min-height:0">Ver 1 trámite</button>
+              </div>
+            </td>
+          </tr>
+          <tr class="kit-tr">
+            <td>Ayer 14:20</td>
+            <td>consolidado-feb.pdf<div class="celda-meta">Clasificado: Derechos (OCR)</div></td>
+            <td>${chip('warn', 'Parcial')}</td>
+            <td>
+              8 de 10 asociados; 2 sin trámite
+              <div class="celda-meta">
+                <button type="button" class="btn ghost sm" data-detalle-archivo="hist-feb" style="padding:0;min-height:0">Ver 8 trámites</button>
+              </div>
+            </td>
+          </tr>
+          <tr class="kit-tr">
+            <td>Lun 09:11</td>
+            <td>scan-borroso.pdf</td>
+            <td>${chip('danger', 'Error')}</td>
+            <td>No se pudo leer el PDF</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  function detalle({ sinAcceso, historial, autoDirty }) {
+    const estadoChip = sinAcceso ? chip('danger', 'Sin acceso') : chip('ok', 'Activa');
+    return `<section class="card" aria-labelledby="titulo-detalle">
+      <div class="card__cab">
+        <div class="min-w-0">
+          <h2 id="titulo-detalle">Medellín · 05001 ${estadoChip}</h2>
+          <p class="card__meta">OneDrive · Soportes Medellín</p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button type="button" class="btn secundario sm">Probar acceso</button>
+          <button type="button" class="btn contorno">Editar</button>
+        </div>
+      </div>
+      ${fichas({
+        carpeta: 'Sitio FLIT · carpeta Soportes',
+        clasificacion: 'OCR (sin conceptos en la conexión)',
+        acceso: sinAcceso ? 'Falló hace 1 h · Identidad FLITO' : 'Hace 12 min · Identidad FLITO',
+        auto: autoDirty ? 'Todos los días a las 07:00 (sin guardar)' : 'Todos los días a las 06:00',
+      })}
+      ${bloqueAuto({ on: true, dirty: !!autoDirty, modo: 'hora' })}
+      ${historial ? tablaHistorial() : tablaArchivos()}
+    </section>`;
+  }
+
+  function render(v) {
+    vista = v;
+    document.querySelectorAll('.barra-maqueta .vista').forEach((b) => {
+      b.setAttribute('aria-current', b.dataset.vista === v ? 'true' : 'false');
+    });
+    zonaAvisos.innerHTML = '';
+    btnNueva.hidden = (v === 'cargando' || v === 'error');
+    modal.dataset.abierto = 'false';
+    if (v !== 'detalle-archivo') cerrarModalArchivo();
+    toast.dataset.abierto = 'false';
+
+    if (v === 'cargando') {
+      contenido.innerHTML = `<div class="layout">
+        <div class="esqueleto" style="height:220px"></div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="esqueleto"></div><div class="esqueleto"></div><div class="esqueleto"></div>
+        </div>
+      </div>`;
+      history.replaceState(null, '', '?vista=cargando');
+      return;
+    }
+
+    if (v === 'error') {
+      zonaAvisos.innerHTML = alerta('danger', 'No se pudo cargar el catálogo de Drives.',
+        'Comprueba la conexión e inténtalo de nuevo.',
+        '<button type="button" class="btn primario sm" data-ir="catalogo">Reintentar</button>');
+      contenido.innerHTML = '';
+      history.replaceState(null, '', '?vista=error');
+      return;
+    }
+
+    if (v === 'vacio') {
+      contenido.innerHTML = `<section class="card">
+        <div class="kit-vacio">
+          <span class="kit-disco" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3.5 8.5h17v10a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 18.5v-10Z"/><path d="M3.5 8.5 6 4.5h5l1.5 4"/></svg>
+          </span>
+          <p><strong>Aún no hay conexiones.</strong>
+          <small>Da de alta un Drive de secretaría (Google o OneDrive): con identidad FLITO o con las credenciales que ellos entreguen. El OCR clasifica derechos e impuestos.</small></p>
+          <button type="button" class="btn primario" data-abrir-alta>Nueva conexión</button>
+        </div>
+      </section>`;
+      history.replaceState(null, '', '?vista=vacio');
+      return;
+    }
+
+    if (v === 'sin-acceso') {
+      zonaAvisos.innerHTML = alerta('danger', 'FLITO no pudo leer esta carpeta.',
+        'Revisa que esté compartida con la identidad de FLITO y que los IDs sean correctos.',
+        '<button type="button" class="btn primario sm">Probar acceso</button>');
+      contenido.innerHTML = `<div class="layout">${listaCatalogo('med', { med: 'danger', medTxt: 'Sin acceso' })}${detalle({ sinAcceso: true })}</div>`;
+      history.replaceState(null, '', '?vista=sin-acceso');
+      return;
+    }
+
+    if (v === 'historial') {
+      contenido.innerHTML = `<div class="layout">${listaCatalogo('med')}${detalle({ historial: true })}</div>`;
+      history.replaceState(null, '', '?vista=historial');
+      return;
+    }
+
+    if (v === 'auto-dirty') {
+      contenido.innerHTML = `<div class="layout">${listaCatalogo('med')}${detalle({ autoDirty: true })}</div>`;
+      history.replaceState(null, '', '?vista=auto-dirty');
+      return;
+    }
+
+    if (v === 'alta' || v === 'alta-credenciales') {
+      contenido.innerHTML = `<div class="layout">${listaCatalogo('med')}${detalle({})}</div>`;
+      modal.dataset.abierto = 'true';
+      cerrarModalArchivo();
+      setModoAcceso(v === 'alta-credenciales' ? 'propia' : 'flito');
+      history.replaceState(null, '', '?vista=' + v);
+      document.getElementById('org').focus();
+      return;
+    }
+
+    if (v === 'detalle-archivo') {
+      contenido.innerHTML = `<div class="layout">${listaCatalogo('med')}${detalle({})}</div>`;
+      modal.dataset.abierto = 'false';
+      history.replaceState(null, '', '?vista=detalle-archivo');
+      abrirDetalleArchivo('feb');
+      return;
+    }
+
+    // catalogo (default)
+    contenido.innerHTML = `<div class="layout">${listaCatalogo('med')}${detalle({})}</div>`;
+    cerrarModalArchivo();
+    history.replaceState(null, '', '?vista=catalogo');
+  }
+
+  function proveedorSeleccionado() {
+    const r = document.querySelector('input[name="prov"]:checked');
+    return r ? r.value : 'onedrive';
+  }
+
+  function syncCredencialesPorProveedor() {
+    const google = proveedorSeleccionado() === 'google';
+    const g = document.getElementById('creds-google');
+    const o = document.getElementById('creds-onedrive');
+    if (g) g.hidden = !google;
+    if (o) o.hidden = google;
+    const ids = document.getElementById('ids');
+    const ayudaIds = ids && ids.parentElement && ids.parentElement.querySelector('.ayuda');
+    if (ids && !ids.dataset.touched) {
+      ids.value = google
+        ? 'https://drive.google.com/drive/folders/…'
+        : 'https://flit.sharepoint.com/sites/…/Soportes';
+    }
+    if (ayudaIds) {
+      ayudaIds.innerHTML = google
+        ? 'Pega el enlace o el ID de carpeta de Google Drive. Tras Guardar, <b>Probar acceso</b> valida la lectura.'
+        : 'Pega el enlace o los IDs (site / drive / item). Tras Guardar, <b>Probar acceso</b> valida la lectura.';
+    }
+  }
+
+  function setModoAcceso(modo) {
+    const propia = modo === 'propia';
+    document.getElementById('acceso-flito').checked = !propia;
+    document.getElementById('acceso-propia').checked = propia;
+    document.getElementById('bloque-credenciales').hidden = !propia;
+    document.getElementById('aviso-flito').hidden = propia;
+    document.getElementById('aviso-propia').hidden = !propia;
+    if (propia) syncCredencialesPorProveedor();
+  }
+
+  function syncAccesoDesdeRadios() {
+    const propia = document.getElementById('acceso-propia').checked;
+    setModoAcceso(propia ? 'propia' : 'flito');
+  }
+
+  function abrirAlta(modo) {
+    modal.dataset.abierto = 'true';
+    const vistaAlta = modo === 'propia' ? 'alta-credenciales' : 'alta';
+    setModoAcceso(modo === 'propia' ? 'propia' : 'flito');
+    history.replaceState(null, '', '?vista=' + vistaAlta);
+    document.querySelectorAll('.barra-maqueta .vista').forEach((b) => {
+      b.setAttribute('aria-current', b.dataset.vista === vistaAlta ? 'true' : 'false');
+    });
+    document.getElementById('org').focus();
+  }
+
+  document.querySelectorAll('.barra-maqueta .vista').forEach((b) => {
+    b.addEventListener('click', () => render(b.dataset.vista));
+  });
+
+  document.getElementById('btn-tema').addEventListener('click', () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (dark) document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', 'dark');
+    const pressed = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.getElementById('btn-tema').setAttribute('aria-pressed', String(pressed));
+    document.getElementById('btn-tema').textContent = pressed ? 'Tema claro' : 'Tema oscuro';
+  });
+
+  document.getElementById('toast-cerrar').addEventListener('click', () => {
+    toast.dataset.abierto = 'false';
+  });
+
+  btnNueva.addEventListener('click', () => abrirAlta('flito'));
+
+  document.querySelectorAll('input[name="acceso"]').forEach((r) => {
+    r.addEventListener('change', syncAccesoDesdeRadios);
+  });
+  document.querySelectorAll('input[name="prov"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      if (document.getElementById('acceso-propia').checked) syncCredencialesPorProveedor();
+      else syncCredencialesPorProveedor();
+    });
+  });
+  const idsInput = document.getElementById('ids');
+  if (idsInput) {
+    idsInput.addEventListener('input', () => { idsInput.dataset.touched = '1'; });
+  }
+
+  document.getElementById('modal-cancelar').addEventListener('click', () => {
+    modal.dataset.abierto = 'false';
+    render('catalogo');
+  });
+  document.getElementById('modal-x').addEventListener('click', () => {
+    modal.dataset.abierto = 'false';
+    render('catalogo');
+  });
+  document.getElementById('modal-guardar').addEventListener('click', () => {
+    modal.dataset.abierto = 'false';
+    document.getElementById('toast-texto').textContent = 'Conexión guardada. Probando acceso…';
+    toast.dataset.abierto = 'true';
+    render('catalogo');
+  });
+  modal.addEventListener('click', (e) => { if (e.target === modal) { modal.dataset.abierto = 'false'; render('catalogo'); } });
+  document.getElementById('modal-archivo-x').addEventListener('click', cerrarModalArchivo);
+  modalArchivo.addEventListener('click', (e) => {
+    if (e.target === modalArchivo) cerrarModalArchivo();
+    if (e.target && e.target.id === 'modal-archivo-cerrar') cerrarModalArchivo();
+  });
+
+  document.body.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const abrir = t.closest('[data-abrir-alta]');
+    if (abrir) abrirAlta('flito');
+    const ir = t.closest('[data-ir]');
+    if (ir) render(ir.getAttribute('data-ir'));
+    const detArch = t.closest('[data-detalle-archivo]');
+    if (detArch) {
+      abrirDetalleArchivo(detArch.getAttribute('data-detalle-archivo'));
+      return;
+    }
+    if (t.id === 'sw-auto' || t.closest('#sw-auto')) {
+      const sw = document.getElementById('sw-auto');
+      if (sw) {
+        const on = sw.getAttribute('aria-checked') === 'true';
+        sw.setAttribute('aria-checked', on ? 'false' : 'true');
+        document.getElementById('toast-texto').textContent = on
+          ? 'Automático apagado en esta conexión.'
+          : 'Automático encendido. Lo que ya estaba en la carpeta se marca como visto; solo se procesará lo nuevo.';
+        toast.dataset.abierto = 'true';
+      }
+    }
+    if (t.id === 'btn-guardar-auto') {
+      document.getElementById('toast-texto').textContent = 'Frecuencia guardada.';
+      toast.dataset.abierto = 'true';
+      render('catalogo');
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.dataset.abierto === 'true') {
+      modal.dataset.abierto = 'false';
+      render('catalogo');
+    }
+  });
+
+  setModoAcceso('flito');
+
+  render(vista);
+})();
+</script>
+</body>
+</html>
