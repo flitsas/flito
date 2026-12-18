@@ -2,14 +2,14 @@
 // OneDrive SITTI (`/drive/sesion/*`). Se separaron porque la foto llegó al techo de 800 líneas
 // (`max-lines`, AGENTS §19).
 //
-// Mismos roles que GET /drive/archivos (`derechos.drive.listar`); sin función nueva ni siembra.
-// `GUARDAS_MEDIDAS` las incluye con un spread al final del array, en este orden.
+// Reutiliza `derechos.drive.procesar` (admin-only; AC6 auditor observa, no ejecuta).
+// Sin función nueva ni siembra. `GUARDAS_MEDIDAS` las incluye con un spread al final del array.
 import type { GuardaLeida } from './inventario-guardas.js';
 
 export const GUARDAS_MEDIDAS_SITTI_SESION: GuardaLeida[] = [
-  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/sesion/iniciar", roles: ["admin","auditor"], heredada: false },
-  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/estado", roles: ["admin","auditor"], heredada: false },
-  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/vnc", roles: ["admin","auditor"], heredada: false },
-  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/vnc/*", roles: ["admin","auditor"], heredada: false },
-  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/sesion/cancelar", roles: ["admin","auditor"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/sesion/iniciar", roles: ["admin"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/estado", roles: ["admin"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/vnc", roles: ["admin"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/vnc/*", roles: ["admin"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/sesion/cancelar", roles: ["admin"], heredada: false },
 ];

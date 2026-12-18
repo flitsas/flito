@@ -32,6 +32,7 @@ import FiltrosInteligentes, { type Preset } from '../components/flit/FiltrosInte
 import { CeldaTramite, CeldaVehiculo, CeldaFechas, ENCABEZADOS_COMUNES } from '../components/flit/columnasComunes';
 import VisorSoportes from '../components/flit/VisorSoportes';
 import ModalRenovarSesionSitti from '../components/flito/derechos/ModalRenovarSesionSitti';
+import { useAuth } from '../lib/auth';
 
 const PAGE_SIZE = 50;
 
@@ -159,6 +160,9 @@ async function abrirSoporte(soporteId: string): Promise<void> {
  * Es bajo demanda: se elige el día. Nada se sube desde la máquina de quien opera.
  */
 function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void }) {
+  const { hasFuncion } = useAuth();
+  // Misma guarda que POST /drive/sesion/* (`derechos.drive.procesar`, admin-only; AC6).
+  const puedeRenovarSesion = hasFuncion('derechos.drive.procesar');
   const [archivos, setArchivos] = useState<ArchivoDrive[] | null>(null);
   const [registro, setRegistro] = useState<RegistroRow[] | null>(null);
   const [verRegistro, setVerRegistro] = useState(false);
@@ -169,6 +173,7 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
   const [modalRenovar, setModalRenovar] = useState(false);
   const renovarBtnRef = useRef<HTMLButtonElement>(null);
   const sesionCaducada = errorCode === 'SessionExpiredError';
+  const mostrarCtaRenovar = sesionCaducada && puedeRenovarSesion;
 
   useEffect(() => {
     api.get<RegistroRow[]>('/flito/derechos/drive/registro')
@@ -336,7 +341,7 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
         <InlineAlert
           tono="danger"
           titulo={sesionCaducada ? 'La sesión de OneDrive SITTI caducó.' : undefined}
-          accion={sesionCaducada ? (
+          accion={mostrarCtaRenovar ? (
             <GradientButton
               ref={renovarBtnRef}
               type="button"
@@ -376,14 +381,16 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
               recibos a mano desde «Cargar recibos» arriba.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <GradientButton
-                ref={renovarBtnRef}
-                type="button"
-                size="sm"
-                onClick={() => setModalRenovar(true)}
-              >
-                Renovar acceso
-              </GradientButton>
+              {mostrarCtaRenovar ? (
+                <GradientButton
+                  ref={renovarBtnRef}
+                  type="button"
+                  size="sm"
+                  onClick={() => setModalRenovar(true)}
+                >
+                  Renovar acceso
+                </GradientButton>
+              ) : null}
               <GradientButton type="button" variant="secondary" size="sm" onClick={reintentarListado}>
                 <Icono nombre="reintento" size={16} />
                 Reintentar
@@ -408,7 +415,7 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
         )}
       </FlitCard>
 
-      {modalRenovar && (
+      {modalRenovar && puedeRenovarSesion && (
         <ModalRenovarSesionSitti
           restoreFocusRef={renovarBtnRef}
           onClose={() => setModalRenovar(false)}

@@ -219,13 +219,14 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
 });
 
 // ── Sesión OneDrive SITTI (Épica #15156, ADR-0067) ───────────────────────────
-// Renovar cookies FedAuth vía sidecar noVNC. Auth + derechos.drive.listar; sin Chromium en API.
+// Renovar cookies FedAuth vía sidecar noVNC. Auth + derechos.drive.procesar
+// (admin-only; AC6 auditor observa, no ejecuta); sin Chromium en API.
 const cancelarSesionSchema = z.object({ jobId: z.string().uuid().optional() });
 
 router.post(
   '/drive/sesion/iniciar',
   soloSinEnlace(),
-  exigirFuncion('derechos.drive.listar'),
+  exigirFuncion('derechos.drive.procesar'),
   sittiSesionLimiter,
   async (req: Request, res: Response) => {
     try {
@@ -256,7 +257,7 @@ router.post(
 router.get(
   '/drive/sesion/estado',
   soloSinEnlace(),
-  exigirFuncion('derechos.drive.listar'),
+  exigirFuncion('derechos.drive.procesar'),
   async (_req: Request, res: Response) => {
     try {
       res.json(await estadoSesion());
@@ -274,7 +275,7 @@ router.get(
 router.get(
   '/drive/sesion/vnc',
   soloSinEnlace(),
-  exigirFuncion('derechos.drive.listar'),
+  exigirFuncion('derechos.drive.procesar'),
   (req: Request, res: Response) => {
     try {
       proxyNovncHttp(req, res);
@@ -292,7 +293,7 @@ router.get(
 router.get(
   '/drive/sesion/vnc/*',
   soloSinEnlace(),
-  exigirFuncion('derechos.drive.listar'),
+  exigirFuncion('derechos.drive.procesar'),
   (req: Request, res: Response) => {
     try {
       proxyNovncHttp(req, res);
@@ -309,7 +310,7 @@ router.get(
 router.post(
   '/drive/sesion/cancelar',
   soloSinEnlace(),
-  exigirFuncion('derechos.drive.listar'),
+  exigirFuncion('derechos.drive.procesar'),
   sittiSesionLimiter,
   async (req: Request, res: Response) => {
     const parsed = cancelarSesionSchema.safeParse(req.body ?? {});
