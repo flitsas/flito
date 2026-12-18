@@ -23,6 +23,10 @@ import {
 } from './flito-derechos-drive.service.js';
 import type { ArchivoPlano } from '../../shared/archivos/expandir-zip.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
+import {
+  DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveArchivoNoPdfError, DriveConexionNoEncontradaError,
+  DriveProcesandoError, DriveSecretariasNoConfiguradoError,
+} from '../flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import { drFlitGestionLimiter } from '../../shared/middleware/rateLimiter.js';
 import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
@@ -55,7 +59,20 @@ const contexto = async (req: Request): Promise<DerechoCtx> => ({
   userId: req.user!.sub, username: req.user!.username, role: req.user!.role, alcance: await alcanceDe(req),
 });
 
+/** Errores del catálogo de Drives (la fachada de `/drive/*` delega en él): textos fijos del módulo, nunca los del proveedor. */
+const SIN_CONEXION_MEDELLIN = 'No hay una conexión de Drive configurada para Medellín. Configúrala en «Drives y secretarías».';
+function responderErrorDrive(res: Response, e: unknown): boolean {
+  if (e instanceof DriveConexionNoEncontradaError) { res.status(404).json({ error: SIN_CONEXION_MEDELLIN }); return true; }
+  if (e instanceof DriveProcesandoError) { res.status(409).json({ error: e.message }); return true; }
+  if (e instanceof DriveArchivoNoPdfError) { res.status(400).json({ error: e.message }); return true; }
+  if (e instanceof DriveArchivoDemasiadoGrandeError) { res.status(413).json({ error: e.message }); return true; }
+  if (e instanceof DriveAccesoDenegadoError) { res.status(502).json({ error: e.message }); return true; }
+  if (e instanceof DriveSecretariasNoConfiguradoError) { res.status(503).json({ error: e.message }); return true; }
+  return false;
+}
+
 function handleError(res: Response, e: unknown): void {
+  if (responderErrorDrive(res, e)) return;
   if (e instanceof DerechoError) { res.status(e.status).json({ error: e.message }); return; }
   if (e instanceof OcrNoDisponibleError) { res.status(e.status).json({ error: e.message }); return; }
   throw e;
@@ -157,9 +174,10 @@ router.get('/drive/archivos', soloSinEnlace(), exigirFuncion('derechos.drive.lis
   try {
     res.json(await archivosDelDrive());
   } catch (e) {
-    // El Drive puede estar caído o sin credencial: se informa sin tumbar la pantalla, que tiene
-    // otras dos pestañas que sí funcionan.
-    res.status(503).json({ error: e instanceof Error ? e.message : 'El Drive no está disponible' });
+    // Sin conexión de Medellín → 404 claro. El Drive puede estar caído o sin credencial: se informa sin tumbar la pantalla, que
+    // tiene otras dos pestañas que sí funcionan (nunca el mensaje crudo del proveedor).
+    if (e instanceof DriveConexionNoEncontradaError) { responderErrorDrive(res, e); return; }
+    res.status(503).json({ error: e instanceof DriveAccesoDenegadoError || e instanceof DriveSecretariasNoConfiguradoError ? e.message : 'El Drive no está disponible' });
   }
 });
 

@@ -1,0 +1,136 @@
+/**
+ * Épica #15149 (ADR-0067 D2/D4/D12, bloque 2) — interfaz común de los adaptadores de Drive y su fábrica.
+ *
+ * Un adaptador habla con UN proveedor (Google Drive o OneDrive/SharePoint vía Graph) sobre UNA carpeta (la de la conexión):
+ * `listarPdfs`, `descargar` y `probar`. Quien lo usa (servicio, pipeline, cron) no sabe de proveedores.
+ *
+ * Reglas comunes (Ley 1581 / secretos):
+ *   · Solo PDF (D8): el filtro vive en el adaptador, no en quien lista.
+ *   · Toda falla del proveedor sale como UN error propio del módulo con un CÓDIGO corto (`acceso_denegado`, `carpeta_no_encontrada`,
+ *     `credenciales_invalidas`, `proveedor_no_disponible`, `timeout`…) — NUNCA el cuerpo ni el mensaje del proveedor, ni
+ *     credenciales, ni ids de carpeta. Falta de identidad global → `DriveSecretariasNoConfiguradoError` (503).
+ *   · Timeouts en cada llamada y reintento ACOTADO solo ante fallas transitorias (red, 429, 5xx): 1 reintento.
+ *   · `descargar` solo entrega archivos que cuelgan de la carpeta de la conexión (un `fileId` ajeno no se baja).
+ */
+import { DRIVE_PROBAR_MAX_ARCHIVOS } from '@operaciones/shared-types';
+import type { flitoDriveConexiones } from '../../db/schema.js';
+import { descifrarCredenciales } from './flito-drives-secretarias.cifrado.js';
+import { DriveAccesoDenegadoError } from './flito-drives-secretarias.errors.js';
+
+/** Un PDF de la carpeta (metadatos; sin contenido). */
+export interface ArchivoDriveMeta {
+  /** Google fileId / Graph itemId. */
+  fileId: string;
+  nombre: string;
+  tamanoBytes: number | null;
+  modificadoEn: string | null;
+  /** Cuasi-PII (nombre de quien tocó el archivo): no se loguea. */
+  modificadoPor: string | null;
+}
+
+export interface ResultadoProbarAdaptador {
+  ok: boolean;
+  archivosPdf: number;
+  /** Nombres de ejemplo (cuasi-identificadores: no se loguean). */
+  muestra: string[];
+  /** Código corto del fallo, `null` si ok. */
+  errorCodigo: string | null;
+}
+
+export interface DriveAdapter {
+  /** PDF de la carpeta (más recientes primero), hasta `limite`. Lanza `Drive*Error`. */
+  listarPdfs(limite?: number): Promise<ArchivoDriveMeta[]>;
+  /** Baja un archivo de la carpeta. Lanza `Drive*Error`; el tope de tamaño lo aplica el adaptador cuando el proveedor lo informa. */
+  descargar(fileId: string): Promise<{ buffer: Buffer; nombre: string }>;
+  /** Lista hasta `max` PDF y devuelve el resultado SIN lanzar por fallas del proveedor (las deja en `errorCodigo`). */
+  probar(max?: number): Promise<ResultadoProbarAdaptador>;
+}
+
+/** Tope de bytes de un PDF de Drive. Más alto que el de la carga manual (15 MiB): un consolidado escaneado de ~100 páginas pesa más. */
+export const MAX_BYTES_PDF = 40 * 1024 * 1024;
+/** Cuántos PDF pide `listarPdfs` por defecto. */
+export const LIMITE_LISTADO_DEFECTO = 500;
+
+export const ES_PDF = /\.pdf$/i;
+export const MIME_PDF = 'application/pdf';
+
+/** Ajustes de red/reintento. Mutable solo para que los tests no esperen de verdad. */
+export const ajustesAdaptadores = { esperaReintentoMs: 400, timeoutListaMs: 20_000, timeoutDescargaMs: 60_000 };
+
+const esperar = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
+
+/** Falla del proveedor ya traducida, con la señal de si vale la pena reintentar. */
+export class FallaProveedor extends Error {
+  readonly transitoria: boolean;
+  readonly codigo: string;
+  constructor(codigo: string, transitoria: boolean) {
+    super(`Falla del proveedor de Drive (${codigo})`);
+    this.name = 'FallaProveedor';
+    this.codigo = codigo;
+    this.transitoria = transitoria;
+  }
+}
+
+/**
+ * Ejecuta `fn` con timeout; reintenta UNA vez si `traducir` la declara transitoria. Siempre termina en `DriveAccesoDenegadoError`
+ * con el código corto (nunca el error original).
+ */
+export async function conTimeoutYReintento<T>(
+  fn: () => Promise<T>, traducir: (e: unknown) => FallaProveedor, timeoutMs: number,
+): Promise<T> {
+  let ultima: FallaProveedor | null = null;
+  for (let intento = 0; intento < 2; intento++) {
+    if (intento > 0) await esperar(ajustesAdaptadores.esperaReintentoMs);
+    let temporizador: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        fn(),
+        new Promise<never>((_, rechazar) => { temporizador = setTimeout(() => rechazar(new FallaProveedor('timeout', true)), timeoutMs); }),
+      ]);
+    } catch (e) {
+      ultima = e instanceof FallaProveedor ? e : traducir(e);
+      if (!ultima.transitoria) break;
+    } finally {
+      if (temporizador) clearTimeout(temporizador);
+    }
+  }
+  throw new DriveAccesoDenegadoError(ultima?.codigo ?? 'proveedor_no_disponible');
+}
+
+/** `probar` genérico: lista y traduce el fallo a código corto. Nunca lanza por el proveedor. */
+export async function probarListando(adaptador: Pick<DriveAdapter, 'listarPdfs'>, max = DRIVE_PROBAR_MAX_ARCHIVOS): Promise<ResultadoProbarAdaptador> {
+  try {
+    const pdfs = await adaptador.listarPdfs(max);
+    return { ok: true, archivosPdf: pdfs.length, muestra: pdfs.slice(0, 5).map((a) => a.nombre), errorCodigo: null };
+  } catch (e) {
+    if (e instanceof DriveAccesoDenegadoError) return { ok: false, archivosPdf: 0, muestra: [], errorCodigo: e.codigo };
+    throw e;
+  }
+}
+
+type FilaConexion = typeof flitoDriveConexiones.$inferSelect;
+/** Lo que necesita la fábrica de una fila del catálogo. */
+export type FilaAdaptable = Pick<FilaConexion,
+  'id' | 'proveedor' | 'modoAcceso' | 'credencialesCifradas' | 'googleFolderId' | 'onedriveDriveId' | 'onedriveItemId'>;
+
+/** Descifra y parsea las credenciales propias de la fila (JSON). Blob ilegible → `credenciales_invalidas` (sin detalle). */
+export function credencialesDeFila(fila: FilaAdaptable): Record<string, unknown> {
+  if (!fila.credencialesCifradas) throw new DriveAccesoDenegadoError('credenciales_invalidas');
+  // Un `DrivesEncKeyError` (llave del ambiente ausente o inválida) se deja pasar: es 503, no un fallo de la secretaría.
+  const plano = descifrarCredenciales(fila.credencialesCifradas, fila.id, fila.proveedor);
+  try {
+    const o = JSON.parse(plano) as unknown;
+    if (o && typeof o === 'object' && !Array.isArray(o)) return o as Record<string, unknown>;
+  } catch { /* cae abajo */ }
+  throw new DriveAccesoDenegadoError('credenciales_invalidas');
+}
+
+/** Fábrica: el adaptador del proveedor de la fila. (Importación diferida de los módulos para no acoplar cargas.) */
+export async function crearAdaptador(fila: FilaAdaptable): Promise<DriveAdapter> {
+  if (fila.proveedor === 'google') {
+    const { crearAdaptadorGoogle } = await import('./flito-drives-secretarias.google.js');
+    return crearAdaptadorGoogle(fila);
+  }
+  const { crearAdaptadorOnedrive } = await import('./flito-drives-secretarias.onedrive.js');
+  return crearAdaptadorOnedrive(fila);
+}

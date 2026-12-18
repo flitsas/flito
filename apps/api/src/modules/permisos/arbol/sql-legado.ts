@@ -48,6 +48,8 @@ export const NACIDOS_DESPUES_DE_0239: ReadonlySet<string> = new Set([
   'pagina.flito_informes', 'pagina.flito_informes_modelos',
   // Épica #15147 (ADR-0066): el ítem de comprobantes desde Outlook, sembrado por la 0379 (sus acciones ya están arriba).
   'pagina.flito_comprobantes_outlook',
+  // Épica #15149 (ADR-0067): el ítem de Drives y secretarías, sembrado por la 0385 (sus acciones ya están arriba).
+  'pagina.flito_drives_secretarias',
   // HU #14110: opcional de `accion.logistica.ver_actas`; su `padre_codigo` lo siembra la 0281 (la 0238 ya está aplicada).
   'logistica.actas.ver_documento_firmante',
   // HU #14110: opcional de `accion.mi_ruta.escanear`; su `padre_codigo` lo siembra también la 0281.

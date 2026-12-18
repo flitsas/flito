@@ -1,12 +1,11 @@
-// FLITO Derechos de trámite — el Drive de la secretaría desde el módulo (HU #11010).
+// FLITO Derechos de trámite — el Drive de la secretaría desde el módulo (HU #11010; fachada del catálogo, Épica #15149).
 //
-// Sustituye a los tests del barrido por organismo de la HU #10952, que se retiró: aquel recorría
-// todas las secretarías con carpeta configurada y ninguna la tenía. Ahora hay una carpeta, la de
-// Medellín, y el disparo es manual. Lo que hay que fijar es distinto: qué se lista, a qué organismo
-// se atribuye lo procesado, y que un archivo roto quede anotado como error en vez de en «procesando».
+// `flito-derechos-drive.service.ts` es ahora una FACHADA: resuelve la conexión de Medellín (05001) del catálogo de Drives y delega
+// (listar → adaptador de la conexión; procesar → pipeline del catálogo forzado a «derechos»). Lo que se fija aquí: qué se lista,
+// la marca de procesado (ledger + traza heredada), el cron de derechos ya NO barre, y — sobre `procesarBufferDeDrive`, que conserva
+// lo delicado de HU #11010 — a qué organismo/conexión se atribuye lo procesado y que un archivo roto quede anotado como error.
 //
-// El OCR y el cruce por placa no se prueban aquí: ya viven en flito-derechos.test.ts y este servicio
-// los reusa tal cual.
+// El OCR y el cruce por placa no se prueban aquí: viven en flito-derechos.test.ts y este servicio los reusa tal cual.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { chain } from '../helpers/db.js';
@@ -20,19 +19,21 @@ vi.mock('../../src/db/client.js', () => ({
   getPoolStats: vi.fn(),
 }));
 
-const listFilesMock = vi.fn();
-vi.mock('../../src/services/googleDrive.js', () => ({
-  listFiles: listFilesMock,
-  downloadFile: vi.fn(),
-  listFolders: vi.fn(),
-  searchFiles: vi.fn(),
+const listarPdfsMock = vi.fn();
+const crearAdaptadorMock = vi.fn();
+vi.mock('../../src/modules/flito-drives-secretarias/flito-drives-secretarias.adapters.js', () => ({ crearAdaptador: crearAdaptadorMock }));
+
+const procesarDeConexionMock = vi.fn();
+const buscarMetaMock = vi.fn();
+vi.mock('../../src/modules/flito-drives-secretarias/flito-drives-secretarias.procesar.js', () => ({
+  procesarArchivoDeConexion: procesarDeConexionMock, buscarMeta: buscarMetaMock,
 }));
 
-const analizarPdfDeDriveMock = vi.fn();
+const analizarPdfDeBufferMock = vi.fn();
 const separarPorPlacaMock = vi.fn();
 vi.mock('../../src/modules/drive/procesador.service.js', async (orig) => {
   const real = await orig() as Record<string, unknown>;
-  return { ...real, analizarPdfDeDrive: analizarPdfDeDriveMock, separarPorPlaca: separarPorPlacaMock };
+  return { ...real, analizarPdfDeBuffer: analizarPdfDeBufferMock, separarPorPlaca: separarPorPlacaMock };
 });
 
 const registrarDesdeExtraccionMock = vi.fn();
@@ -41,24 +42,33 @@ vi.mock('../../src/modules/flito-derechos/flito-derechos.service.js', async (ori
   return { ...real, registrarDesdeExtraccion: registrarDesdeExtraccionMock };
 });
 
-const { archivosDelDrive, procesarArchivoDrive, ORGANISMO_DRIVE } =
-  await import('../../src/modules/flito-derechos/flito-derechos-drive.service.js');
+const { archivosDelDrive, procesarArchivoDrive } = await import('../../src/modules/flito-derechos/flito-derechos-drive.service.js');
+const { procesarBufferDeDrive } = await import('../../src/modules/flito-derechos/flito-derechos-drive.buffer.js');
+const { startDerechosDriveCron, stopDerechosDriveCron } = await import('../../src/modules/flito-derechos/flito-derechos-drive.cron.js');
+
+const ORGANISMO_DRIVE = '05001';
+const CONEXION = { id: 'CX-1', organismoCodigo: '05001', proveedor: 'google', estado: 'activa' };
 
 beforeEach(() => {
-  selectMock.mockReset(); insertMock.mockReset(); updateMock.mockReset();
-  listFilesMock.mockReset(); analizarPdfDeDriveMock.mockReset(); separarPorPlacaMock.mockReset();
-  registrarDesdeExtraccionMock.mockReset();
+  for (const m of [selectMock, insertMock, updateMock, listarPdfsMock, crearAdaptadorMock, procesarDeConexionMock, buscarMetaMock,
+    analizarPdfDeBufferMock, separarPorPlacaMock, registrarDesdeExtraccionMock]) m.mockReset();
+  crearAdaptadorMock.mockResolvedValue({ listarPdfs: listarPdfsMock });
 });
 
 const CTX = { userId: 1, username: 'ops@x.io', role: 'admin' };
 
-const archivoDrive = (id: string, name: string, modifiedTime = '2026-07-18T10:00:00Z') => ({
-  id, name, mimeType: 'application/pdf', size: '2048', createdTime: modifiedTime, modifiedTime,
-  webViewLink: '', parents: [],
-  lastModifyingUser: { displayName: 'carteraitsmedellin', emailAddress: 'cartera@its.gov.co' },
+const archivoDrive = (fileId: string, nombre: string, modificadoEn = '2026-07-18T10:00:00Z') => ({
+  fileId, nombre, tamanoBytes: 2048, modificadoEn, modificadoPor: 'carteraitsmedellin',
 });
 
-/** El alta del registro de auditoría, que toda llamada a `procesarArchivoDrive` hace primero. */
+/** Las tres consultas de `archivosDelDrive`: la conexión de Medellín, el ledger del catálogo y la traza heredada. */
+const consultas = (ledger: unknown[] = [], heredados: unknown[] = [], conexion: unknown[] = [CONEXION]) => {
+  selectMock.mockReturnValueOnce(chain(conexion));
+  selectMock.mockReturnValueOnce(chain(ledger));
+  selectMock.mockReturnValueOnce(chain(heredados));
+};
+
+/** El alta del registro de auditoría, que toda llamada a `procesarBufferDeDrive` hace primero. */
 const altaAuditoria = () => insertMock.mockReturnValueOnce({
   values: () => ({ returning: () => Promise.resolve([{ id: 77 }]) }),
 });
@@ -77,34 +87,34 @@ const resultadoVacio = () => ({
 });
 
 describe('archivosDelDrive — qué se ofrece para procesar', () => {
-  it('deja fuera lo que no es PDF: la carpeta también tiene hojas de cálculo', async () => {
-    listFilesMock.mockResolvedValueOnce([
-      archivoDrive('f1', 'FLIT 18-07-2026.pdf'),
-      archivoDrive('f2', 'control interno.xlsx'),
-      archivoDrive('f3', 'notas.txt'),
-    ]);
-    selectMock.mockReturnValueOnce(chain([]));
+  it('lista la carpeta de la conexión de Medellín con su adaptador (tope 100)', async () => {
+    listarPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
+    consultas();
 
     const out = await archivosDelDrive();
 
+    expect(crearAdaptadorMock).toHaveBeenCalledWith(CONEXION);
+    expect(listarPdfsMock).toHaveBeenCalledWith(100);
     expect(out.map((a) => a.nombre)).toEqual(['FLIT 18-07-2026.pdf']);
   });
 
-  it('no consulta la base si la carpeta no trae ningún PDF', async () => {
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f2', 'control interno.xlsx')]);
-
-    expect(await archivosDelDrive()).toEqual([]);
-    expect(selectMock).not.toHaveBeenCalled();
+  it('sin conexión de Medellín en el catálogo → DriveConexionNoEncontradaError (la ruta responde 404)', async () => {
+    consultas([], [], []);
+    await expect(archivosDelDrive()).rejects.toMatchObject({ name: 'DriveConexionNoEncontradaError' });
+    expect(crearAdaptadorMock).not.toHaveBeenCalled();
   });
 
-  it('marca el ya procesado con su fecha, y el resto en null', async () => {
-    listFilesMock.mockResolvedValueOnce([
-      archivoDrive('f1', 'FLIT 18-07-2026.pdf'),
-      archivoDrive('f2', 'FLIT 19-07-2026.pdf'),
-    ]);
-    selectMock.mockReturnValueOnce(chain([
-      { fileId: 'f1', createdAt: new Date('2026-07-18T15:00:00Z') },
-    ]));
+  it('no consulta el ledger si la carpeta no trae ningún PDF', async () => {
+    listarPdfsMock.mockResolvedValueOnce([]);
+    selectMock.mockReturnValueOnce(chain([CONEXION]));
+
+    expect(await archivosDelDrive()).toEqual([]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('marca el ya procesado con su fecha (ledger), y el resto en null', async () => {
+    listarPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf'), archivoDrive('f2', 'FLIT 19-07-2026.pdf')]);
+    consultas([{ fileId: 'f1', estado: 'completado', creadoEn: new Date('2026-07-18T15:00:00Z') }]);
 
     const out = await archivosDelDrive();
 
@@ -112,54 +122,47 @@ describe('archivosDelDrive — qué se ofrece para procesar', () => {
     expect(out.find((a) => a.fileId === 'f2')?.procesadoEn).toBeNull();
   });
 
-  it('haber procesado dos veces el mismo archivo muestra la vez más reciente', async () => {
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
-    // La consulta viene ordenada por fecha descendente: la primera fila es la buena.
-    selectMock.mockReturnValueOnce(chain([
-      { fileId: 'f1', createdAt: new Date('2026-07-20T09:00:00Z') },
-      { fileId: 'f1', createdAt: new Date('2026-07-18T15:00:00Z') },
-    ]));
+  it('lo procesado ANTES del catálogo (traza heredada) sigue marcado; la más reciente de cada archivo manda', async () => {
+    listarPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
+    // La traza viene ordenada por fecha descendente: la primera fila es la buena.
+    consultas([], [
+      { fileId: 'f1', estado: 'completado', createdAt: new Date('2026-07-20T09:00:00Z') },
+      { fileId: 'f1', estado: 'completado', createdAt: new Date('2026-07-18T15:00:00Z') },
+    ]);
 
-    const out = await archivosDelDrive();
+    expect((await archivosDelDrive())[0].procesadoEn).toBe('2026-07-20T09:00:00.000Z');
+  });
 
-    expect(out[0].procesadoEn).toBe('2026-07-20T09:00:00.000Z');
+  it('el ledger del catálogo manda sobre la traza heredada', async () => {
+    listarPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'a.pdf')]);
+    consultas(
+      [{ fileId: 'f1', estado: 'completado', creadoEn: new Date('2026-08-01T00:00:00Z') }],
+      [{ fileId: 'f1', estado: 'completado', createdAt: new Date('2026-07-01T00:00:00Z') }],
+    );
+    expect((await archivosDelDrive())[0].procesadoEn).toBe('2026-08-01T00:00:00.000Z');
   });
 });
 
 describe('archivosDelDrive — quién modificó', () => {
   it('nombra a quien tocó el archivo, no solo cuándo', async () => {
     // En una carpeta compartida la fecha sola no es accionable: hace falta saber a quién preguntar.
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
-    selectMock.mockReturnValueOnce(chain([]));
+    listarPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'FLIT 18-07-2026.pdf')]);
+    consultas();
 
-    const [a] = await archivosDelDrive();
-
-    expect(a.modificadoPor).toBe('carteraitsmedellin');
-  });
-
-  it('cae al correo si Google no expone el nombre', async () => {
-    listFilesMock.mockResolvedValueOnce([{
-      ...archivoDrive('f1', 'FLIT 18-07-2026.pdf'),
-      lastModifyingUser: { emailAddress: 'cartera@its.gov.co' },
-    }]);
-    selectMock.mockReturnValueOnce(chain([]));
-
-    expect((await archivosDelDrive())[0].modificadoPor).toBe('cartera@its.gov.co');
+    expect((await archivosDelDrive())[0].modificadoPor).toBe('carteraitsmedellin');
   });
 
   it('sin autor no inventa nada', async () => {
-    listFilesMock.mockResolvedValueOnce([{ ...archivoDrive('f1', 'a.pdf'), lastModifyingUser: undefined }]);
-    selectMock.mockReturnValueOnce(chain([]));
+    listarPdfsMock.mockResolvedValueOnce([{ ...archivoDrive('f1', 'a.pdf'), modificadoPor: null }]);
+    consultas();
 
     expect((await archivosDelDrive())[0].modificadoPor).toBeNull();
   });
 
   it('distingue el dado por visto del nunca mirado', async () => {
-    // «Omitido» lo escribe el arranque del barrido: es distinto de no tener registro.
-    listFilesMock.mockResolvedValueOnce([archivoDrive('f1', 'visto.pdf'), archivoDrive('f2', 'nuevo.pdf')]);
-    selectMock.mockReturnValueOnce(chain([
-      { fileId: 'f1', estado: 'omitido', createdAt: new Date('2026-07-29T14:00:00Z') },
-    ]));
+    // «Omitido» lo escribe el primer encendido del automático: es distinto de no tener registro.
+    listarPdfsMock.mockResolvedValueOnce([archivoDrive('f1', 'visto.pdf'), archivoDrive('f2', 'nuevo.pdf')]);
+    consultas([{ fileId: 'f1', estado: 'omitido', creadoEn: new Date('2026-07-29T14:00:00Z') }]);
 
     const out = await archivosDelDrive();
     const visto = out.find((a) => a.fileId === 'f1')!;
@@ -172,7 +175,53 @@ describe('archivosDelDrive — quién modificó', () => {
   });
 });
 
-describe('procesarArchivoDrive — el consolidado del día', () => {
+describe('procesarArchivoDrive — delega en el pipeline del catálogo', () => {
+  it('resuelve la conexión de Medellín, lee el meta y procesa FORZADO a «derechos»; devuelve el resultado de derechos', async () => {
+    selectMock.mockReturnValueOnce(chain([CONEXION]));
+    const adaptador = { listarPdfs: listarPdfsMock };
+    crearAdaptadorMock.mockResolvedValue(adaptador);
+    const meta = archivoDrive('f1', 'FLIT.pdf');
+    buscarMetaMock.mockResolvedValueOnce(meta);
+    const derechos = { archivo: 'FLIT.pdf', totalPaginas: 1, cuentasDetectadas: 1, placasUnicas: 1, ...resultadoVacio() };
+    procesarDeConexionMock.mockResolvedValueOnce({ archivoId: 'A1', estado: 'completado', clasificacion: 'derechos', numTramites: 1, derechos });
+
+    const out = await procesarArchivoDrive('f1', CTX);
+
+    expect(out).toBe(derechos);
+    expect(buscarMetaMock).toHaveBeenCalledWith(adaptador, 'f1');
+    expect(procesarDeConexionMock).toHaveBeenCalledWith(CONEXION, adaptador, 'f1', expect.objectContaining({
+      concepto: 'derechos', meta, ctx: expect.objectContaining({ derechos: CTX }),
+    }));
+  });
+
+  it('sin conexión de Medellín → DriveConexionNoEncontradaError, sin tocar el proveedor', async () => {
+    selectMock.mockReturnValueOnce(chain([]));
+    await expect(procesarArchivoDrive('f1', CTX)).rejects.toMatchObject({ name: 'DriveConexionNoEncontradaError' });
+    expect(procesarDeConexionMock).not.toHaveBeenCalled();
+  });
+
+  it('si el pipeline no devuelve resultado de derechos, falla en claro (no devuelve undefined)', async () => {
+    selectMock.mockReturnValueOnce(chain([CONEXION]));
+    buscarMetaMock.mockResolvedValueOnce(archivoDrive('f1', 'a.pdf'));
+    procesarDeConexionMock.mockResolvedValueOnce({ archivoId: 'A1', estado: 'omitido', clasificacion: 'desconocido', numTramites: 0 });
+    await expect(procesarArchivoDrive('f1', CTX)).rejects.toThrow();
+  });
+});
+
+describe('cron de derechos-drive', () => {
+  it('ya no barre: el automático lo hace el cron del catálogo (start/stop son inertes)', () => {
+    expect(() => { startDerechosDriveCron(); stopDerechosDriveCron(); }).not.toThrow();
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(crearAdaptadorMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('procesarBufferDeDrive — el consolidado del día', () => {
+  const ENTRADA = {
+    buffer: Buffer.from('%PDF-x'), nombre: 'FLIT 18-07-2026.pdf', fileId: 'f1', organismoCodigo: ORGANISMO_DRIVE,
+    conexionId: 'CX-1', modificadoPor: 'carteraitsmedellin', modificadoEn: '2026-07-18T10:00:00Z',
+  };
+
   const analizado = () => ({
     name: 'FLIT 18-07-2026.pdf',
     srcDoc: {} as never,
@@ -184,17 +233,28 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
     paginasPorPlaca: new Map([['QYS441', [0, 1]], ['NOP111', [2]]]),
   });
 
+  it('la traza queda atada a la conexión del catálogo y al organismo de la fila', async () => {
+    const valores: Record<string, unknown>[] = [];
+    insertMock.mockReturnValueOnce({ values: (v: Record<string, unknown>) => { valores.push(v); return { returning: () => Promise.resolve([{ id: 77 }]) }; } });
+    cierreAuditoria();
+    analizarPdfDeBufferMock.mockResolvedValueOnce({ ...analizado(), cuentas: [], paginasPorPlaca: new Map() });
+    separarPorPlacaMock.mockResolvedValueOnce(new Map());
+    const { procesamientoId } = await procesarBufferDeDrive({ ...ENTRADA, organismoCodigo: '11001', conexionId: 'CX-9' }, CTX);
+    expect(procesamientoId).toBe(77);
+    expect(valores[0]).toMatchObject({ driveFileId: 'f1', organismoCodigo: '11001', driveConexionId: 'CX-9', modificadoPor: 'carteraitsmedellin', estado: 'procesando' });
+  });
+
   it('atribuye cada recibo a la secretaría del Drive, no a «sin organismo»', async () => {
     altaAuditoria();
     cierreAuditoria();
-    analizarPdfDeDriveMock.mockResolvedValueOnce(analizado());
+    analizarPdfDeBufferMock.mockResolvedValueOnce(analizado());
     separarPorPlacaMock.mockResolvedValueOnce(new Map([
       ['QYS441', Buffer.from('%PDF-1')],
       ['NOP111', Buffer.from('%PDF-2')],
     ]));
     registrarDesdeExtraccionMock.mockResolvedValue(resultadoVacio());
 
-    await procesarArchivoDrive('f1', CTX);
+    await procesarBufferDeDrive(ENTRADA, CTX);
 
     expect(registrarDesdeExtraccionMock).toHaveBeenCalledTimes(2);
     for (const llamada of registrarDesdeExtraccionMock.mock.calls) {
@@ -205,14 +265,14 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
   it('cada derecho dice de qué consolidado y de qué páginas salió', async () => {
     altaAuditoria();
     cierreAuditoria();
-    analizarPdfDeDriveMock.mockResolvedValueOnce(analizado());
+    analizarPdfDeBufferMock.mockResolvedValueOnce(analizado());
     separarPorPlacaMock.mockResolvedValueOnce(new Map([
       ['QYS441', Buffer.from('%PDF-1')],
       ['NOP111', Buffer.from('%PDF-2')],
     ]));
     registrarDesdeExtraccionMock.mockResolvedValue(resultadoVacio());
 
-    await procesarArchivoDrive('f1', CTX);
+    await procesarBufferDeDrive(ENTRADA, CTX);
 
     const porPlaca = new Map(registrarDesdeExtraccionMock.mock.calls.map((c) => [c[0].originalname, c[2]]));
     // El nombre del consolidado y el id del barrido, para poder volver al papel desde la tabla.
@@ -228,7 +288,7 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
   it('varias páginas de una misma placa son un solo recibo, no dos pagos', async () => {
     altaAuditoria();
     cierreAuditoria();
-    analizarPdfDeDriveMock.mockResolvedValueOnce({
+    analizarPdfDeBufferMock.mockResolvedValueOnce({
       ...analizado(),
       // El OCR devuelve una lectura por página: la placa se repite.
       cuentas: [
@@ -243,7 +303,7 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
     ]));
     registrarDesdeExtraccionMock.mockResolvedValue(resultadoVacio());
 
-    const out = await procesarArchivoDrive('f1', CTX);
+    const { resultado: out } = await procesarBufferDeDrive(ENTRADA, CTX);
 
     expect(registrarDesdeExtraccionMock).toHaveBeenCalledTimes(2);
     expect(out.placasUnicas).toBe(2);
@@ -253,7 +313,7 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
   it('una placa que falla no tumba el día: el resto se registra igual', async () => {
     altaAuditoria();
     cierreAuditoria();
-    analizarPdfDeDriveMock.mockResolvedValueOnce(analizado());
+    analizarPdfDeBufferMock.mockResolvedValueOnce(analizado());
     separarPorPlacaMock.mockResolvedValueOnce(new Map([
       ['QYS441', Buffer.from('%PDF-1')],
       ['NOP111', Buffer.from('%PDF-2')],
@@ -262,7 +322,7 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
       .mockRejectedValueOnce(new Error('MinIO no responde'))
       .mockResolvedValueOnce({ ...resultadoVacio(), registrados: [{ archivo: 'NOP111.pdf' }] });
 
-    const out = await procesarArchivoDrive('f1', CTX);
+    const { resultado: out } = await procesarBufferDeDrive(ENTRADA, CTX);
 
     expect(out.registrados).toHaveLength(1);
     expect(out.fallidos).toEqual([expect.objectContaining({ placa: 'QYS441', detalle: 'MinIO no responde' })]);
@@ -271,11 +331,11 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
   it('cierra el registro de auditoría con el resumen del consolidado', async () => {
     altaAuditoria();
     const escrito = cierreAuditoria();
-    analizarPdfDeDriveMock.mockResolvedValueOnce(analizado());
+    analizarPdfDeBufferMock.mockResolvedValueOnce(analizado());
     separarPorPlacaMock.mockResolvedValueOnce(new Map([['QYS441', Buffer.from('%PDF-1')]]));
     registrarDesdeExtraccionMock.mockResolvedValue(resultadoVacio());
 
-    await procesarArchivoDrive('f1', CTX);
+    await procesarBufferDeDrive(ENTRADA, CTX);
 
     expect(escrito).toEqual([expect.objectContaining({
       estado: 'completado',
@@ -291,17 +351,17 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
   it('un PDF ilegible deja el registro en error, no colgado en «procesando»', async () => {
     altaAuditoria();
     const escrito = cierreAuditoria();
-    analizarPdfDeDriveMock.mockRejectedValueOnce(new Error('El archivo debe ser PDF'));
+    analizarPdfDeBufferMock.mockRejectedValueOnce(new Error('El archivo debe ser PDF'));
 
-    await expect(procesarArchivoDrive('f1', CTX)).rejects.toThrow('El archivo debe ser PDF');
+    await expect(procesarBufferDeDrive(ENTRADA, CTX)).rejects.toThrow('El archivo debe ser PDF');
     expect(escrito).toEqual([{ estado: 'error', error: 'El archivo debe ser PDF' }]);
   });
 
   it('si tampoco se puede anotar el error, se propaga el error original y no el del apunte', async () => {
     altaAuditoria();
     updateMock.mockImplementation(() => { throw new Error('la conexión se cayó'); });
-    analizarPdfDeDriveMock.mockRejectedValueOnce(new Error('El archivo debe ser PDF'));
+    analizarPdfDeBufferMock.mockRejectedValueOnce(new Error('El archivo debe ser PDF'));
 
-    await expect(procesarArchivoDrive('f1', CTX)).rejects.toThrow('El archivo debe ser PDF');
+    await expect(procesarBufferDeDrive(ENTRADA, CTX)).rejects.toThrow('El archivo debe ser PDF');
   });
 });

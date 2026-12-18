@@ -220,3 +220,5 @@ export * from './comprobantes-masivo.js';
 export * from './comprobantes-reclasificar.js';
 // Épica #15147 (ADR-0066): ingesta de comprobantes desde Outlook (funciones, conexión OAuth, remitentes, origen de carga).
 export * from './flito-outlook-ingesta.js';
+// Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google Drive y OneDrive).
+export * from './flito-drives-secretarias.js';

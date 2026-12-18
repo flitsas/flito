@@ -923,6 +923,18 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/remitentes", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/admin/conexiones", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/admin/conexiones/:id/remitentes", roles: [], heredada: false },
+  // Épica #15149 (ADR-0067): Drives y secretarías. Nacen en el árbol (0385), sin rol de partida (solo `admin`).
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "PATCH", ruta: "/conexiones/:id", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/resolver-enlace", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/probar", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/resolver-enlace", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/archivos", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/historial", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/historial/:archivoId", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/procesar", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "PATCH", ruta: "/conexiones/:id/automatico", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/config", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/config", roles: [], heredada: false },
   // Épica #14712 (ADR-0060): envío de soportes → `inventario.envio-soportes.ts` (techo de 800 líneas).
