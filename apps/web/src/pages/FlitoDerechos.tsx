@@ -151,7 +151,7 @@ async function abrirSoporte(soporteId: string): Promise<void> {
  *
  * Origen: OneDrive/SharePoint de SITTI (consolidados diarios). Misma UX: listar + Procesar a
  * demanda; el resultado se ve en las pestañas de al lado. Si la sesión ops expiró, el API
- * responde 503 y aquí se muestra el mensaje para renovar el storage_state.
+ * responde 503 con un aviso para que operaciones la renueve (sin detalle técnico).
  *
  * Es bajo demanda: se elige el día. Nada se sube desde la máquina de quien opera.
  */
