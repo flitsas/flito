@@ -971,3 +971,19 @@ export const drivesProcesarLimiter = rateLimit({
   message: { error: 'Demasiados procesamientos manuales. Espera unos minutos e intenta de nuevo.' },
   store: makeStore('rl:drives-procesar:'),
 });
+
+/**
+ * Renovación sesión OneDrive SITTI (Épica #15156, ADR-0067): `POST …/drive/sesion/iniciar` y
+ * `POST …/drive/sesion/cancelar`. 5 / 15 min por usuario — un job abre Chromium en el sidecar;
+ * el tope evita abusar del display compartido (replicas=1) sin bloquear a compañeros (llave = sub).
+ */
+export const sittiSesionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('sitti-sesion:'),
+  handler: frenoConRastro('sitti-sesion'),
+  message: { error: 'Demasiados intentos de renovar el acceso. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:sitti-sesion:'),
+});

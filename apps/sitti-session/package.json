@@ -1,0 +1,17 @@
+{
+  "name": "@operaciones/sitti-session",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sidecar Chromium+noVNC para renovar storage_state SITTI (Épica #15156, ADR-0067). No va en el pod API.",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright": "1.49.1"
+  }
+}
