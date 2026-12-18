@@ -122,7 +122,7 @@ async function sidecarFetch(
     log.warn({ err: e instanceof Error ? e.message : 'fetch', path }, 'sidecar inalcanzable');
     throw new SittiSesionError(MSG_SIDECAR, 503, 'SittiSidecarDown');
   }
-  let body: Record<string, unknown> = {};
+  let body: Record<string, unknown>;
   try {
     body = (await res.json()) as Record<string, unknown>;
   } catch {
@@ -251,15 +251,16 @@ export async function estadoSesion(): Promise<{
     return { status: 'idle', message: MSG_CONFIG };
   }
   const cfg = requireSessionConfig();
-  if (!active) {
+  const job = active;
+  if (!job) {
     return { status: 'idle' };
   }
-  if (active.expiresAt.getTime() < Date.now()) {
+  if (job.expiresAt.getTime() < Date.now()) {
     active = null;
     return { status: 'idle' };
   }
   try {
-    const { status, body } = await sidecarFetch(cfg.base, cfg.token, `/v1/jobs/${active.jobId}`);
+    const { status, body } = await sidecarFetch(cfg.base, cfg.token, `/v1/jobs/${job.jobId}`);
     if (status === 404) {
       active = null;
       return { status: 'idle' };
@@ -267,7 +268,7 @@ export async function estadoSesion(): Promise<{
     if (status < 200 || status >= 300) {
       return {
         status: 'failed',
-        jobId: active.jobId,
+        jobId: job.jobId,
         message: publicMessageForStatus('failed'),
       };
     }
@@ -277,14 +278,14 @@ export async function estadoSesion(): Promise<{
     }
     return {
       status: st,
-      jobId: active.jobId,
+      jobId: job.jobId,
       message: publicMessageForStatus(st),
     };
   } catch (e) {
     if (e instanceof SittiSesionError) {
-      return { status: 'failed', jobId: active.jobId, message: e.message };
+      return { status: 'failed', jobId: job.jobId, message: e.message };
     }
-    return { status: 'failed', jobId: active.jobId, message: publicMessageForStatus('failed') };
+    return { status: 'failed', jobId: job.jobId, message: publicMessageForStatus('failed') };
   }
 }
 
