@@ -43,6 +43,8 @@ export const flitoEnvioSoportesConfig = pgTable('flito_envio_soportes_config', {
   usuarioPruebaId: integer('usuario_prueba_id').references(() => users.id),
   /** El cuerpo NO es configurable (decisión D3): plantilla fija de FLITO en `flito-envio-soportes.correo.ts`. */
   asuntoPlantilla: varchar('asunto_plantilla', { length: 200 }).notNull(),
+  empaquetadoManualDefecto: varchar('empaquetado_manual_defecto', { length: 32 }).notNull().default('un_correo_por_tramite')
+    .$type<'un_correo_por_tramite' | 'un_correo_varios_tramites'>(),
   /**
    * Decisión A (histórico): instante desde el que un trámite que QUEDA listo entra al envío automático. Se fija al
    * crear la primera config de la compañía (que arranca `en_prueba`) y cada versión nueva lo HEREDA de la abierta:
@@ -76,6 +78,8 @@ export const flitoEnvioSoportesConfig = pgTable('flito_envio_soportes_config', {
   rangoCk: check('ck_flito_envio_soportes_config_rango', sql`${t.vigenteHasta} IS NULL OR ${t.vigenteHasta} >= ${t.vigenteDesde}`),
   cierreCk: check('ck_flito_envio_soportes_config_cierre', sql`(${t.vigenteHasta} IS NULL) = (${t.cerradoEn} IS NULL)`),
   elegibleCk: check('ck_flito_envio_soportes_config_elegible', sql`${t.elegibleDesde} <= ${t.vigenteDesde}`),
+  empaquetadoCk: check('ck_flito_envio_soportes_config_empaquetado',
+    sql`${t.empaquetadoManualDefecto} IN ('un_correo_por_tramite','un_correo_varios_tramites')`),
 }));
 
 /** Latido: una fila por (compañía, día, hora Bogotá) ya corrida. `INSERT … ON CONFLICT DO NOTHING RETURNING`. */
@@ -104,6 +108,12 @@ export const flitoEnvioSoportesOutbox = pgTable('flito_envio_soportes_outbox', {
   origenCola: varchar('origen_cola', { length: 12 }).notNull().$type<'automatico' | 'manual' | 'reenvio'>(),
   /** Huella de los soportes al encolar (pista); al enviar se recalcula y la que vale es la del registro. */
   firmaSoportes: char('firma_soportes', { length: 64 }).notNull(),
+  /** Subconjunto pedido en envío manual; si NULL, el motor usa los tipos de la config al enviar. */
+  tiposSoporte: text('tipos_soporte').array().$type<Array<'soat' | 'impuesto' | 'derecho_transito'>>(),
+  /** Para/CC fijados en encolado manual o reenvío; ignorado en `en_prueba`. */
+  destinatariosOverride: jsonb('destinatarios_override').$type<{ para: string[]; cc: string[] }>(),
+  /** Trámites adicionales en un envío agrupado (incluye el `tramite_id` de la fila). */
+  tramitesAgrupados: uuid('tramites_agrupados').array(),
   intentos: smallint('intentos').notNull().default(0),
   proximoIntentoEn: timestamp('proximo_intento_en', { withTimezone: true }).notNull().defaultNow(),
   ultimoIntentoEn: timestamp('ultimo_intento_en', { withTimezone: true }),
@@ -128,6 +138,10 @@ export const flitoEnvioSoportesOutbox = pgTable('flito_envio_soportes_outbox', {
   intentosCk: check('ck_flito_envio_soportes_outbox_intentos', sql`${t.intentos} BETWEEN 0 AND 5`),
   reconocidoCk: check('ck_flito_envio_soportes_outbox_reconocido',
     sql`${t.reconocidoEn} IS NULL OR ${t.estado} IN ('error','omitido')`),
+  // Espejo de 0380: tipos opcionales del envío manual (NULL = automático usa la config).
+  tiposManualCk: check('ck_flito_envio_soportes_outbox_tipos_manual', sql`${t.tiposSoporte} IS NULL
+    OR (cardinality(${t.tiposSoporte}) BETWEEN 1 AND 3
+      AND ${t.tiposSoporte} <@ ARRAY['soat','impuesto','derecho_transito']::text[])`),
 }));
 
 /** Acta append-only (disparadores `trg_flito_envio_soportes_reg_*`): la única mutación es purgar destinatarios. */

@@ -322,7 +322,7 @@ export function FlitCard({ children, className = '' }: { children: ReactNode; cl
  * Omitidas, se comporta exactamente igual que antes.
  */
 export function FlitPillGroup(
-  { children, role, label }: {
+  { children, role, label, envolver = false }: {
     children: ReactNode; role?: 'tablist'; label?: string;
     /**
      * Opcional (Épica #13763): en vez de envolver en varias líneas —que en móvil deja una «mancha»
@@ -330,17 +330,38 @@ export function FlitPillGroup(
      * scroll de página. Las pills hijas deben llevar `shrink-0`. Sin él, el grupo es el de siempre.
      */
     desplazable?: boolean;
+    /**
+     * Bug #15151: en contenedores acotados (modal ficha compañía) la tira con scroll + máscara
+     * «recorta» pills largas a la vista. Con `envolver` la fila pasa a `flex-wrap` y se ven todas
+     * sin scroll horizontal. Default false: barras de página siguen con tira + scroll (Épica #14560).
+     */
+    envolver?: boolean;
   },
 ) {
-  // V1 (Épica #14560): el grupo NUNCA envuelve. Envolviendo, la caja `rounded-[999px]` quedaba como un
-  // óvalo deforme o cortaba la última pill; ahora es siempre una fila con scroll táctil propio y el
-  // desvanecido de `.kit-segmentado` (kit-responsive.css) mientras quede algo oculto a la derecha.
-  // `desplazable` se conserva en el tipo por compatibilidad: ya es el comportamiento de todos.
+  // V1 (Épica #14560): por defecto el grupo NUNCA envuelve. Envolviendo, la caja `rounded-[999px]`
+  // quedaba como un óvalo deforme o cortaba la última pill; ahora es siempre una fila con scroll
+  // táctil propio y el desvanecido de `.kit-segmentado` (kit-responsive.css) mientras quede algo
+  // oculto a la derecha. `desplazable` se conserva en el tipo por compatibilidad: ya es el
+  // comportamiento de todos. Excepción opt-in: `envolver` (Bug #15151) para modales acotados.
   // `.kit-segmentado-caja` (kit-responsive.css): bajo 1024 acota el ANCHO INTRÍNSECO del grupo. Sin ella,
   // la fila sin envolver aportaba su ancho entero al min-content de los ancestros (un `flex-wrap`, un
   // `flex-col`, una pista `auto`) y el documento desbordaba aunque el grupo recortara (Gastos diarios
   // +406 px a 360, Siigo Operación +341). ≥1024 es `display: contents`: el grupo queda como siempre.
   const grupoRef = useDesbordeScroll<HTMLDivElement>();
+  if (envolver) {
+    // Sin `.kit-segmentado`: no hay overflow-x ni máscara `data-desborda`. Radio 9 (no 999) para que
+    // al pasar a dos líneas no quede un óvalo deforme (mismo criterio que FiltroSegmentado V1).
+    return (
+      <div
+        className="flex min-w-0 max-w-full flex-wrap gap-1 rounded-[9px] p-1"
+        style={flitPillWrap}
+        role={role}
+        aria-label={label}
+      >
+        {children}
+      </div>
+    );
+  }
   return (
     <div className="kit-segmentado-caja">
       <div

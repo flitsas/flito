@@ -18,6 +18,9 @@ export interface FilaOutboxTomada {
   intentos: number;
   version: number;
   solicitadoPorId: number | null;
+  tiposSoporte: string[] | null;
+  destinatariosOverride: { para: string[]; cc: string[] } | null;
+  tramitesAgrupados: string[] | null;
 }
 
 export interface EntradaEncolar {
@@ -27,18 +30,33 @@ export interface EntradaEncolar {
   origenCola: OrigenColaEnvio;
   solicitadoPorId?: number | null;
   ahora?: Date;
+  tiposSoporte?: readonly string[] | null;
+  destinatariosOverride?: { para: string[]; cc: string[] } | null;
+  tramitesAgrupados?: readonly string[] | null;
 }
 
 /** Sentencia de encolado: el índice parcial `uq_flito_envio_soportes_outbox_pendiente` hace el no-op. */
 export function sentenciaEncolar(e: EntradaEncolar & { promoverAutomatica?: boolean }) {
   const ahora = (e.ahora ?? new Date()).toISOString();
+  // sql.param + ::text[]/::uuid[]: drizzle expande un array JS suelto a ($1,$2) (record) y PG
+  // responde 500 «cannot cast type record to text[]» — mismo anti-patrón que siigo facturación.
+  const tipos = e.tiposSoporte == null
+    ? sql`NULL`
+    : sql`${sql.param([...e.tiposSoporte])}::text[]`;
+  const agrupados = e.tramitesAgrupados == null
+    ? sql`NULL`
+    : sql`${sql.param([...e.tramitesAgrupados])}::uuid[]`;
+  const override = e.destinatariosOverride
+    ? sql`${JSON.stringify(e.destinatariosOverride)}::jsonb`
+    : sql`NULL`;
   return sql`
     INSERT INTO flito_envio_soportes_outbox (
       tramite_id, compania_id, estado, origen_cola, firma_soportes, proximo_intento_en, solicitado_por_id,
-      created_at, updated_at
+      tipos_soporte, destinatarios_override, tramites_agrupados, created_at, updated_at
     ) VALUES (
       ${e.tramiteId}::uuid, ${e.companiaId}, 'pendiente', ${e.origenCola}, ${e.firmaSoportes},
-      ${ahora}::timestamptz, ${e.solicitadoPorId ?? null}, ${ahora}::timestamptz, ${ahora}::timestamptz
+      ${ahora}::timestamptz, ${e.solicitadoPorId ?? null},
+      ${tipos}, ${override}, ${agrupados}, ${ahora}::timestamptz, ${ahora}::timestamptz
     )
     ${e.promoverAutomatica
       ? sql`ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO UPDATE
@@ -88,7 +106,17 @@ export function sentenciaTomaEnvioSoportes(entrada: {
       FROM candidatas k
      WHERE x.id = k.id
     RETURNING x.id, x.tramite_id, x.compania_id, x.origen_cola, x.firma_soportes, x.intentos, x.version,
-              x.solicitado_por_id`;
+              x.solicitado_por_id, x.tipos_soporte, x.destinatarios_override, x.tramites_agrupados`;
+}
+
+/** ¿Hay una pendiente para este trámite (fila propia o agrupada)? */
+export async function hayPendienteEnvioSoportes(tramiteId: string, companiaId: number): Promise<boolean> {
+  const [f] = filasDe(await db.execute(sql`
+    SELECT 1 AS si FROM flito_envio_soportes_outbox
+     WHERE compania_id = ${companiaId} AND estado = 'pendiente'
+       AND (tramite_id = ${tramiteId}::uuid OR ${tramiteId}::uuid = ANY(COALESCE(tramites_agrupados, ARRAY[]::uuid[])))
+     LIMIT 1`));
+  return Boolean(f);
 }
 
 export async function tomarLoteEnvioSoportes(entrada: {
@@ -108,6 +136,10 @@ export async function tomarLoteEnvioSoportes(entrada: {
     intentos: Number(f.intentos) || 0,
     version: Number(f.version) || 1,
     solicitadoPorId: f.solicitado_por_id == null ? null : Number(f.solicitado_por_id),
+    tiposSoporte: f.tipos_soporte == null ? null : (f.tipos_soporte as string[]),
+    destinatariosOverride: f.destinatarios_override == null ? null
+      : (f.destinatarios_override as { para: string[]; cc: string[] }),
+    tramitesAgrupados: f.tramites_agrupados == null ? null : (f.tramites_agrupados as string[]).map(String),
   }));
 }
 

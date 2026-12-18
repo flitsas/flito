@@ -114,7 +114,7 @@ describe('POST /enviar', () => {
   });
   it('camino feliz: 202 y drena lo encolado sin bloquear', async () => {
     encolarMock.mockResolvedValue({ encolados: 1, omitidos: [] });
-    const res = await post({ companiaId: 7, tramiteIds: [UUID] });
+    const res = await post({ companiaId: 7, tramiteIds: [UUID], tiposSoporte: ['soat'] });
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ encolados: 1, omitidos: [] });
     expect(drenarMock).toHaveBeenCalledWith(expect.objectContaining({ limite: 1 }));

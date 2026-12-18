@@ -16,16 +16,17 @@ import { isSmtpConfigured, sendEmail } from '../../services/email.js';
 import { motorEnvioHabilitado, remitenteEnvioSoportes } from './flito-envio-soportes.ajustes.js';
 import { loggerFor } from '../../shared/logger.js';
 import {
-  encolarEnvioSoportes, liberarEnvioSoportes, tomarLoteEnvioSoportes, type FilaOutboxTomada,
+  encolarEnvioSoportes, hayPendienteEnvioSoportes, liberarEnvioSoportes, tomarLoteEnvioSoportes, type FilaOutboxTomada,
 } from './flito-envio-soportes.cola.js';
 import {
   configAbierta, horasDeConfig, tiposDeConfig, type ConfigEnvioSoportes,
 } from './flito-envio-soportes.config.js';
+import { ASUNTO_MANUAL_SIN_CONFIG_ENVIO_SOPORTES, type EmpaquetadoEnvioSoportes } from '@operaciones/shared-types';
 import {
-  abrirAdjuntos, FormatoAdjuntoInvalidoError, nombreAdjunto, renderAsunto, renderCuerpo,
+  abrirAdjuntos, FormatoAdjuntoInvalidoError, nombreAdjunto, renderAsunto, renderCuerpo, renderCuerpoVariosTramites,
 } from './flito-envio-soportes.correo.js';
 import {
-  destinatarioUsuarioPrueba, resolverDestinatarios, type DestinatariosResueltos,
+  destinatarioUsuarioPrueba, destinatariosDesdeManual, resolverDestinatarios, type DestinatariosResueltos,
 } from './flito-envio-soportes.destinatarios.js';
 import {
   filasDe, listarCandidatos, soportesDeTramite, type CandidatoEnvio, type SoporteParaEnviar, type TramiteParaEnviar,
@@ -41,8 +42,10 @@ import {
   firmaSoportes,
   LOTE_ENCOLADO_ENVIO_SOPORTES,
   MAX_BYTES_ADJUNTOS_ENVIO_SOPORTES,
+  esTipoSoporteEnvio,
   formatoAdjunto,
   type CodigoResultadoEnvioSoportes,
+  type TipoSoporteEnvio,
 } from './flito-envio-soportes.tipos.js';
 
 const log = loggerFor('flito-envio-soportes.motor');
@@ -170,20 +173,53 @@ type ResultadoMandar =
   | { ok: true; messageId?: string }
   | { ok: false; codigo: CodigoResultadoEnvioSoportes; motivo: string };
 
+type ConfigCorreo = Pick<ConfigEnvioSoportes,
+  'asuntoPlantilla' | 'companiaId' | 'estado' | 'usuarioPruebaId' | 'paraOrigenes' | 'ccOrigenes' | 'paraLibres' | 'ccLibres' | 'id'>;
+
+function configParaCorreo(config: ConfigEnvioSoportes | null, companiaId: number): ConfigCorreo {
+  if (config) return config;
+  return {
+    id: '00000000-0000-0000-0000-000000000000',
+    companiaId,
+    estado: 'activa',
+    asuntoPlantilla: ASUNTO_MANUAL_SIN_CONFIG_ENVIO_SOPORTES,
+    usuarioPruebaId: null,
+    paraOrigenes: [], ccOrigenes: [], paraLibres: [], ccLibres: [],
+  };
+}
+
+function tiposParaEnvio(pedidos: readonly string[] | null | undefined, config: ConfigEnvioSoportes | null): TipoSoporteEnvio[] {
+  const fuente = pedidos?.length ? pedidos : (config ? tiposDeConfig(config) : []);
+  return [...new Set(fuente.filter(esTipoSoporteEnvio))];
+}
+
+function overrideDestinatarios(entrada: { para?: readonly string[]; cc?: readonly string[] }): { para: string[]; cc: string[] } | null {
+  if (entrada.para == null && entrada.cc == null) return null;
+  return { para: [...(entrada.para ?? [])], cc: [...(entrada.cc ?? [])] };
+}
+
 /** Arma y manda el correo; no escribe nada. */
 async function mandar(entrada: {
   from: string;
-  config: ConfigEnvioSoportes;
+  config: ConfigCorreo;
   tramite: TramiteParaEnviar;
   soportes: SoporteParaEnviar[];
   dest: DestinatariosResueltos;
   prueba: boolean;
-  /** Reloj del motor: la fecha del asunto sale de aquí, no de la hora del proceso. */
   ahora?: Date;
+  /** Varios trámites en un solo correo (manual agrupado). */
+  bloques?: ReadonlyArray<{ tramite: TramiteParaEnviar; soportes: SoporteParaEnviar[] }>;
 }): Promise<ResultadoMandar> {
+  const bloques = entrada.bloques ?? [{ tramite: entrada.tramite, soportes: entrada.soportes }];
   let abiertos: Awaited<ReturnType<typeof abrirAdjuntos>>;
   try {
-    abiertos = await abrirAdjuntos(entrada.soportes, entrada.tramite.placa);
+    const todos: SoporteParaEnviar[] = [];
+    const placas: string[] = [];
+    for (const b of bloques) {
+      todos.push(...b.soportes);
+      placas.push(b.tramite.placa ?? '');
+    }
+    abiertos = await abrirAdjuntos(todos, placas[0] ?? entrada.tramite.placa);
   } catch (e) {
     if (e instanceof FormatoAdjuntoInvalidoError) {
       return { ok: false, codigo: 'formato_invalido', motivo: 'formato_invalido' };
@@ -191,19 +227,24 @@ async function mandar(entrada: {
     return { ok: false, codigo: 's3_error', motivo: (e as Error)?.name ?? 'error_s3' };
   }
   try {
+    const lineas = bloques.map((b) => ({
+      placa: b.tramite.placa,
+      adjuntos: b.soportes.map((s) => ({
+        tipo: s.tipo, nombre: nombreAdjunto(s.tipo, formatoAdjunto(s.contentType) ?? 'application/pdf', b.tramite.placa),
+      })),
+    }));
+    const refTramite = bloques[0].tramite;
     const envio = await sendEmail({
       from: entrada.from,
       to: entrada.dest.para,
       cc: entrada.dest.cc.length > 0 ? entrada.dest.cc : undefined,
       subject: renderAsunto(entrada.config.asuntoPlantilla, {
-        placa: entrada.tramite.placa, tramite: entrada.tramite.idFlit,
-        compania: entrada.tramite.compania, tipoTramite: entrada.tramite.tipoTramite,
+        placa: refTramite.placa, tramite: refTramite.idFlit,
+        compania: refTramite.compania, tipoTramite: refTramite.tipoTramite,
       }, entrada.prueba, entrada.ahora),
-      // Cuerpo fijo de FLITO (D3): placa + lista de lo que va adjunto, en el mismo orden que los adjuntos.
-      // `abrirAdjuntos` ya validó el formato de cada soporte, así que `formatoAdjunto` no es null aquí.
-      html: renderCuerpo(entrada.tramite.placa, entrada.soportes.map((s) => ({
-        tipo: s.tipo, nombre: nombreAdjunto(s.tipo, formatoAdjunto(s.contentType) ?? 'application/pdf', entrada.tramite.placa),
-      })), entrada.prueba),
+      html: bloques.length > 1
+        ? renderCuerpoVariosTramites(lineas, entrada.prueba)
+        : renderCuerpo(refTramite.placa, lineas[0].adjuntos, entrada.prueba),
       attachments: abiertos.adjuntos,
     });
     if (envio.ok) return { ok: true, messageId: envio.messageId };
@@ -215,67 +256,215 @@ async function mandar(entrada: {
 }
 
 /** Procesa una fila ya tomada. No relanza por desenlaces de dominio: todo queda en outbox/registro. */
+async function destinatariosAlEnviar(
+  fila: FilaOutboxTomada,
+  config: ConfigEnvioSoportes | null,
+  tramiteId: string,
+  prueba: boolean,
+): Promise<DestinatariosResueltos> {
+  if (prueba) {
+    const cfg = config ?? configParaCorreo(null, fila.companiaId);
+    return destinatarioUsuarioPrueba(await correoUsuario(cfg.usuarioPruebaId));
+  }
+  if (fila.destinatariosOverride) return destinatariosDesdeManual(fila.destinatariosOverride);
+  if (!config) return { para: [], cc: [], destinatarios: [] };
+  return destinatariosPara(config, tramiteId, false);
+}
+
 export async function procesarFilaEnvioSoportes(
   fila: FilaOutboxTomada,
   from: string,
   ahora: Date = new Date(),
 ): Promise<{ codigo: CodigoResultadoEnvioSoportes }> {
-  const config = await configAbierta(fila.companiaId);
-  if (!config || config.estado === 'pausada') {
-    // Carrera con un guardado: sin config abierta se omite; pausada vuelve a la cola sin gastar intento.
-    const codigo: CodigoResultadoEnvioSoportes = config ? 'config_pausada' : 'config_inexistente';
-    await aplicarDesenlace(fila, { codigo }, [], ahora);
-    return { codigo };
-  }
-  const horas = horasDeConfig(config);
-  const tipos = tiposDeConfig(config);
-  const prueba = config.estado === 'en_prueba';
-  const tramite = await soportesDeTramite(fila.tramiteId, tipos);
-  if (!tramite || tramite.companiaId !== fila.companiaId) {
-    await aplicarDesenlace(fila, { codigo: 'config_inexistente', motivo: 'tramite_fuera_de_compania' }, horas, ahora);
+  const configAbiertaDb = await configAbierta(fila.companiaId);
+  const manual = fila.origenCola === 'manual' || fila.origenCola === 'reenvio';
+  if (!configAbiertaDb && !manual) {
+    await aplicarDesenlace(fila, { codigo: 'config_inexistente' }, [], ahora);
     return { codigo: 'config_inexistente' };
   }
-  const soportes = tipos.map((t) => tramite.porTipo.get(t)).filter((s): s is SoporteParaEnviar => Boolean(s));
-  const firma = soportes.length > 0 ? firmaSoportes(soportes) : null;
-  const tamano = soportes.reduce((a, s) => a + s.tamanoBytes, 0);
-  const registro: BaseRegistro = {
-    tramiteId: fila.tramiteId, companiaId: fila.companiaId, configId: config.id, outboxId: fila.id,
-    origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
-    soportes: soportesDelRegistro(soportes), firmaSoportes: firma, tamanoTotalBytes: tamano,
-    solicitadoPor: fila.solicitadoPorId,
-  };
-
-  const ev = evaluarSoportes(tipos, tramite.porTipo);
-  if (!ev.listo) {
-    const motivo = [
-      ...ev.faltan.map((t) => `falta ${t}`), ...ev.formatoNoAdmitido.map((t) => `${t} no es PDF ni imagen JPEG/PNG`),
-    ].join(', ');
-    await aplicarDesenlace(fila, { codigo: 'soportes_incompletos', registro, motivo }, horas, ahora);
-    return { codigo: 'soportes_incompletos' };
+  if (configAbiertaDb?.estado === 'pausada') {
+    await aplicarDesenlace(fila, { codigo: 'config_pausada' }, horasDeConfig(configAbiertaDb), ahora);
+    return { codigo: 'config_pausada' };
   }
-  if (!prueba && fila.origenCola === 'automatico' && firma && await yaEnviadoReal(fila.tramiteId, fila.companiaId, firma)) {
+  const configCorreo = configParaCorreo(configAbiertaDb, fila.companiaId);
+  const horas = configAbiertaDb ? horasDeConfig(configAbiertaDb) : [];
+  const tipos = tiposParaEnvio(fila.tiposSoporte, configAbiertaDb);
+  const prueba = configAbiertaDb?.estado === 'en_prueba';
+  const idsTramite = fila.tramitesAgrupados?.length
+    ? [...new Set(fila.tramitesAgrupados.map(String))] : [fila.tramiteId];
+
+  const bloques: Array<{ tramiteId: string; tramite: TramiteParaEnviar; soportes: SoporteParaEnviar[] }> = [];
+  for (const tid of idsTramite) {
+    const tramite = await soportesDeTramite(tid, tipos);
+    if (!tramite || tramite.companiaId !== fila.companiaId) {
+      await aplicarDesenlace(fila, { codigo: 'config_inexistente', motivo: 'tramite_fuera_de_compania' }, horas, ahora);
+      return { codigo: 'config_inexistente' };
+    }
+    const ev = evaluarSoportes(tipos, tramite.porTipo);
+    if (!ev.listo) {
+      const motivo = [
+        ...ev.faltan.map((t) => `falta ${t}`), ...ev.formatoNoAdmitido.map((t) => `${t} no es PDF ni imagen JPEG/PNG`),
+      ].join(', ');
+      const parcial = tipos.map((t) => tramite.porTipo.get(t)).filter((s): s is SoporteParaEnviar => Boolean(s));
+      const registro: BaseRegistro = {
+        tramiteId: tid, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+        origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
+        soportes: soportesDelRegistro(parcial), firmaSoportes: parcial.length ? firmaSoportes(parcial) : null,
+        tamanoTotalBytes: parcial.reduce((a, s) => a + s.tamanoBytes, 0), solicitadoPor: fila.solicitadoPorId,
+      };
+      await aplicarDesenlace(fila, { codigo: 'soportes_incompletos', registro, motivo }, horas, ahora);
+      return { codigo: 'soportes_incompletos' };
+    }
+    bloques.push({
+      tramiteId: tid,
+      tramite,
+      soportes: tipos.map((t) => tramite.porTipo.get(t)!),
+    });
+  }
+
+  const soportesTodos = bloques.flatMap((b) => b.soportes);
+  const firma = soportesTodos.length > 0 ? firmaSoportes(soportesTodos) : null;
+  const tamano = soportesTodos.reduce((a, s) => a + s.tamanoBytes, 0);
+  const principal = bloques[0];
+
+  if (!prueba && fila.origenCola === 'automatico' && firma
+    && await yaEnviadoReal(principal.tramiteId, fila.companiaId, firma)) {
     await aplicarDesenlace(fila, { codigo: 'ya_enviado' }, horas, ahora);
     return { codigo: 'ya_enviado' };
   }
   if (tamano > MAX_BYTES_ADJUNTOS_ENVIO_SOPORTES) {
+    const registro: BaseRegistro = {
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
+      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+      solicitadoPor: fila.solicitadoPorId,
+    };
     await aplicarDesenlace(fila, { codigo: 'excede_tope', registro, motivo: `${tamano} bytes` }, horas, ahora);
     return { codigo: 'excede_tope' };
   }
-  const dest = await destinatariosPara(config, fila.tramiteId, prueba);
-  const conDestinatarios = { ...registro, destinatarios: dest.destinatarios };
+
+  const dest = await destinatariosAlEnviar(fila, configAbiertaDb, principal.tramiteId, prueba);
   if (dest.para.length === 0) {
     const codigo = prueba ? 'sin_usuario_prueba' : 'sin_destinatarios';
-    await aplicarDesenlace(fila, { codigo, registro: conDestinatarios }, horas, ahora);
+    const registro: BaseRegistro = {
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
+      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+      solicitadoPor: fila.solicitadoPorId,
+    };
+    await aplicarDesenlace(fila, { codigo, registro }, horas, ahora);
     return { codigo };
   }
 
-  const r = await mandar({ from, config, tramite, soportes, dest, prueba, ahora });
+  const r = await mandar({
+    from, config: configCorreo, tramite: principal.tramite, soportes: principal.soportes, dest, prueba, ahora,
+    bloques: bloques.map((b) => ({ tramite: b.tramite, soportes: b.soportes })),
+  });
+
+  if (bloques.length === 1) {
+    const conDestinatarios = {
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      origen: fila.origenCola, modo: prueba ? 'prueba' as const : 'real' as const, destinatarios: dest.destinatarios,
+      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+      solicitadoPor: fila.solicitadoPorId,
+    };
+    if (r.ok) {
+      await aplicarDesenlace(fila, { codigo: 'enviado', registro: conDestinatarios, messageId: r.messageId }, horas, ahora);
+      return { codigo: 'enviado' };
+    }
+    await aplicarDesenlace(fila, { codigo: r.codigo, registro: conDestinatarios, motivo: r.motivo }, horas, ahora);
+    return { codigo: r.codigo };
+  }
+
   if (r.ok) {
-    await aplicarDesenlace(fila, { codigo: 'enviado', registro: conDestinatarios, messageId: r.messageId }, horas, ahora);
+    const intento: Intento = {
+      codigo: 'enviado',
+      messageId: r.messageId,
+      registro: {
+        tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+        origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
+        soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+        solicitadoPor: fila.solicitadoPorId,
+      },
+    };
+    await aplicarDesenlaceMulti(fila, bloques, intento, dest, horas, ahora);
     return { codigo: 'enviado' };
   }
-  await aplicarDesenlace(fila, { codigo: r.codigo, registro: conDestinatarios, motivo: r.motivo }, horas, ahora);
+  const intento: Intento = {
+    codigo: r.codigo, motivo: r.motivo,
+    registro: {
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
+      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+      solicitadoPor: fila.solicitadoPorId,
+    },
+  };
+  await aplicarDesenlaceMulti(fila, bloques, intento, dest, horas, ahora);
   return { codigo: r.codigo };
+}
+
+/** Cierra la fila y escribe un acta por trámite (agrupado o no). */
+async function aplicarDesenlaceMulti(
+  fila: FilaOutboxTomada,
+  bloques: Array<{ tramiteId: string; soportes: SoporteParaEnviar[] }>,
+  intento: Intento,
+  dest: DestinatariosResueltos,
+  horas: number[],
+  ahora: Date,
+): Promise<void> {
+  const d = desenlaceTrasIntento({ codigo: intento.codigo, intentosActuales: fila.intentos });
+  const cond = sql`${flitoEnvioSoportesOutbox.id} = ${fila.id} AND ${flitoEnvioSoportesOutbox.version} = ${fila.version}`;
+  const base = { tomadoPor: null, tomadoEn: null, ultimoResultado: intento.codigo, updatedAt: ahora };
+
+  const escribirRegistros = async (estado: 'enviado' | 'error' | 'omitido') => {
+    await db.transaction(async (tx) => {
+      for (const b of bloques) {
+        const reg: EntradaRegistro = {
+          tramiteId: b.tramiteId, companiaId: fila.companiaId, configId: intento.registro?.configId ?? null, outboxId: fila.id,
+          origen: fila.origenCola, modo: intento.registro?.modo ?? 'real', destinatarios: dest.destinatarios,
+          soportes: soportesDelRegistro(b.soportes), firmaSoportes: firmaSoportes(b.soportes),
+          tamanoTotalBytes: b.soportes.reduce((a, s) => a + s.tamanoBytes, 0),
+          solicitadoPor: fila.solicitadoPorId,
+          resultado: estado, codigo: intento.codigo, messageId: intento.messageId ?? null, motivo: intento.motivo ?? null,
+        };
+        await escribirRegistro(tx, reg);
+        if (estado === 'enviado' && reg.modo === 'real') await escribirHistorialTramite(tx, reg);
+      }
+    });
+  };
+
+  if (d.accion === 'pendiente_sin_intento') {
+    await db.update(flitoEnvioSoportesOutbox).set(base).where(cond);
+    return;
+  }
+  if (d.accion === 'reintentar') {
+    await db.update(flitoEnvioSoportesOutbox).set({
+      ...base, intentos: d.intentos, ultimoIntentoEn: ahora, proximoIntentoEn: proximoSlotBogota(horas, ahora),
+    }).where(cond);
+    if (intento.registro) await escribirRegistros('error');
+    return;
+  }
+  const estado = d.accion === 'enviado' ? 'enviado' : d.accion === 'error' ? 'error' : 'omitido';
+  const intentos = d.accion === 'enviado' ? Math.min(fila.intentos + 1, 5) : d.accion === 'error' ? d.intentos : fila.intentos;
+  const reconocido = intento.codigo === 'ya_enviado' ? { reconocidoEn: ahora } : {};
+  await db.transaction(async (tx) => {
+    const cerradas = await tx.update(flitoEnvioSoportesOutbox)
+      .set({ ...base, ...reconocido, estado, intentos, ultimoIntentoEn: ahora })
+      .where(cond).returning({ id: flitoEnvioSoportesOutbox.id });
+    if (cerradas.length === 0 || !intento.registro) return;
+    for (const b of bloques) {
+      const reg: EntradaRegistro = {
+        tramiteId: b.tramiteId, companiaId: fila.companiaId, configId: intento.registro.configId, outboxId: fila.id,
+        origen: fila.origenCola, modo: intento.registro.modo, destinatarios: dest.destinatarios,
+        soportes: soportesDelRegistro(b.soportes), firmaSoportes: firmaSoportes(b.soportes),
+        tamanoTotalBytes: b.soportes.reduce((a, s) => a + s.tamanoBytes, 0),
+        solicitadoPor: fila.solicitadoPorId,
+        resultado: estado, codigo: intento.codigo, messageId: intento.messageId ?? null, motivo: intento.motivo ?? null,
+      };
+      await escribirRegistro(tx, reg);
+      if (estado === 'enviado' && reg.modo === 'real') await escribirHistorialTramite(tx, reg);
+    }
+  });
 }
 
 export interface ResultadoDrenaje {
@@ -394,17 +583,35 @@ export async function encolarSlot(
 export async function encolarManual(entrada: {
   companiaId: number;
   tramiteIds: string[];
+  tiposSoporte: TipoSoporteEnvio[];
+  para?: string[];
+  cc?: string[];
+  empaquetado?: EmpaquetadoEnvioSoportes;
   userId: number;
 }): Promise<{ encolados: number; omitidos: Array<{ tramiteId: string; motivo: string }> }> {
   const config = await configAbierta(entrada.companiaId);
-  if (!config) throw new FlitoEnvioSoportesError('La compañía no tiene configuración de envío', 'no_encontrado', 404);
-  if (config.estado === 'pausada') {
+  if (config?.estado === 'pausada') {
     throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede enviar', 'config_pausada', 422);
   }
-  const tipos = tiposDeConfig(config);
-  let encolados = 0;
+  const tipos = [...new Set(entrada.tiposSoporte.filter(esTipoSoporteEnvio))];
+  if (tipos.length === 0) {
+    throw new FlitoEnvioSoportesError('Indica al menos un tipo de soporte para enviar', 'soportes_incompletos', 422);
+  }
+  const enPrueba = config?.estado === 'en_prueba';
+  const destOverride = !enPrueba ? overrideDestinatarios(entrada) : null;
+  if (!config && (!destOverride || destOverride.para.length === 0)) {
+    throw new FlitoEnvioSoportesError(
+      'Sin configuración de envío: indica al menos un destinatario en Para', 'sin_destinatarios', 422,
+    );
+  }
+  const empaquetado: EmpaquetadoEnvioSoportes = entrada.empaquetado
+    ?? (config?.empaquetadoManualDefecto as EmpaquetadoEnvioSoportes | undefined)
+    ?? 'un_correo_por_tramite';
+  const ids = [...new Set(entrada.tramiteIds)];
   const omitidos: Array<{ tramiteId: string; motivo: string }> = [];
-  for (const tramiteId of [...new Set(entrada.tramiteIds)]) {
+  const listos: Array<{ tramiteId: string; firma: string }> = [];
+
+  for (const tramiteId of ids) {
     const t = await soportesDeTramite(tramiteId, tipos);
     if (!t || t.companiaId !== entrada.companiaId) {
       omitidos.push({ tramiteId, motivo: 'no_encontrado' });
@@ -414,12 +621,39 @@ export async function encolarManual(entrada: {
       omitidos.push({ tramiteId, motivo: 'soportes_incompletos' });
       continue;
     }
+    if (await hayPendienteEnvioSoportes(tramiteId, entrada.companiaId)) {
+      omitidos.push({ tramiteId, motivo: 'ya_en_cola' });
+      continue;
+    }
+    const soportes = tipos.map((tp) => t.porTipo.get(tp)!);
+    listos.push({ tramiteId, firma: firmaSoportes(soportes) });
+  }
+
+  if (listos.length === 0) return { encolados: 0, omitidos };
+
+  if (empaquetado === 'un_correo_varios_tramites' && listos.length > 1) {
+    const agrupados = listos.map((l) => l.tramiteId);
     const r = await encolarEnvioSoportes({
-      tramiteId, companiaId: entrada.companiaId, firmaSoportes: firmaSoportes([...t.porTipo.values()]),
-      origenCola: 'manual', solicitadoPorId: entrada.userId,
+      tramiteId: listos[0].tramiteId, companiaId: entrada.companiaId, firmaSoportes: listos[0].firma,
+      origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
+      destinatariosOverride: destOverride, tramitesAgrupados: agrupados,
+    });
+    if (!r.insertado) {
+      for (const l of listos) omitidos.push({ tramiteId: l.tramiteId, motivo: 'ya_en_cola' });
+      return { encolados: 0, omitidos };
+    }
+    return { encolados: listos.length, omitidos };
+  }
+
+  let encolados = 0;
+  for (const l of listos) {
+    const r = await encolarEnvioSoportes({
+      tramiteId: l.tramiteId, companiaId: entrada.companiaId, firmaSoportes: l.firma,
+      origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
+      destinatariosOverride: destOverride,
     });
     if (r.insertado) encolados += 1;
-    else omitidos.push({ tramiteId, motivo: 'ya_en_cola' });
+    else omitidos.push({ tramiteId: l.tramiteId, motivo: 'ya_en_cola' });
   }
   return { encolados, omitidos };
 }
@@ -431,6 +665,7 @@ export async function encolarManual(entrada: {
 export async function probarEnvioSoportes(entrada: {
   companiaId: number;
   tramiteId: string;
+  tiposSoporte?: TipoSoporteEnvio[];
   userId: number;
 }): Promise<{ ok: boolean; codigo: CodigoResultadoEnvioSoportes; messageId?: string }> {
   const gate = await gateEnvio();
@@ -444,13 +679,18 @@ export async function probarEnvioSoportes(entrada: {
     throw new FlitoEnvioSoportesError('La configuración no tiene un usuario de prueba con correo válido',
       'sin_usuario_prueba', 422);
   }
-  const tipos = tiposDeConfig(config);
+  const tipos = entrada.tiposSoporte?.length
+    ? [...new Set(entrada.tiposSoporte.filter(esTipoSoporteEnvio))]
+    : tiposDeConfig(config);
+  if (tipos.length === 0) {
+    throw new FlitoEnvioSoportesError('Indica al menos un tipo de soporte para probar', 'soportes_incompletos', 422);
+  }
   const tramite = await soportesDeTramite(entrada.tramiteId, tipos);
   if (!tramite || tramite.companiaId !== entrada.companiaId) {
     throw new FlitoEnvioSoportesError('Trámite no encontrado en esta compañía', 'no_encontrado', 404);
   }
   if (!evaluarSoportes(tipos, tramite.porTipo).listo) {
-    throw new FlitoEnvioSoportesError('El trámite no tiene todos los soportes vigentes (PDF o imagen) de la configuración',
+    throw new FlitoEnvioSoportesError('El trámite no tiene todos los soportes vigentes (PDF o imagen) pedidos',
       'soportes_incompletos', 422);
   }
   const soportes = tipos.map((t) => tramite.porTipo.get(t)!);
