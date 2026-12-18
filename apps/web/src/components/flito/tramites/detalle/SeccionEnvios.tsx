@@ -4,14 +4,14 @@
 // usuario de prueba, marcado). Los correos solo se pintan aquí y en la confirmación; nunca en la consola ni en la URL.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { EnviosTramiteEnvioSoportesRespuesta, OrigenDestinatarioEnvio } from '@operaciones/shared-types';
+import type { EnviosTramiteEnvioSoportesRespuesta, OrigenDestinatarioEnvio, TipoSoporteEnvio } from '@operaciones/shared-types';
 import StatusChip from '../../../flit/StatusChip';
 import InlineAlert from '../../../flit/InlineAlert';
 import { claseBoton } from '../../../flit/GradientButton';
 import { FlitEmpty, FlitTable, FlitTh, FlitTr } from '../../../flit/flitPageKit';
 import { envioSoportesApi } from '../../../../lib/api';
 import {
-  ESTADO_CONFIG, ORIGEN_ENVIO, chipResultado, copyErrorEnvios, etiquetaTipo, fechaCorta, listaY, motivoLargo,
+  ESTADO_CONFIG, ORIGEN_ENVIO, chipResultado, copyErrorEnvios, etiquetaTipo, fechaCorta, listaY, motivoLargo, tiposPresentes,
 } from '../../envios/enviosUi';
 import ModalReenviar from '../../envios/ModalReenviar';
 import { Cargando, ErrorSeccion, Seccion } from './SeccionesDetalle';
@@ -52,7 +52,8 @@ export default function SeccionEnvios({ id, tramiteId, idFlit, puedeVer, puedeRe
   const abrir = (x: boolean) => { setReenviar(x); onDialogo?.(x); };
   const cfg = datos?.config ?? null;
   const pausada = cfg?.estado === 'pausada';
-  const conBoton = puedeReenviar && !!cfg && !pausada && !!datos?.listo && !datos.enCola;
+  const tienePresentes = tiposPresentes(datos?.soportes ?? []).length > 0;
+  const conBoton = puedeReenviar && !!cfg && !pausada && tienePresentes && !datos?.enCola;
   const faltan = (datos?.soportes ?? []).filter((s) => s.estado !== 'tiene').map((s) => etiquetaTipo(s.tipo));
 
   let contenido;
@@ -113,7 +114,7 @@ export default function SeccionEnvios({ id, tramiteId, idFlit, puedeVer, puedeRe
         ) : (
           <FlitTable label={`Envíos del trámite ${idFlit ?? ''}`.trim()}>
             <thead>
-              <FlitTr><FlitTh>Fecha</FlitTh><FlitTh>Resultado</FlitTh><FlitTh>Origen</FlitTh><FlitTh>Destinatarios</FlitTh><FlitTh>Por</FlitTh></FlitTr>
+              <FlitTr><FlitTh>Fecha</FlitTh><FlitTh>Resultado</FlitTh><FlitTh>Soportes</FlitTh><FlitTh>Origen</FlitTh><FlitTh>Destinatarios</FlitTh><FlitTh>Por</FlitTh></FlitTr>
             </thead>
             <tbody>
               {datos.envios.map((e) => {
@@ -128,6 +129,9 @@ export default function SeccionEnvios({ id, tramiteId, idFlit, puedeVer, puedeRe
                       <StatusChip tone={chip.tone}>{chip.texto}</StatusChip>
                       {e.resultado !== 'enviado' && <div className={`mt-0.5 text-xs ${secundario}`}>{e.motivo ?? motivoLargo(e.codigo)}</div>}
                       {e.reemplazoSoportes && <div className={`mt-0.5 text-xs ${secundario}`}>Soporte reemplazado</div>}
+                    </td>
+                    <td className="px-3 py-2 text-xs">
+                      {e.tiposSoporte.length ? listaY(e.tiposSoporte.map((t) => etiquetaTipo(t as TipoSoporteEnvio))) : '—'}
                     </td>
                     <td className="px-3 py-2 text-sm">{ORIGEN_ENVIO[e.origen]}</td>
                     <td className="px-3 py-2 text-xs">
@@ -148,7 +152,7 @@ export default function SeccionEnvios({ id, tramiteId, idFlit, puedeVer, puedeRe
           </FlitTable>
         )}
         {datos.hayMas && <p className={`m-0 text-xs ${secundario}`}>Se muestran los 100 envíos más recientes.</p>}
-        {puedeReenviar && !pausada && !datos.listo && <p className={`m-0 text-xs ${secundario}`}>Para reenviar, el trámite necesita todos sus soportes.</p>}
+        {puedeReenviar && !pausada && !tienePresentes && <p className={`m-0 text-xs ${secundario}`}>Para reenviar, el trámite necesita al menos un soporte presente.</p>}
         {puedeReenviar && !pausada && datos.enCola && datos.envios.length > 0 && <p className={`m-0 text-xs ${secundario}`}>Ya hay un envío en cola para este trámite.</p>}
       </div>
     );

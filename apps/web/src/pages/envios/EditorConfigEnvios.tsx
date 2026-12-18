@@ -7,8 +7,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link } from 'react-router-dom';
 import {
   MAX_LONGITUD_ASUNTO_ENVIO_SOPORTES, LIMITES_ENVIO_SOPORTES, TIPOS_SOPORTE_ENVIO, VARIABLES_ASUNTO_ENVIO_SOPORTES,
-  type ConfigCompaniaEnvioSoportesRespuesta, type EstadoConfigEnvioSoportes, type GuardarConfigEnvioSoportesBody,
-  type OrigenDestinatarioEnvio, type TipoSoporteEnvio, type UsuarioPruebaEnvioSoportes,
+  type ConfigCompaniaEnvioSoportesRespuesta, type EmpaquetadoEnvioSoportes, type EstadoConfigEnvioSoportes,
+  type GuardarConfigEnvioSoportesBody, type OrigenDestinatarioEnvio, type TipoSoporteEnvio, type UsuarioPruebaEnvioSoportes,
 } from '@operaciones/shared-types';
 import GradientButton from '../../components/flit/GradientButton';
 import InlineAlert from '../../components/flit/InlineAlert';
@@ -16,7 +16,8 @@ import FlitComboboxBuscable, { type EstadoBuscable } from '../../components/flit
 import { FlitCard, FlitField, FlitPillButton, FlitTable, FlitTh, FlitTr, flitBtnSecondary, flitInp } from '../../components/flit/flitPageKit';
 import { envioSoportesApi } from '../../lib/api';
 import {
-  ESTADO_CONFIG, conPunto, copyErrorEnvios, correoValido, erroresDeCampo, esConflicto, etiquetaTipo, hora12, listaHoras, partirCorreos,
+  ETIQUETA_EMPAQUETADO_ENVIO, ESTADO_CONFIG, conPunto, copyErrorEnvios, correoValido, erroresDeCampo, esConflicto, etiquetaTipo,
+  hora12, listaHoras, partirCorreos,
 } from '../../components/flito/envios/enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -85,6 +86,7 @@ export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEsta
   const [cc, setCc] = useState((v?.ccLibres ?? []).join(', '));
   const [asunto, setAsunto] = useState(v?.asuntoPlantilla ?? 'Soportes {placa} · {compania}');
   const [horas, setHoras] = useState<number[]>(v?.horas ?? [8]);
+  const [empaquetado, setEmpaquetado] = useState<EmpaquetadoEnvioSoportes>(v?.empaquetadoManualDefecto ?? 'un_correo_por_tramite');
   const [usuarioId, setUsuarioId] = useState<number | null>(v ? v.usuarioPrueba?.id ?? null : usuarioSesionId);
   const [estado, setEstado] = useState<EstadoConfigEnvioSoportes>(v?.estado ?? 'en_prueba');
   const [usuarios, setUsuarios] = useState<UsuarioPruebaEnvioSoportes[] | null>(null);
@@ -149,6 +151,7 @@ export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEsta
       paraLibres,
       ccLibres,
       asuntoPlantilla: asunto.trim(),
+      empaquetadoManualDefecto: empaquetado,
       usuarioPruebaId: usuarioId,
       estado,
     };
@@ -224,8 +227,21 @@ export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEsta
               </label>
             ))}
           </div>
-          <p className={`m-0 text-sm ${secundario}`}>Un correo por trámite con todos estos soportes; si falta alguno, el trámite espera.</p>
+          <p className={`m-0 text-sm ${secundario}`}>En el envío automático se exigen todos; en el manual puedes elegir solo los presentes.</p>
           {errores.soportes && <ErrorCampo id="error-soportes">{errores.soportes}</ErrorCampo>}
+        </fieldset>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-[color:var(--color-text-primary)]">Envío manual por defecto</legend>
+          <fieldset className="m-0 space-y-2 border-0 p-0">
+            {(['un_correo_por_tramite', 'un_correo_varios_tramites'] as const).map((m) => (
+              <label key={m} className="flex cursor-pointer items-start gap-2 text-sm">
+                <input type="radio" name="empaquetado-config" checked={empaquetado === m} onChange={() => cambiar(setEmpaquetado)(m)} className="mt-1" />
+                <span>{ETIQUETA_EMPAQUETADO_ENVIO[m]}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className={`m-0 text-xs ${secundario}`}>Preselección del modal «Enviar soportes» en la bandeja.</p>
         </fieldset>
 
         <fieldset className="space-y-3">

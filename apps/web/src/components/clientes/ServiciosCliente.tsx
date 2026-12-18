@@ -294,8 +294,8 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
 
   return (
     <FlitModal title={`Editar · ${cliente.name}`} icono="empresas" onClose={onClose} wide>
-      <div className="space-y-4">
-        <FlitPillGroup>
+      <div className="min-w-0 space-y-4">
+        <FlitPillGroup role="tablist" label="Sección de la ficha del cliente">
           <FlitPillButton active={pestana === 'servicios'} pressed={pestana === 'servicios'} onClick={() => setPestana('servicios')}><span style={{ textTransform: 'none' }}>Datos y servicios</span></FlitPillButton>
           <FlitPillButton active={pestana === 'fiscales'} pressed={pestana === 'fiscales'} onClick={() => setPestana('fiscales')}><span style={{ textTransform: 'none' }}>Datos fiscales</span></FlitPillButton>
           {veTarifas && <FlitPillButton active={pestana === 'tarifas'} pressed={pestana === 'tarifas'} onClick={() => setPestana('tarifas')}><span style={{ textTransform: 'none' }}>Tarifas</span></FlitPillButton>}
