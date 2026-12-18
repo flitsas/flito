@@ -111,6 +111,14 @@ describe('resolver enlace, procesar y consultas', () => {
     expect(esHostOnedrive('flit.sharepoint.com')).toBe(true);
     expect(esHostOnedrive('sharepoint.com.evil.com')).toBe(false);
   });
+  it('credenciales opcionales: sin ellas OK; con las tres OK; parcial o extra → inválido', () => {
+    const url = 'https://flit.sharepoint.com/:f:/g/x';
+    const cred = { tenantId: 't.contoso', clientId: '11111111-1111-1111-1111-111111111111', clientSecret: 'secreto-app' };
+    expect(resolverEnlaceBodySchema.safeParse({ url }).success).toBe(true);
+    expect(resolverEnlaceBodySchema.safeParse({ url, credenciales: cred }).success).toBe(true);
+    expect(resolverEnlaceBodySchema.safeParse({ url, credenciales: { tenantId: cred.tenantId, clientId: cred.clientId } }).success).toBe(false);
+    expect(resolverEnlaceBodySchema.safeParse({ url, credenciales: { ...cred, extra: 'x' } }).success).toBe(false);
+  });
   it('procesar: fileId obligatorio; concepto opcional derechos|impuestos', () => {
     expect(procesarBodySchema.safeParse({ fileId: 'abc' }).success).toBe(true);
     expect(procesarBodySchema.safeParse({ fileId: 'abc', concepto: 'impuestos' }).success).toBe(true);

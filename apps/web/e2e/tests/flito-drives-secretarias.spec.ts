@@ -163,7 +163,7 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     });
   });
 
-  test('credenciales propias OneDrive: IDs a mano y NO se llama al resolver de colección; tenant + client id + secreto (sin JSON) viajan en el cuerpo, no en la URL (mata: resolver con la identidad global / mezclar formularios)', async ({ page }) => {
+  test('credenciales propias OneDrive: enlace + Resolver envía tenant/client/secret en el cuerpo (sin JSON Google; secreto nunca en la URL) (mata: resolver con identidad global / mezclar formularios)', async ({ page }) => {
     const llamadas = await mockDrives(page, { conexiones: [] });
     await page.goto(RUTA);
     await page.getByRole('button', { name: 'Nueva conexión' }).click();
@@ -174,21 +174,27 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await modal.getByLabel('Credenciales que entrega la secretaría').check();
     await expect(modal.getByLabel('JSON de la cuenta de servicio')).toHaveCount(0);
     await expect(modal.getByLabel('Secreto de cliente')).toHaveAttribute('type', 'password');
-    await expect(modal.getByLabel('Enlace de la carpeta de OneDrive')).toHaveCount(0);
-    await expect(modal.getByText('indica los IDs a mano', { exact: false }).first()).toBeVisible();
-    await modal.getByLabel('ID del drive').fill('drive-9');
-    await modal.getByLabel('ID de la carpeta').fill('item-9');
+    await expect(modal.getByLabel('Enlace de la carpeta de OneDrive')).toBeVisible();
+    await expect(modal.getByText('credenciales de la secretaría', { exact: false }).first()).toBeVisible();
     await modal.getByLabel('Id. de inquilino (tenant)').fill('tenant-1');
     await modal.getByLabel('Id. de aplicación (client id)').fill('client-1');
     await modal.getByLabel('Secreto de cliente').fill(SECRETO_ONEDRIVE);
+    await modal.getByLabel('Enlace de la carpeta de OneDrive').fill('https://tenant.sharepoint.example/carpeta');
+    await modal.getByRole('button', { name: 'Resolver enlace' }).click();
+    await expect(modal.getByText('Carpeta encontrada', { exact: false })).toBeVisible();
+    const resolver = llamadas.find((l) => l.metodo === 'POST' && l.ruta === '/conexiones/resolver-enlace');
+    expect(resolver?.cuerpo).toMatchObject({
+      url: 'https://tenant.sharepoint.example/carpeta',
+      credenciales: { tenantId: 'tenant-1', clientId: 'client-1', clientSecret: SECRETO_ONEDRIVE },
+    });
+    expect(resolver?.ruta.includes(SECRETO_ONEDRIVE)).toBe(false);
     await modal.getByRole('button', { name: 'Guardar conexión' }).click();
     await expect(page.getByText('Conexión guardada.').first()).toBeVisible();
     const post = llamadas.find((l) => l.metodo === 'POST' && l.ruta === '/conexiones');
     expect(post?.cuerpo).toMatchObject({
-      proveedor: 'onedrive', modoAcceso: 'credenciales_propias', onedriveDriveId: 'drive-9', onedriveItemId: 'item-9',
+      proveedor: 'onedrive', modoAcceso: 'credenciales_propias', onedriveDriveId: 'drive-1', onedriveItemId: 'item-1',
       credenciales: { tenantId: 'tenant-1', clientId: 'client-1', clientSecret: SECRETO_ONEDRIVE },
     });
-    expect(llamadas.some((l) => l.ruta === '/conexiones/resolver-enlace')).toBe(false);
     expect(llamadas.some((l) => l.ruta.includes(SECRETO_ONEDRIVE))).toBe(false);
     await expect(page.getByText(SECRETO_ONEDRIVE)).toHaveCount(0);
   });

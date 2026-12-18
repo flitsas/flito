@@ -36,8 +36,11 @@ En la barra de navegación, pulse **Operaciones** y el ítem **Drives y secretar
 2. Pulse **Nueva conexión**. Si es la primera, el botón está en el aviso **Aún no hay conexiones**.
 3. Elija el **Organismo** y el **Proveedor** (Google Drive u OneDrive).
 4. En **Cómo accede FLITO** elija **Identidad de FLITO** o **Credenciales que entrega la secretaría**.
-5. Indique la carpeta. En Google pegue el ID o el enlace. En OneDrive pegue el enlace y pulse **Resolver enlace** (o indique los IDs a mano).
-6. Si eligió credenciales de la secretaría, complete el formulario de su proveedor: en OneDrive, inquilino, aplicación y secreto; en Google, el JSON completo de la cuenta de servicio.
+5. Indique la carpeta.
+   - **Google Drive:** basta pegar el **enlace** de la carpeta o su **ID** (por ejemplo `/drive/folders/…` o `open?id=…`). No hace falta sacar IDs en Graph Explorer ni en otra herramienta.
+   - **OneDrive con identidad de FLITO:** pegue el enlace y pulse **Resolver enlace** (o indique los IDs a mano).
+   - **OneDrive con credenciales de la secretaría:** complete inquilino, aplicación y secreto; pegue el enlace y pulse **Resolver enlace** (FLITO usa esas credenciales para resolver). También puede indicar los IDs a mano.
+6. Si eligió credenciales de la secretaría y el proveedor es **Google**, pegue el JSON completo de la cuenta de servicio.
 7. Pulse **Guardar conexión**. FLITO prueba el acceso enseguida.
 
 > [!IMPORTANTE]

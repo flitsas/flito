@@ -75,20 +75,38 @@ export default function ModalConexion({ conexion, onClose, onGuardada, onNoDispo
     setErrores((e) => ({ ...e, tenantId: undefined, clientId: undefined, clientSecret: undefined, credencialesJson: undefined }));
   };
 
-  // Alta con credenciales propias: el resolver de colección solo usa la identidad global, así que no se llama.
-  const resolverSoloManual = !edicion && f.modoAcceso === 'credenciales_propias';
+  const propiasAlta = !edicion && f.modoAcceso === 'credenciales_propias';
+
   /** Devuelve los IDs resueltos (ya aplicados al formulario) o `null` si no se pudo. */
   const resolverEnlace = async (): Promise<Partial<FormConexion> | null> => {
     if (f.enlace.trim() === '') { setErrorEnlace('Pega el enlace de la carpeta de OneDrive.'); return null; }
-    if (resolverSoloManual) {
-      // Con credenciales propias la identidad de FLITO no ve la carpeta: el enlace no se puede resolver antes de guardar.
-      setErrorEnlace('Con credenciales de la secretaría no se puede resolver el enlace antes de guardar. Indica los IDs a mano.');
-      setVerIds(true);
-      return null;
+    // Alta propias: el backend necesita tenant/client/secret en el cuerpo (nunca en URL).
+    if (propiasAlta) {
+      const faltaTenant = f.tenantId.trim() === '';
+      const faltaClient = f.clientId.trim() === '';
+      const faltaSecret = f.clientSecret.trim() === '';
+      if (faltaTenant || faltaClient || faltaSecret) {
+        setErrorEnlace('Completa el inquilino, la aplicación y el secreto de la secretaría antes de resolver el enlace.');
+        setErrores((e) => ({
+          ...e,
+          tenantId: faltaTenant ? 'Indica el identificador del inquilino.' : e.tenantId,
+          clientId: faltaClient ? 'Indica el identificador de la aplicación.' : e.clientId,
+          clientSecret: faltaSecret ? 'Indica el secreto de cliente.' : e.clientSecret,
+        }));
+        return null;
+      }
     }
     setResolviendo(true); setErrorEnlace(null); setCarpetaHallada(null);
     try {
-      const r = await (conexion ? drivesSecretariasApi.resolverEnlaceDe(conexion.id, f.enlace.trim()) : drivesSecretariasApi.resolverEnlace(f.enlace.trim()));
+      const url = f.enlace.trim();
+      const r = conexion
+        ? await drivesSecretariasApi.resolverEnlaceDe(conexion.id, url)
+        : await drivesSecretariasApi.resolverEnlace(
+          url,
+          propiasAlta
+            ? { tenantId: f.tenantId.trim(), clientId: f.clientId.trim(), clientSecret: f.clientSecret }
+            : undefined,
+        );
       const ids = { siteId: r.siteId ?? '', driveId: r.driveId, itemId: r.itemId, webUrl: r.webUrl };
       setF((x) => ({ ...x, ...ids }));
       setErrores((e) => ({ ...e, driveId: undefined, itemId: undefined }));
@@ -106,9 +124,9 @@ export default function ModalConexion({ conexion, onClose, onGuardada, onNoDispo
     ev.preventDefault();
     if (guardando) return;
     setErrorServidor(null);
-    // OneDrive con enlace pegado y sin IDs: se resuelve antes de validar (UX §2.11).
+    // OneDrive con enlace pegado y sin IDs: se resuelve antes de validar (también en alta propias, con credenciales en el cuerpo).
     let actual = f;
-    if (f.proveedor === 'onedrive' && f.enlace.trim() !== '' && f.driveId.trim() === '' && !resolverSoloManual) {
+    if (f.proveedor === 'onedrive' && f.enlace.trim() !== '' && f.driveId.trim() === '') {
       const ids = await resolverEnlace();
       if (!ids) return;
       actual = { ...f, ...ids };
@@ -174,17 +192,18 @@ export default function ModalConexion({ conexion, onClose, onGuardada, onNoDispo
 
         {f.proveedor === 'google' ? (
           <Campo id={idc('carpeta')} etiqueta="Carpeta de Google Drive" error={errores.carpeta}
-            ayuda="Pega el ID o el enlace de la carpeta. Debe estar compartida con la cuenta que usará FLITO.">
+            ayuda="Basta pegar el enlace de la carpeta o su ID; FLITO lo reconoce solo. Debe estar compartida con la cuenta que usará FLITO.">
             <input id={idc('carpeta')} className={flitInp} value={f.carpetaGoogle} disabled={guardando} autoComplete="off" spellCheck={false}
               onChange={(e) => { set('carpetaGoogle', e.target.value); setErrores((x) => ({ ...x, carpeta: undefined })); }}
               aria-invalid={errores.carpeta ? true : undefined} aria-describedby={errores.carpeta ? idc('carpeta-error') : idc('carpeta-ayuda')} />
           </Campo>
         ) : (
           <div className="flex flex-col gap-3">
-            {resolverSoloManual ? (
-              <InlineAlert tono="info">Con credenciales de la secretaría indica los IDs a mano; tras guardar podrás resolver el enlace desde Editar.</InlineAlert>
-            ) : (
-              <>
+            {propiasAlta && (
+              <InlineAlert tono="info">
+                Pega el enlace de la carpeta y resuélvelo con las credenciales de la secretaría (inquilino, aplicación y secreto). También puedes indicar los IDs a mano.
+              </InlineAlert>
+            )}
             <Campo id={idc('enlace')} etiqueta="Enlace de la carpeta de OneDrive" error={errorEnlace ?? undefined}
               ayuda={carpetaHallada ? `Carpeta encontrada: ${carpetaHallada}.` : 'Pega el enlace de la carpeta compartida y resuélvelo; también puedes indicar los IDs a mano.'}>
               <div className="flex flex-wrap gap-2">
@@ -198,9 +217,7 @@ export default function ModalConexion({ conexion, onClose, onGuardada, onNoDispo
                 {verIds ? 'Ocultar IDs' : 'Indicar los IDs a mano'}
               </button>
             </div>
-              </>
-            )}
-            {(verIds || resolverSoloManual) && (
+            {verIds && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Campo id={idc('driveId')} etiqueta="ID del drive" error={errores.driveId}>
                   <input id={idc('driveId')} className={flitInp} value={f.driveId} disabled={guardando} autoComplete="off" spellCheck={false}
