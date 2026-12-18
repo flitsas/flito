@@ -285,16 +285,17 @@ describe('bandeja — segmentos tiene / falta / enviado (bloque 4)', () => {
   const fila = (over: Record<string, unknown>) => ({
     tramite_id: TRAMITE, id_flit: 'FL2-1', tipo_tramite: 'Traspaso', plate_complete: 'ZZA101', compania_id: 7,
     compania_nombre: 'Demo', estado_config: 'activa', estado_soat: 'tiene', estado_impuesto: 'falta',
-    estado_derecho_transito: null, sin_correo_comprador: false, en_cola_desde: null, proximo_intento_en: null,
-    ue_fecha: null, segmento: 'faltan', ...over,
+    estado_derecho_transito: 'falta', sin_correo_comprador: false, en_cola_desde: null, proximo_intento_en: null,
+    ue_fecha: null, segmento: 'por_enviar', ...over,
   });
-  it('arma el DTO: un chip por tipo pedido (el no pedido no aparece), segmento y último envío, sin correos', async () => {
+  it('arma el DTO: chip por cada tipo del catálogo (no de la config), segmento y último envío, sin correos', async () => {
     executeMock
       .mockResolvedValueOnce([{ segmento: 'faltan', n: 3 }, { segmento: 'enviado', n: 2 }, { segmento: 'por_enviar', n: 1 }])
       .mockResolvedValueOnce([
         fila({}),
         fila({
-          estado_impuesto: 'tiene', segmento: 'enviado', ue_fecha: '2026-12-09T13:02:00Z', ue_resultado: 'enviado',
+          estado_impuesto: 'tiene', estado_derecho_transito: 'tiene', segmento: 'enviado',
+          ue_fecha: '2026-12-09T13:02:00Z', ue_resultado: 'enviado',
           ue_origen: 'reenvio', ue_modo: 'real', ue_codigo: 'enviado', ue_por_id: 4, ue_por_nombre: 'Ana Pérez',
           ue_reemplazo: false,
         }),
@@ -308,10 +309,16 @@ describe('bandeja — segmentos tiene / falta / enviado (bloque 4)', () => {
     expect(r.conteos).toEqual({ por_enviar: 1, faltan: 3, en_cola: 0, enviado: 2, con_problema: 0, todos: 6 });
     expect(r.total).toBe(6);
     expect(r.hayConfiguradas).toBe(true);
-    expect(r.filas[0].soportes).toEqual([{ tipo: 'soat', estado: 'tiene' }, { tipo: 'impuesto', estado: 'falta' }]);
-    expect(r.filas[0].segmento).toBe('faltan');
+    // Catálogo completo: soat tiene → listo manual (por_enviar) aunque falten impuesto/derecho.
+    expect(r.filas[0].soportes).toEqual([
+      { tipo: 'soat', estado: 'tiene' }, { tipo: 'impuesto', estado: 'falta' }, { tipo: 'derecho_transito', estado: 'falta' },
+    ]);
+    expect(r.filas[0].segmento).toBe('por_enviar');
     expect(r.filas[1]).toMatchObject({
-      segmento: 'enviado', soportes: [{ tipo: 'soat', estado: 'tiene' }, { tipo: 'impuesto', estado: 'tiene' }],
+      segmento: 'enviado',
+      soportes: [
+        { tipo: 'soat', estado: 'tiene' }, { tipo: 'impuesto', estado: 'tiene' }, { tipo: 'derecho_transito', estado: 'tiene' },
+      ],
       ultimoEnvio: {
         resultado: 'enviado', origen: 'reenvio', modo: 'real', reemplazoSoportes: false, solicitadoPor: { id: 4, nombre: 'Ana Pérez' },
       },
@@ -344,11 +351,13 @@ describe('bandeja — segmentos tiene / falta / enviado (bloque 4)', () => {
     expect(params).toContain('%ZZ\\%A%');
     expect(params).toEqual(expect.arrayContaining(['enviado', 10, 10]));
   });
-  it('mismas reglas que la elegibilidad: tipos según la config de la fila, formato PDF/JPEG/PNG y firma sha256', () => {
+  it('Bug #15151: catálogo completo (no c.tipos_soporte), listo = OR de presentes, formato PDF/JPEG/PNG y firma sha256', () => {
     const { sql: texto } = new PgDialect().sqlToQuery(bandeja.sentenciaConteosBandeja({}));
-    expect(texto).toContain("'soat' = ANY(c.tipos_soporte)");
+    expect(texto).not.toContain("'soat' = ANY(c.tipos_soporte)");
     expect(texto).toContain("IN ('application/pdf', 'image/jpeg', 'image/png')");
-    expect(texto).toContain("encode(sha256(convert_to(concat_ws('|', CASE WHEN 'derecho_transito' = ANY(c.tipos_soporte)");
+    // Listo manual: al menos un tipo presente (OR), no «todos los de la config» (AND).
+    expect(texto).toMatch(/\(so\.id IS NOT NULL AND .+\) OR \(im\.id IS NOT NULL AND .+\) OR \(de\.id IS NOT NULL AND/);
+    expect(texto).toContain("encode(sha256(convert_to(concat_ws('|', CASE WHEN (de.id IS NOT NULL");
     expect(texto).toContain('c.vigente_hasta IS NULL');
   });
 });
