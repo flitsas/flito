@@ -1,23 +1,20 @@
-// Épica #14712, bloque 5 — confirmación de «Reenviar soportes» (UX §4.3). La usan la sección «Envíos» del detalle del
-// trámite (con los destinatarios ya cargados) y el ⋮ de la bandeja (los pide aquí si el usuario puede ver el registro:
-// los correos son PII y solo salen de `GET …/tramites/:id/envios`, que registra la lectura).
+// Épica #14712, bloque 5 — confirmación de «Reenviar soportes». Bug #15151: tipos presentes y Para/CC editables.
 import { useEffect, useState } from 'react';
-import type { EnviosTramiteEnvioSoportesRespuesta } from '@operaciones/shared-types';
+import type { EnviosTramiteEnvioSoportesRespuesta, TipoSoporteEnvio } from '@operaciones/shared-types';
 import FlitModal from '../../flit/FlitModal';
 import GradientButton from '../../flit/GradientButton';
 import InlineAlert from '../../flit/InlineAlert';
 import { toastOk } from '../../flit/ToastFlito';
 import { envioSoportesApi } from '../../../lib/api';
-import { copyErrorEnvios, etiquetaTipo, listaY } from './enviosUi';
+import FormularioOpcionesEnvio, { validarOpcionesManual } from './FormularioOpcionesEnvio';
+import { copyErrorEnvios, destinatariosBodyEnvio, tiposPresentes } from './enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
-const caja = 'rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm';
 
 export default function ModalReenviar({ tramiteId, idFlit, placa, datos, puedeVerDestinatarios, onClose, onHecho }: {
   tramiteId: string;
   idFlit: string | null;
   placa: string | null;
-  /** Registro ya cargado (detalle). Sin él, se pide si `puedeVerDestinatarios`. */
   datos?: EnviosTramiteEnvioSoportesRespuesta | null;
   puedeVerDestinatarios: boolean;
   onClose: () => void;
@@ -26,19 +23,48 @@ export default function ModalReenviar({ tramiteId, idFlit, placa, datos, puedeVe
   const [registro, setRegistro] = useState<EnviosTramiteEnvioSoportesRespuesta | null>(datos ?? null);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorVal, setErrorVal] = useState<string | null>(null);
+  const tiposDisp = tiposPresentes(registro?.soportes ?? []);
+  const [tiposSel, setTiposSel] = useState<TipoSoporteEnvio[]>(tiposDisp);
+  const dest = registro?.destinatariosActuales ?? null;
+  const soloPrueba = !!dest?.soloPrueba;
+  const [paraTexto, setParaTexto] = useState('');
+  const [ccTexto, setCcTexto] = useState('');
 
   useEffect(() => {
     if (datos || !puedeVerDestinatarios) return;
     let vivo = true;
-    envioSoportesApi.enviosTramite(tramiteId).then((r) => { if (vivo) setRegistro(r); }).catch(() => { /* sin destinatarios: copy general */ });
+    envioSoportesApi.enviosTramite(tramiteId).then((r) => { if (vivo) setRegistro(r); }).catch(() => { /* sin destinatarios */ });
     return () => { vivo = false; };
   }, [tramiteId, datos, puedeVerDestinatarios]);
 
+  useEffect(() => {
+    const t = tiposPresentes(registro?.soportes ?? []);
+    setTiposSel(t);
+    const d = registro?.destinatariosActuales;
+    if (d && !d.soloPrueba) {
+      setParaTexto(d.para.join(', '));
+      setCcTexto(d.cc.join(', '));
+    }
+  }, [registro]);
+
   const reenviar = async () => {
+    const err = validarOpcionesManual({
+      tiposSeleccionados: tiposSel,
+      paraTexto,
+      ccTexto,
+      exigeDestinatarios: puedeVerDestinatarios && !soloPrueba,
+    });
+    if (err) { setErrorVal(err); return; }
     setEnviando(true);
     setError(null);
+    setErrorVal(null);
     try {
-      await envioSoportesApi.reenviar(tramiteId);
+      await envioSoportesApi.reenviar({
+        tramiteId,
+        tiposSoporte: tiposSel,
+        ...(soloPrueba ? {} : destinatariosBodyEnvio(paraTexto, ccTexto)),
+      });
       toastOk(`Reenvío de ${placa ?? idFlit ?? 'el trámite'} en cola.`);
       onHecho();
     } catch (e) {
@@ -47,33 +73,47 @@ export default function ModalReenviar({ tramiteId, idFlit, placa, datos, puedeVe
     }
   };
 
-  const dest = registro?.destinatariosActuales ?? null;
-  const tipos = registro?.config?.tiposSoporte.map(etiquetaTipo) ?? [];
   const nombre = idFlit ?? 'este trámite';
 
   return (
     <FlitModal title="Reenviar soportes" icono="correo" onClose={onClose} cierreBloqueado={enviando}>
       <div className="space-y-4">
         <p className="m-0 text-base">
-          Se envía otra vez el correo de <strong className="tabular-nums">{nombre}</strong>{placa ? ` (${placa})` : ''} con sus
-          soportes vigentes{tipos.length ? ` (${listaY(tipos)})` : ''} a los destinatarios <strong>actuales</strong> de la configuración
-          {dest ? ':' : '.'}
+          Se envía otra vez el correo de <strong className="tabular-nums">{nombre}</strong>{placa ? ` (${placa})` : ''} con los soportes que elijas
+          {soloPrueba ? ' al usuario de prueba' : ' a los destinatarios que indiques'}.
         </p>
-        {dest && (dest.soloPrueba ? (
-          <p className={`m-0 ${caja}`}>
-            En prueba: sale solo al usuario de prueba, <span className="break-all">{dest.para.join(', ')}</span>, con «[PRUEBA]» en el asunto.
+        {soloPrueba && dest && (
+          <p className={`m-0 text-sm ${secundario}`}>
+            En prueba: sale solo a <span className="break-all">{dest.para.join(', ')}</span>, con «[PRUEBA]» en el asunto.
           </p>
+        )}
+        {tiposDisp.length > 0 ? (
+          <FormularioOpcionesEnvio
+            tiposDisponibles={tiposDisp}
+            tiposSeleccionados={tiposSel}
+            onTipos={setTiposSel}
+            paraTexto={paraTexto}
+            onPara={setParaTexto}
+            ccTexto={ccTexto}
+            onCc={setCcTexto}
+            muestraEmpaquetado={false}
+            empaquetado="un_correo_por_tramite"
+            onEmpaquetado={() => {}}
+            ocultarDestinatarios={!puedeVerDestinatarios || soloPrueba}
+          />
         ) : (
-          <ul className="m-0 list-none space-y-2 p-0" aria-label="Destinatarios del reenvío">
-            <li className={caja}>Para: <span className="break-all">{dest.para.join(', ') || 'nadie'}</span></li>
-            {dest.cc.length > 0 && <li className={caja}>CC: <span className="break-all">{dest.cc.join(', ')}</span></li>}
-          </ul>
-        ))}
-        {!dest && <p className={`m-0 text-sm ${secundario}`}>Para y CC salen de la configuración vigente de su compañía.</p>}
-        {error && <InlineAlert tono="danger"><p className="m-0">{error}</p></InlineAlert>}
+          <InlineAlert tono="warn"><p className="m-0">No hay soportes presentes para reenviar.</p></InlineAlert>
+        )}
+        {!dest && puedeVerDestinatarios && !soloPrueba && (
+          <p className={`m-0 text-sm ${secundario}`} role="status">Cargando destinatarios actuales…</p>
+        )}
+        {!puedeVerDestinatarios && !soloPrueba && (
+          <p className={`m-0 text-sm ${secundario}`}>Para y CC salen de la configuración vigente de su compañía.</p>
+        )}
+        {(error || errorVal) && <InlineAlert tono="danger"><p className="m-0">{error ?? errorVal}</p></InlineAlert>}
         <div className="flex flex-wrap justify-end gap-2">
           <GradientButton variant="secondary" onClick={onClose} disabled={enviando}>Cancelar</GradientButton>
-          <GradientButton onClick={reenviar} disabled={enviando}>{enviando ? 'Reenviando…' : 'Reenviar'}</GradientButton>
+          <GradientButton onClick={reenviar} disabled={enviando || tiposDisp.length === 0}>{enviando ? 'Reenviando…' : 'Reenviar'}</GradientButton>
         </div>
       </div>
     </FlitModal>

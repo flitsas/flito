@@ -69,6 +69,32 @@ export function renderCuerpo(
   ].filter(Boolean).join('\n');
 }
 
+/** Cuerpo cuando un solo correo lleva soportes de varios trámites (envío manual agrupado). */
+export function renderCuerpoVariosTramites(
+  bloques: ReadonlyArray<{
+    placa: string | null;
+    adjuntos: ReadonlyArray<{ tipo: TipoSoporteEnvio; nombre: string }>;
+  }>,
+  prueba: boolean,
+): string {
+  const avisoPrueba = prueba
+    ? '<p><strong>Envío de prueba:</strong> este correo no se ha enviado al cliente.</p>'
+    : '';
+  const secciones = bloques.map((b) => {
+    const placaHtml = b.placa ? ` del vehículo de placa <strong>${escapeHtml(b.placa)}</strong>` : '';
+    const items = b.adjuntos
+      .map((a) => `<li>${escapeHtml(ETIQUETA_TIPO_SOPORTE_ENVIO[a.tipo] ?? a.tipo)}: ${escapeHtml(a.nombre)}</li>`)
+      .join('');
+    return `<p>Adjuntamos los soportes del trámite${placaHtml}:</p><ul>${items}</ul>`;
+  }).join('\n');
+  return [
+    avisoPrueba,
+    '<p>Buen día:</p>',
+    secciones,
+    '<p>Este correo se envía automáticamente desde FLITO; por favor no responda a esta dirección.</p>',
+  ].filter(Boolean).join('\n');
+}
+
 export interface EstadoAdjuntos {
   excedeTope: boolean;
   errorS3: boolean;

@@ -1,8 +1,8 @@
 // Épica #14712 (ADR-0060 + delta de bloques 1–2) — contrato del envío automático de soportes por correo. Módulo PURO:
 // lo consumen API y web. HTTP en `/api/flito/envio-soportes` (cada ruta exige su función):
-//   POST /probar                { companiaId, tramiteId }   → 200 `ProbarEnvioSoportesRespuesta` | 502 si el SMTP falló
+//   POST /probar                { companiaId, tramiteId, tiposSoporte? } → 200 `ProbarEnvioSoportesRespuesta` | 502
 //                                 El destino es SIEMPRE el usuario de prueba guardado en la config (anti-relé).
-//   POST /enviar                { companiaId, tramiteIds ≤ 100 } → 202 `EnviarSoportesRespuesta`
+//   POST /enviar                `EnviarSoportesBody` → 202 `EnviarSoportesRespuesta`
 //                                 Con la config `en_prueba` también va SOLO al usuario de prueba, con «[PRUEBA]», y
 //                                 no cuenta como enviado al cliente (registro `modo='prueba'`).
 //   GET  /avisos?companiaId&limite≤100 → 200 `AvisosEnvioSoportesRespuesta`
@@ -98,6 +98,31 @@ export type OrigenDestinatarioEnvio = (typeof ORIGENES_DESTINATARIO_ENVIO)[numbe
 /** Formatos de soporte que se adjuntan (y cuentan como presentes): PDF, JPEG y PNG. Otro formato = falta. */
 export const CONTENT_TYPES_ADJUNTO_ENVIO_SOPORTES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 
+/** TL-10 (default) u opción de agrupar N trámites en un solo correo (solo envío manual). */
+export const EMPAQUETADOS_ENVIO_SOPORTES = ['un_correo_por_tramite', 'un_correo_varios_tramites'] as const;
+export type EmpaquetadoEnvioSoportes = (typeof EMPAQUETADOS_ENVIO_SOPORTES)[number];
+
+/** Plantilla mínima cuando no hay config de automatización (solo envío manual real). */
+export const ASUNTO_MANUAL_SIN_CONFIG_ENVIO_SOPORTES = 'Soportes {placa}';
+
+export interface EnviarSoportesBody {
+  companiaId: number;
+  tramiteIds: string[];
+  /** Subconjunto de tipos presentes en cada trámite; ≥1 (el modal manda pills). */
+  tiposSoporte: TipoSoporteEnvio[];
+  /** Para del correo (elegibles de ficha o escritos). Obligatorio sin config abierta en `activa`. */
+  para?: string[];
+  cc?: string[];
+  empaquetado?: EmpaquetadoEnvioSoportes;
+}
+
+export interface ProbarEnvioSoportesBody {
+  companiaId: number;
+  tramiteId: string;
+  /** Si se omite, se usan los tipos de la config abierta (requiere config). */
+  tiposSoporte?: TipoSoporteEnvio[];
+}
+
 export const LIMITES_ENVIO_SOPORTES = {
   maxIntentos: 5,
   /** Tope agregado de los adjuntos de un correo (25 MB). */
@@ -179,6 +204,8 @@ export interface ConfigEnvioSoportesDto {
   paraLibres: string[];
   ccLibres: string[];
   asuntoPlantilla: string;
+  /** Default del modal de envío manual (`un_correo_por_tramite`). */
+  empaquetadoManualDefecto: EmpaquetadoEnvioSoportes;
   usuarioPrueba: UsuarioPruebaEnvioSoportes | null;
   elegibleDesde: string;
   vigenteDesde: string;
@@ -208,6 +235,7 @@ export interface GuardarConfigEnvioSoportesBody {
   paraLibres: string[];
   ccLibres: string[];
   asuntoPlantilla: string;
+  empaquetadoManualDefecto?: EmpaquetadoEnvioSoportes;
   usuarioPruebaId: number | null;
   /** Omitido: conserva el de la vigente (nueva = `en_prueba`). Una config nueva no puede nacer `activa`/`pausada` (422). */
   estado?: EstadoConfigEnvioSoportes;
@@ -220,7 +248,7 @@ export interface CambiarEstadoConfigEnvioSoportesBody {
 }
 
 export type CampoConfigEnvioSoportes =
-  | 'estado' | 'tiposSoporte' | 'horas' | 'para' | 'cc' | 'asuntoPlantilla' | 'usuarioPrueba';
+  | 'estado' | 'tiposSoporte' | 'horas' | 'para' | 'cc' | 'asuntoPlantilla' | 'empaquetadoManualDefecto' | 'usuarioPrueba';
 
 export interface VersionHistorialConfigEnvioSoportes {
   version: ConfigEnvioSoportesDto;
@@ -371,6 +399,9 @@ export interface EnviosTramiteEnvioSoportesRespuesta {
 
 export interface ReenviarSoportesBody {
   tramiteId: string;
+  tiposSoporte?: TipoSoporteEnvio[];
+  para?: string[];
+  cc?: string[];
 }
 
 export interface ReenviarSoportesRespuesta {

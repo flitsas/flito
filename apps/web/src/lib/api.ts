@@ -23,9 +23,9 @@ import type {
 import type {
   AvisosEnvioSoportesRespuesta, BandejaEnvioSoportesRespuesta, BuscarBandejaEnvioSoportesBody,
   CambiarEstadoConfigEnvioSoportesBody, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
-  CorreosCompaniaEnvioSoportesRespuesta, EnviarSoportesRespuesta, EnviosTramiteEnvioSoportesRespuesta,
-  GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta, ProbarEnvioSoportesRespuesta,
-  ReenviarSoportesRespuesta, UsuariosPruebaEnvioSoportesRespuesta,
+  CorreosCompaniaEnvioSoportesRespuesta, EnviarSoportesBody, EnviarSoportesRespuesta, EnviosTramiteEnvioSoportesRespuesta,
+  GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta, ProbarEnvioSoportesBody, ProbarEnvioSoportesRespuesta,
+  ReenviarSoportesBody, ReenviarSoportesRespuesta, UsuariosPruebaEnvioSoportesRespuesta,
 } from '@operaciones/shared-types';
 
 const BASE = '/api';
@@ -958,11 +958,9 @@ export const envioSoportesApi = {
     api.post<BandejaEnvioSoportesRespuesta>(`${ENVIOS}/bandeja/buscar`, filtros),
   avisos: () => api.get<AvisosEnvioSoportesRespuesta>(`${ENVIOS}/avisos`),
   reconocerAviso: (id: string) => api.post<void>(`${ENVIOS}/avisos/${encodeURIComponent(id)}/reconocer`),
-  enviar: (companiaId: number, tramiteIds: string[]) =>
-    api.post<EnviarSoportesRespuesta>(`${ENVIOS}/enviar`, { companiaId, tramiteIds }),
-  probar: (companiaId: number, tramiteId: string) =>
-    api.post<ProbarEnvioSoportesRespuesta>(`${ENVIOS}/probar`, { companiaId, tramiteId }),
-  reenviar: (tramiteId: string) => api.post<ReenviarSoportesRespuesta>(`${ENVIOS}/reenviar`, { tramiteId }),
+  enviar: (body: EnviarSoportesBody) => api.post<EnviarSoportesRespuesta>(`${ENVIOS}/enviar`, body),
+  probar: (body: ProbarEnvioSoportesBody) => api.post<ProbarEnvioSoportesRespuesta>(`${ENVIOS}/probar`, body),
+  reenviar: (body: ReenviarSoportesBody) => api.post<ReenviarSoportesRespuesta>(`${ENVIOS}/reenviar`, body),
   enviosTramite: (tramiteId: string) =>
     api.get<EnviosTramiteEnvioSoportesRespuesta>(`${ENVIOS}/tramites/${encodeURIComponent(tramiteId)}/envios`),
   companias: () => api.get<CompaniasConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/companias`),

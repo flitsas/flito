@@ -51,6 +51,7 @@ export function aConfigDto(c: ConfigEnvioSoportes, gente: Map<number, PersonaCon
     paraLibres: [...(c.paraLibres ?? [])],
     ccLibres: [...(c.ccLibres ?? [])],
     asuntoPlantilla: c.asuntoPlantilla,
+    empaquetadoManualDefecto: c.empaquetadoManualDefecto ?? 'un_correo_por_tramite',
     usuarioPrueba,
     elegibleDesde: iso(c.elegibleDesde)!,
     vigenteDesde: iso(c.vigenteDesde)!,
@@ -109,6 +110,7 @@ export function datosDesdeBody(b: BodyGuardarConfig): DatosConfigEnvioSoportes {
     paraLibres: [...b.paraLibres],
     ccLibres: [...b.ccLibres],
     asuntoPlantilla: b.asuntoPlantilla,
+    empaquetadoManualDefecto: b.empaquetadoManualDefecto ?? 'un_correo_por_tramite',
     usuarioPruebaId: b.usuarioPruebaId,
   };
 }
@@ -163,6 +165,7 @@ export async function cambiarEstadoConfig(entrada: {
         paraLibres: abierta.paraLibres,
         ccLibres: abierta.ccLibres,
         asuntoPlantilla: abierta.asuntoPlantilla,
+        empaquetadoManualDefecto: abierta.empaquetadoManualDefecto,
         usuarioPruebaId: abierta.usuarioPruebaId,
       },
     });
@@ -185,6 +188,9 @@ export function camposCambiados(previa: ConfigEnvioSoportes, actual: ConfigEnvio
   if (!mismoConjunto(previa.paraOrigenes, actual.paraOrigenes) || !mismoConjunto(previa.paraLibres, actual.paraLibres)) cambios.push('para');
   if (!mismoConjunto(previa.ccOrigenes, actual.ccOrigenes) || !mismoConjunto(previa.ccLibres, actual.ccLibres)) cambios.push('cc');
   if (previa.asuntoPlantilla !== actual.asuntoPlantilla) cambios.push('asuntoPlantilla');
+  if ((previa.empaquetadoManualDefecto ?? 'un_correo_por_tramite') !== (actual.empaquetadoManualDefecto ?? 'un_correo_por_tramite')) {
+    cambios.push('empaquetadoManualDefecto');
+  }
   if ((previa.usuarioPruebaId ?? null) !== (actual.usuarioPruebaId ?? null)) cambios.push('usuarioPrueba');
   return cambios;
 }

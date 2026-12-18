@@ -1,15 +1,14 @@
-// Épica #14712 (bloque 4) — bandeja de envíos (UX §2): un trámite por fila de las compañías con config abierta, con
-// qué soportes tiene o le faltan SEGÚN la config de su compañía, si ya se envió y el último resultado. Filtros en el
-// body (placa / ID FLIT no van en la query, AGENTS.md §14). Sin correos en la respuesta: del comprador solo el
-// booleano «sin correo» (la lectura de la columna se registra en `pii_access_log` desde la ruta).
+// Épica #14712 (bloque 4) + Bug #15151 — bandeja de envíos (UX §2): un trámite por fila de las compañías con
+// config abierta. Los estados de soporte son del CATÁLOGO completo (presentes), no de `c.tipos_soporte`: la
+// config solo manda el automático; el manual elige ≥1 tipo presente. Filtros en el body (placa / ID FLIT no van
+// en la query, AGENTS.md §14). Sin correos en la respuesta: del comprador solo el booleano «sin correo».
 //
-// Reglas: las de `.elegibilidad.ts` (mapeo tipo→padre, vigencia, formato, firma) en su variante «según la config de
-// la fila» — no se duplican. Segmentos mutuamente excluyentes, en este orden (shared-types):
+// Segmentos mutuamente excluyentes, en este orden (shared-types):
 //   en_cola       hay fila `pendiente` en el outbox
 //   con_problema  el último resultado (sin contar «Probar envío») fue error u omitido
-//   enviado       hay un envío REAL con la firma de los soportes vigentes (una prueba no cuenta; firma nueva = por enviar)
-//   faltan        no está listo (falta un tipo pedido o no es PDF/JPEG/PNG)
-//   por_enviar    el resto (listo y sin envío real con estos soportes)
+//   enviado       hay un envío REAL con la firma de los soportes PRESENTES (prueba no cuenta; firma nueva = por enviar)
+//   faltan        ningún tipo del catálogo está listo (sin PDF/JPEG/PNG presente)
+//   por_enviar    ≥1 soporte presente y sin envío real con esa firma
 // El último envío lleva `reemplazoSoportes` (`reemplazoSoportesSql`): salió solo porque cambió un soporte ya enviado.
 import { sql, type SQL } from 'drizzle-orm';
 import {
@@ -18,12 +17,10 @@ import {
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
-  estadosSoporteSegunConfigSql, filasDe, firmaSegunConfigSql, lateralesSoportesSegunConfig, listoSegunConfigSql,
+  estadosSoporteCatalogoSql, filasDe, firmaPresentesSql, lateralesSoportesCatalogo, listoManualSql,
   reemplazoSoportesSql,
 } from './flito-envio-soportes.elegibilidad.js';
 import type { BodyBuscarBandeja } from './flito-envio-soportes.esquemas.js';
-
-const TIPOS_CONFIG = 'c.tipos_soporte';
 
 /** Columna SQL del estado de cada tipo (`estado_soat`, …); el nombre sale del catálogo del código. */
 const columnaEstado = (tipo: TipoSoporteEnvio): string => `estado_${tipo}`;
@@ -35,7 +32,7 @@ export function patronContiene(texto: string): string {
 
 /** CTE `seg`: una fila por trámite con sus estados y su segmento, con los filtros que no son de segmento. */
 export function sentenciaBaseBandeja(f: Omit<BodyBuscarBandeja, 'pagina' | 'tamano' | 'segmento'>): SQL {
-  const estados = estadosSoporteSegunConfigSql(TIPOS_CONFIG)
+  const estados = estadosSoporteCatalogoSql()
     .map(({ tipo, sql: s }) => sql`${s} AS ${sql.raw(columnaEstado(tipo))}`);
   const filtrosBase: SQL[] = [];
   if (f.companiaId) filtrosBase.push(sql`t.compania_id = ${f.companiaId}`);
@@ -52,8 +49,8 @@ export function sentenciaBaseBandeja(f: Omit<BodyBuscarBandeja, 'pagina' | 'tama
       SELECT t.id AS tramite_id, t.id_flit, t.tipo_tramite, t.plate_complete, t.compania_id, t.created_at,
              cl.name AS compania_nombre, c.estado AS estado_config,
              ${sql.join(estados, sql`, `)},
-             ${listoSegunConfigSql(TIPOS_CONFIG)} AS listo,
-             ${firmaSegunConfigSql(TIPOS_CONFIG)} AS firma,
+             ${listoManualSql()} AS listo,
+             ${firmaPresentesSql()} AS firma,
              (('comprador' = ANY(c.para_origenes) OR 'comprador' = ANY(c.cc_origenes))
                AND (cpr.correo IS NULL OR position('@' IN cpr.correo) = 0)) AS sin_correo_comprador,
              oc.created_at AS en_cola_desde, oc.proximo_intento_en,
@@ -62,7 +59,7 @@ export function sentenciaBaseBandeja(f: Omit<BodyBuscarBandeja, 'pagina' | 'tama
              ur.reemplazo AS ue_reemplazo
         FROM flito_tramites t
         JOIN flito_envio_soportes_config c ON c.compania_id = t.compania_id AND c.vigente_hasta IS NULL
-        JOIN clients cl ON cl.id = t.compania_id${lateralesSoportesSegunConfig(TIPOS_CONFIG)}
+        JOIN clients cl ON cl.id = t.compania_id${lateralesSoportesCatalogo()}
         LEFT JOIN LATERAL (
           SELECT cp.correo FROM flito_compradores cp WHERE cp.tramite_id = t.id ORDER BY cp.orden, cp.id LIMIT 1
         ) cpr ON true
@@ -110,7 +107,7 @@ export function sentenciaPaginaBandeja(f: BodyBuscarBandeja): SQL {
 const iso = (v: unknown): string | null => (v == null ? null : new Date(v as string).toISOString());
 const texto = (v: unknown): string | null => (v == null ? null : String(v));
 
-/** Fila cruda → DTO. Solo los tipos que pide la config (estado no nulo). */
+/** Fila cruda → DTO. Catálogo completo (Bug #15151); el UI filtra «presentes» para el modal. */
 export function aFilaBandeja(f: Record<string, unknown>): FilaBandejaEnvioSoportes {
   const soportes = (['soat', 'impuesto', 'derecho_transito'] as const)
     .filter((t) => f[columnaEstado(t)] != null)
