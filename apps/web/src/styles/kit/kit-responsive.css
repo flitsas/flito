@@ -37,7 +37,8 @@
   .kit-pestanas { contain: inline-size; min-width: 0; }
 }
 /* Modales acotados (max-w-*): en escritorio `display: contents` deja el grupo sin ancho útil y las pills
-   finales no alcanzan scroll (Bug #15151, ficha Clientes). */
+   finales no alcanzan scroll (Bug #15151, ficha Clientes). Con `envolver` en FlitPillGroup el modal de
+   ficha ya no usa `.kit-segmentado-caja`; esta regla cubre otros grupos con tira en modal. */
 .kit-modal__cuerpo .kit-segmentado-caja {
   display: flex; align-items: center; min-width: 0; max-width: 100%; width: 100%; flex: 0 1 auto;
   contain: inline-size; contain-intrinsic-inline-size: 14rem;
