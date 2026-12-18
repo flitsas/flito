@@ -15,6 +15,7 @@ import { env } from '../../config/env.js';
 import { getRedis } from '../../shared/redis.js';
 import { SCOPES_OUTLOOK } from '@operaciones/shared-types';
 import { llaveOutlookDisponible } from './flito-outlook-ingesta.cifrado.js';
+import { leerConfigGlobal } from './flito-outlook-ingesta.config.js';
 import {
   OutlookIntercambioError, OutlookNoConfiguradoError, OutlookNoDisponibleError, OutlookStateInvalidoError,
 } from './flito-outlook-ingesta.errors.js';
@@ -34,10 +35,15 @@ export interface ConfigOutlook {
   redirectUri: string;
 }
 
-/** La configuración completa del ambiente, o {@link OutlookNoConfiguradoError} (503) si falta algo, llave incluida. */
-export function configOutlook(): ConfigOutlook {
-  const { OUTLOOK_CLIENT_ID: clientId, OUTLOOK_CLIENT_SECRET: clientSecret, OUTLOOK_TENANT_ID: tenantId, OUTLOOK_REDIRECT_URI: redirectUri } = env;
-  if (!clientId || !clientSecret || !tenantId || !redirectUri || !llaveOutlookDisponible()) throw new OutlookNoConfiguradoError();
+/**
+ * La configuración completa, o {@link OutlookNoConfiguradoError} (503) si falta algo: el id y el tenant se leen de BD
+ * (`flito_outlook_config`, los captura un administrador); el secreto, el redirect y la llave, del ambiente. Fail cerrado.
+ */
+export async function configOutlook(): Promise<ConfigOutlook> {
+  const { OUTLOOK_CLIENT_SECRET: clientSecret, OUTLOOK_REDIRECT_URI: redirectUri } = env;
+  if (!clientSecret || !redirectUri || !llaveOutlookDisponible()) throw new OutlookNoConfiguradoError();
+  const { clientId, tenantId } = await leerConfigGlobal();
+  if (!clientId || !tenantId) throw new OutlookNoConfiguradoError();
   return { clientId, clientSecret, tenantId, redirectUri };
 }
 
@@ -46,7 +52,7 @@ const base64url = (b: Buffer): string => b.toString('base64url');
 
 /** Guarda un `state` nuevo atado a `userId` y devuelve la URL de autorización de Entra a la que ir. */
 export async function crearUrlAutorizacion(userId: number): Promise<string> {
-  const cfg = configOutlook();
+  const cfg = await configOutlook();
   const redis = getRedis();
   if (!redis) throw new OutlookNoDisponibleError();
 
@@ -105,7 +111,7 @@ export interface TokensOutlook {
 
 /** Cambia el `code` por los tokens. Solo conserva el código corto de error de Entra; jamás su cuerpo. */
 export async function intercambiarCodigo(code: string, verificador: string): Promise<TokensOutlook> {
-  const cfg = configOutlook();
+  const cfg = await configOutlook();
   let respuesta: Response;
   try {
     respuesta = await fetch(`${HOST_LOGIN}/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {

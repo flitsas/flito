@@ -10,6 +10,10 @@
 //   viajan en el cuerpo; nada en la URL salvo el id opaco de la conexión.
 // RN-OUT-C · Respuestas `Cache-Control: no-store`. Los cuerpos no se loguean.
 //
+// RN-OUT-D · `GET`/`PUT /config` (función `outlook_ingesta.config.configurar`): la configuración GLOBAL (id de aplicación, tenant e
+//   interruptor de la ingesta). `PUT` con Zod `.strict()`: ninguna clave de secreto entra. `GET /conexion` (con `ver`) trae solo
+//   booleanos (`entorno`), nunca el id ni el tenant.
+//
 // Errores: 400 (cuerpo, query o params; remitentes con `indices`) · 403 (sin la operación) · 404 `CONEXION_NO_ENCONTRADA` ·
 // 503 `no_disponible` (falta configuración del ambiente o Redis). La lógica vive en `flito-outlook-ingesta.service.ts`.
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -19,15 +23,16 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { outlookCallbackLimiter, outlookIniciarLimiter } from '../../shared/middleware/rateLimiter.js';
 import type {
-  ErrorCallbackOutlook, RespuestaConexionOutlook, RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
+  ConfigGlobalOutlookDto, ErrorCallbackOutlook, RespuestaConexionOutlook, RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
 } from '@operaciones/shared-types';
 import { OutlookEncKeyError } from './flito-outlook-ingesta.cifrado.js';
 import {
   OutlookConexionNoEncontradaError, OutlookNoConfiguradoError, OutlookNoDisponibleError, OutlookRemitenteInvalidoError,
   OutlookStateInvalidoError,
 } from './flito-outlook-ingesta.errors.js';
+import { estadoEntorno, guardarConfigGlobal, obtenerConfigGlobal } from './flito-outlook-ingesta.config.js';
 import {
-  editarConexionBodySchema, guardarRemitentesBodySchema, paramsConexionSchema, queryAdminConexionesSchema, queryCallbackSchema,
+  editarConexionBodySchema, guardarConfigBodySchema, guardarRemitentesBodySchema, paramsConexionSchema, queryAdminConexionesSchema, queryCallbackSchema,
 } from './flito-outlook-ingesta.esquemas.js';
 import {
   desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, iniciarConexion,
@@ -84,11 +89,11 @@ function validar<T extends z.ZodTypeAny>(esquema: T, valor: unknown, res: Respon
 
 const userId = (req: Request): number => Number(req.user!.sub);
 
-/** `RespuestaConexionOutlook`: la conexión propia o `conexion: null`. */
+/** `RespuestaConexionOutlook`: la conexión propia (o `null`) y `entorno` (booleanos de la configuración global, sin valores). */
 router.get('/conexion', exigirFuncion('outlook_ingesta.conexion.ver'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const conexion = await obtenerConexionPropia(userId(req));
-    const cuerpo: RespuestaConexionOutlook = { conexion };
+    const [conexion, entorno] = await Promise.all([obtenerConexionPropia(userId(req)), estadoEntorno()]);
+    const cuerpo: RespuestaConexionOutlook = { conexion, entorno };
     res.json(cuerpo);
   } catch (err) {
     responderError(err, res, next);
@@ -142,6 +147,28 @@ router.put('/remitentes', exigirFuncion('outlook_ingesta.conexion.editar_propia'
   if (!body) return;
   try {
     const cuerpo: RespuestaRemitentesOutlook = { remitentes: await guardarRemitentesPropios(userId(req), body.patrones, req) };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** → `ConfigGlobalOutlookDto`: el id y el tenant en claro, solo para quien configura. Nunca secreto, redirect ni llave. */
+router.get('/config', exigirFuncion('outlook_ingesta.config.configurar'), async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const cuerpo: ConfigGlobalOutlookDto = await obtenerConfigGlobal();
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `GuardarConfigOutlookBody` (`.strict()`) → `ConfigGlobalOutlookDto`. Reemplaza la configuración; idempotente. `audit()`. */
+router.put('/config', exigirFuncion('outlook_ingesta.config.configurar'), async (req: Request, res: Response, next: NextFunction) => {
+  const body = validar(guardarConfigBodySchema, req.body, res);
+  if (!body) return;
+  try {
+    const cuerpo: ConfigGlobalOutlookDto = await guardarConfigGlobal(body, userId(req), req);
     res.json(cuerpo);
   } catch (err) {
     responderError(err, res, next);

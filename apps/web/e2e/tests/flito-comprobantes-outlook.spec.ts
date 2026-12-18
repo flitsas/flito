@@ -10,6 +10,13 @@ const FUNCIONES = [
   'outlook_ingesta.conexion.ver', 'outlook_ingesta.conexion.conectar', 'outlook_ingesta.conexion.desconectar',
   'outlook_ingesta.conexion.editar_propia',
 ];
+const ENTORNO_OK = { configurado: true, entornoCompleto: true, ingestaActiva: true, conectable: true };
+const CLIENT_ID = '11111111-2222-3333-4444-555555555555';
+const TENANT_ID = 'contoso.onmicrosoft.com';
+const configGlobal = (extra: Record<string, unknown> = {}) => ({
+  clientId: CLIENT_ID, tenantId: TENANT_ID, ingestaActiva: true, entornoCompleto: true, conexionesConAutorizacion: 0,
+  actualizadoEn: '2026-12-17T10:00:00.000Z', actualizadoPorId: 1, ...extra,
+});
 const URL_ENTRA = 'https://login.microsoftonline.example/oauth2/authorize?state=opaco';
 
 const conexion = (extra: Record<string, unknown> = {}) => ({
@@ -20,16 +27,20 @@ const conexion = (extra: Record<string, unknown> = {}) => ({
 const remitentes = (...p: string[]) => ({ remitentes: p.map((patron, i) => ({ id: `r${i}`, patron, creadoEn: '2026-12-17T00:00:00.000Z' })) });
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function mockOutlook(page: Page, c: unknown, rem = remitentes()) {
+async function mockOutlook(
+  page: Page, c: unknown, rem = remitentes(), extra: { entorno?: Record<string, unknown>; config?: Record<string, unknown> } = {},
+) {
   const llamadas: { metodo: string; ruta: string; cuerpo: unknown }[] = [];
   await page.route(/\/api\/flito\/outlook\/.*/, (route) => {
     const req = route.request();
     const ruta = new URL(req.url()).pathname.replace('/api/flito/outlook', '');
     llamadas.push({ metodo: req.method(), ruta, cuerpo: req.postDataJSON?.() ?? null });
-    if (ruta === '/conexion' && req.method() === 'GET') return route.fulfill(json({ conexion: c }));
+    if (ruta === '/conexion' && req.method() === 'GET') return route.fulfill(json({ conexion: c, entorno: extra.entorno ?? ENTORNO_OK }));
     if (ruta === '/conexion' && req.method() === 'PATCH') return route.fulfill(json({ ...(c as object), intervaloMinutos: (req.postDataJSON() as { intervaloMinutos: number }).intervaloMinutos }));
     if (ruta === '/remitentes' && req.method() === 'GET') return route.fulfill(json(rem));
     if (ruta === '/remitentes' && req.method() === 'PUT') return route.fulfill(json(remitentes(...(req.postDataJSON() as { patrones: string[] }).patrones)));
+    if (ruta === '/config' && req.method() === 'GET') return route.fulfill(json(extra.config ?? configGlobal()));
+    if (ruta === '/config' && req.method() === 'PUT') return route.fulfill(json({ ...configGlobal(extra.config), ...(req.postDataJSON() as object) }));
     if (ruta === '/oauth/iniciar') return route.fulfill(json({ url: URL_ENTRA }));
     if (ruta === '/desconectar') return route.fulfill({ status: 204 });
     return route.fulfill(json({}, 404));
@@ -140,7 +151,7 @@ test.describe('Épica #15147 · Comprobantes desde Outlook', () => {
   test('error de carga: aviso con Reintentar que vuelve a pedir el estado (mata: error sin salida)', async ({ page }) => {
     let caido = true; // el efecto corre dos veces en dev (StrictMode): se falla por estado, no por número de intento
     await page.route(/\/api\/flito\/outlook\/conexion$/, (route) =>
-      (caido ? route.fulfill(json({ error: 'x' }, 500)) : route.fulfill(json({ conexion: null }))));
+      (caido ? route.fulfill(json({ error: 'x' }, 500)) : route.fulfill(json({ conexion: null, entorno: ENTORNO_OK }))));
     await page.goto(RUTA);
     await expect(page.getByText('No se pudo cargar el estado de Outlook.')).toBeVisible();
     caido = false;
@@ -248,5 +259,68 @@ test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
     await expect(page.getByRole('dialog', { name: /Comprobante/ })).toBeVisible();
     await expect(page.getByText('Leído:').first()).toBeVisible();
     await expect(page.getByRole('group', { name: 'Correo' })).toHaveCount(0);
+  });
+});
+
+test.describe('Épica #15147 · configuración global de la ingesta', () => {
+  const CONFIGURAR = 'outlook_ingesta.config.configurar';
+
+  test('sin la función no hay bloque ni se pide /config; con entorno no conectable, «Conectar» queda deshabilitado con aviso (mata: bloque visible sin permiso / conectar siempre habilitado)', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, { funciones: FUNCIONES });
+    const llamadas = await mockOutlook(page, null, remitentes(), { entorno: { ...ENTORNO_OK, configurado: false, conectable: false } });
+    await page.goto(RUTA);
+    await expect(page.getByText('Falta configurar la aplicación de Outlook (ID de aplicación y tenant).')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Conectar Outlook' })).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'Configuración global de la ingesta' })).toHaveCount(0);
+    expect(llamadas.some((l) => l.ruta === '/config')).toBe(false);
+  });
+
+  test('con la función: guardar válido manda UN PUT con los tres campos normalizados y avisa del ciclo (mata: autoguardado / ids sin normalizar)', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, { funciones: [...FUNCIONES, CONFIGURAR] });
+    const llamadas = await mockOutlook(page, conexion(), remitentes());
+    await page.goto(RUTA);
+    await expect(page.getByRole('heading', { name: 'Configuración global de la ingesta' })).toBeVisible();
+    await expect(page.getByLabel('ID de aplicación (Client ID)')).toHaveValue(CLIENT_ID);
+    await page.getByLabel('ID de aplicación (Client ID)').fill('  AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE ');
+    await page.getByRole('switch', { name: 'Ingesta automática' }).click();
+    expect(llamadas.some((l) => l.metodo === 'PUT' && l.ruta === '/config')).toBe(false);
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText(/aplica en el siguiente ciclo/).first()).toBeVisible();
+    const puts = llamadas.filter((l) => l.metodo === 'PUT' && l.ruta === '/config');
+    expect(puts).toHaveLength(1);
+    expect(puts[0].cuerpo).toEqual({ clientId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', tenantId: TENANT_ID, ingestaActiva: false });
+  });
+
+  test('validación: ids inválidos muestran error en línea y NO llaman al servidor; con config vacía el interruptor está bloqueado (mata: validar solo en el servidor)', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, { funciones: [...FUNCIONES, CONFIGURAR] });
+    const llamadas = await mockOutlook(page, conexion(), remitentes(), { config: { clientId: null, tenantId: null, ingestaActiva: false, actualizadoEn: null, actualizadoPorId: null } });
+    await page.goto(RUTA);
+    await expect(page.getByText('Falta registrar la aplicación de Outlook.')).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Ingesta automática' })).toHaveAttribute('aria-disabled', 'true');
+    await page.getByLabel('ID de aplicación (Client ID)').fill('no-es-un-guid');
+    await page.getByLabel('ID de directorio (Tenant ID)').fill('valor invalido!');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText(/El ID de aplicación debe ser un identificador/)).toBeVisible();
+    expect(llamadas.some((l) => l.metodo === 'PUT' && l.ruta === '/config')).toBe(false);
+    await page.getByLabel('ID de aplicación (Client ID)').fill(CLIENT_ID);
+    await page.getByLabel('ID de directorio (Tenant ID)').fill('common');
+    await expect(page.getByRole('switch', { name: 'Ingesta automática' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('cambiar client id con conexiones autorizadas pide confirmación; Cancelar no guarda y Continuar sí (mata: guardar sin advertir)', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, { funciones: [...FUNCIONES, CONFIGURAR] });
+    const llamadas = await mockOutlook(page, conexion(), remitentes(), { config: { conexionesConAutorizacion: 3 } });
+    await page.goto(RUTA);
+    await page.getByLabel('ID de aplicación (Client ID)').fill('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    const modal = page.getByRole('dialog');
+    await expect(modal).toContainText('Las 3 conexiones actuales quedarán en pausa');
+    await expect(modal.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    expect(llamadas.some((l) => l.metodo === 'PUT' && l.ruta === '/config')).toBe(false);
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Continuar' }).click();
+    await expect(page.getByText(/aplica en el siguiente ciclo/).first()).toBeVisible();
+    expect(llamadas.filter((l) => l.metodo === 'PUT' && l.ruta === '/config')).toHaveLength(1);
   });
 });

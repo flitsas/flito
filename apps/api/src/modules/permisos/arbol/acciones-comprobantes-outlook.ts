@@ -8,7 +8,7 @@
 // la traen de apoyo sin exigirla. `editar_ajena` abre el listado de conexiones ajenas (cuasi-PII: `logPiiAccess`).
 import type { AccionArbol } from './acciones-gestion.js';
 import {
-  FUNCION_OUTLOOK_CONECTAR, FUNCION_OUTLOOK_DESCONECTAR, FUNCION_OUTLOOK_EDITAR_AJENA, FUNCION_OUTLOOK_EDITAR_PROPIA,
+  FUNCION_OUTLOOK_CONECTAR, FUNCION_OUTLOOK_CONFIGURAR, FUNCION_OUTLOOK_DESCONECTAR, FUNCION_OUTLOOK_EDITAR_AJENA, FUNCION_OUTLOOK_EDITAR_PROPIA,
   FUNCION_OUTLOOK_VER,
 } from '@operaciones/shared-types';
 
@@ -18,6 +18,8 @@ export const ACCIONES_COMPROBANTES_OUTLOOK: Readonly<Record<string, AccionArbol>
   'accion.comprobantes_outlook.desconectar': { operaciones: [FUNCION_OUTLOOK_DESCONECTAR], apoyo: [FUNCION_OUTLOOK_VER], predecesores: [] },
   'accion.comprobantes_outlook.editar_propia': { operaciones: [FUNCION_OUTLOOK_EDITAR_PROPIA], apoyo: [FUNCION_OUTLOOK_VER], predecesores: [] },
   'accion.comprobantes_outlook.editar_ajena': { operaciones: [FUNCION_OUTLOOK_EDITAR_AJENA], apoyo: [FUNCION_OUTLOOK_VER], predecesores: [] },
+  // 0381: la configuración GLOBAL (id de aplicación, tenant e interruptor de la ingesta). Solo `admin` por defecto.
+  'accion.comprobantes_outlook.configurar': { operaciones: [FUNCION_OUTLOOK_CONFIGURAR], apoyo: [FUNCION_OUTLOOK_VER], predecesores: [] },
 };
 
 /** Las operaciones que nacen con el ítem `flito_comprobantes_outlook`. */

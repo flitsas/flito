@@ -9,10 +9,14 @@
  * `flito_outlook_remitentes`: patrón permitido por conexión (correo exacto o `@dominio`), siempre en minúsculas.
  * `flito_outlook_mensajes_procesados`: idempotencia de la ingesta; la escribe el PR 2.
  *
- * CHECKs declarados AQUÍ y en la 0377 (lección 0157).
+ * `flito_outlook_config` (0381): UNA fila por instalación/ambiente (singleton, `id = 1`): el id de aplicación y el tenant de Entra
+ * y el interruptor de la ingesta. Los captura un administrador en pantalla; el secreto, el redirect y la llave NO viven aquí
+ * (solo en el ambiente). El latido del cron lee `ingesta_activa` en cada tick.
+ *
+ * CHECKs declarados AQUÍ y en la 0377 / 0381 (lección 0157).
  */
 import {
-  pgTable, uuid, varchar, integer, smallint, timestamp, jsonb, char, index, uniqueIndex, unique, check,
+  pgTable, uuid, varchar, integer, smallint, boolean, timestamp, jsonb, char, index, uniqueIndex, unique, check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { bytea } from './_comunes.js';
@@ -45,6 +49,24 @@ export const flitoOutlookConexiones = pgTable('flito_outlook_conexiones', {
     sql`num_nulls(${t.refreshCipher}, ${t.refreshIv}, ${t.refreshTag}, ${t.refreshKeyVersion}, ${t.aadNonce}) IN (0, 5)`),
   sinTokenChk: check('ck_flito_outlook_conexiones_sin_token', sql`${t.estado} <> 'desconectada' OR ${t.refreshCipher} IS NULL`),
   activaConTokenChk: check('ck_flito_outlook_conexiones_activa_con_token', sql`${t.estado} <> 'activa' OR ${t.refreshCipher} IS NOT NULL`),
+}));
+
+export const flitoOutlookConfig = pgTable('flito_outlook_config', {
+  /** Singleton: siempre 1 (CHECK). */
+  id: smallint('id').primaryKey().default(1),
+  /** Id de aplicación (GUID) de Entra; `null` hasta que un administrador lo captura. */
+  clientId: varchar('client_id', { length: 64 }),
+  /** GUID o dominio del tenant (`common` / `organizations` / `consumers` también valen); `null` hasta capturarlo. */
+  tenantId: varchar('tenant_id', { length: 253 }),
+  ingestaActiva: boolean('ingesta_activa').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: integer('updated_by').references(() => users.id, { onDelete: 'set null' }),
+}, (t) => ({
+  singletonChk: check('ck_flito_outlook_config_singleton', sql`${t.id} = 1`),
+  parChk: check('ck_flito_outlook_config_par',
+    sql`(${t.clientId} IS NULL) = (${t.tenantId} IS NULL)`),
+  activaChk: check('ck_flito_outlook_config_activa_completa',
+    sql`NOT ${t.ingestaActiva} OR (${t.clientId} IS NOT NULL AND ${t.tenantId} IS NOT NULL)`),
 }));
 
 export const flitoOutlookRemitentes = pgTable('flito_outlook_remitentes', {
