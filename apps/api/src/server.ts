@@ -53,6 +53,7 @@ import {
 } from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
 import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
 import { startOutlookIngestaCron, stopOutlookIngestaCron } from './modules/flito-outlook-ingesta/flito-outlook-ingesta.cron.js';
+import { startDrivesSecretariasCron, stopDrivesSecretariasCron } from './modules/flito-drives-secretarias/flito-drives-secretarias.cron.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
 import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
 import { startDrflitPurgaCron, stopDrflitPurgaCron } from './modules/flito-dr-flit/dr-flit.cron.js';
@@ -110,6 +111,8 @@ const server = app.listen(env.PORT, () => {
     startRetentionCron();
     startJornadaAutocloseCron();
     startDerechosDriveCron();
+    // Épica #15149 (ADR-0067): barrido multi-conexión del catálogo de Drives (noop si DRIVES_SECRETARIAS_CRON no es true/1).
+    startDrivesSecretariasCron();
     startPesvRecordatoriosCron();
     startPesvRetencionCron();
     // LAFT v2 F3: cron AROS trimestral (10-Ene/Abr/Jul/Oct, configurable vía laft_parametros).
@@ -240,6 +243,7 @@ function shutdown(signal: string) {
   stopImpuestosEnvioFlit2Cron();
   stopImpuestosEnvioFlit1Cron();
   stopDerechosDriveCron();
+  stopDrivesSecretariasCron();
   stopFlitSync();
   stopSiigoArchivoCron();
   stopSiigoDianCron();

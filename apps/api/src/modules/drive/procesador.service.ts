@@ -139,12 +139,26 @@ export async function analizarPdfDeDrive(fileId: string): Promise<PdfAnalizado> 
   // Contrato `ia-consumo` v1: todas las páginas del PDF son una operación (mismo `correlacion_id`).
   return conContextoIa(
     { ...procesoIa('ocr_pagina_drive'), promptCodigo: 'ocr_pagina_drive', entidadTipo: 'drive_archivo', entidadId: fileId },
-    () => analizarPdfEnContexto(fileId),
+    async () => {
+      const { buffer, name } = await downloadFile(fileId);
+      return analizarPdfEnContexto(buffer, name);
+    },
   );
 }
 
-async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
-  const { buffer, name } = await downloadFile(fileId);
+/**
+ * Lo mismo que {@link analizarPdfDeDrive} sobre un PDF YA descargado (Épica #15149, ADR-0067): el catálogo baja el archivo con el
+ * adaptador de SU proveedor (Google u OneDrive) y el análisis no se acopla a Google. `entidadId` es el id del archivo en el
+ * proveedor, solo para el consumo de IA.
+ */
+export async function analizarPdfDeBuffer(buffer: Buffer, name: string, entidadId: string): Promise<PdfAnalizado> {
+  return conContextoIa(
+    { ...procesoIa('ocr_pagina_drive'), promptCodigo: 'ocr_pagina_drive', entidadTipo: 'drive_archivo', entidadId },
+    () => analizarPdfEnContexto(buffer, name),
+  );
+}
+
+async function analizarPdfEnContexto(buffer: Buffer, name: string): Promise<PdfAnalizado> {
   if (!name?.toLowerCase().endsWith('.pdf')) {
     throw new ProcesadorError(400, 'El archivo debe ser PDF');
   }

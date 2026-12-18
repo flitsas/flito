@@ -945,3 +945,29 @@ export const comprobantesMasivoLimiter = rateLimit({
   keyGenerator: userOrIpKey('comprobantes-masivo:'),
   handler: frenoConRastro('comprobantes-masivo'),
 });
+
+/**
+ * Catálogo de Drives de secretarías (Épica #15149, ADR-0067). `probar` pega contra el proveedor (Google/Graph) y `procesar`
+ * dispara OCR de pago: ambos con tope por usuario. `probar`: 20 por minuto. `procesar`: 30 por 15 minutos.
+ */
+export const drivesProbarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-probar:'),
+  handler: frenoConRastro('drives-probar'),
+  message: { error: 'Demasiadas pruebas de acceso. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:drives-probar:'),
+});
+
+export const drivesProcesarLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-procesar:'),
+  handler: frenoConRastro('drives-procesar'),
+  message: { error: 'Demasiados procesamientos manuales. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:drives-procesar:'),
+});

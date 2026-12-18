@@ -96,6 +96,7 @@ const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911
 const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
 const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const OUT = 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts'; // Épica #15147 (ADR-0066)
+const DRV = 'flito-drives-secretarias/flito-drives-secretarias.routes.ts'; // Épica #15149 (ADR-0067)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -589,6 +590,19 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${OUT} PUT /remitentes`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
   op(`${OUT} GET /admin/conexiones`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
   op(`${OUT} PUT /admin/conexiones/:id/remitentes`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+  // Épica #15149 (ADR-0067): catálogo de Drives de secretarías; nacen absorbidas por las acciones de
+  // `pagina.flito_drives_secretarias` (0385).
+  op(`${DRV} GET /conexiones`, 'drives_secretarias.conexion.ver', 'Ver el catálogo de Drives de las secretarías', 'Consultar las carpetas de Drive de las secretarías, su proveedor, su estado y su programación automática (sin credenciales).'),
+  op(`${DRV} POST /conexiones`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} PATCH /conexiones/:id`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/resolver-enlace`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/:id/probar`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/:id/resolver-enlace`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} GET /conexiones/:id/archivos`, 'drives_secretarias.conexion.listar_archivos', 'Ver los PDF de un Drive de secretaría', 'Listar los PDF de la carpeta de una secretaría y ver cuáles ya se procesaron u omitieron.'),
+  op(`${DRV} GET /conexiones/:id/historial`, 'drives_secretarias.conexion.ver_historial', 'Ver el historial de un Drive de secretaría', 'Consultar qué archivos se procesaron, con qué resultado y los trámites asociados a cada uno.'),
+  op(`${DRV} GET /conexiones/:id/historial/:archivoId`, 'drives_secretarias.conexion.ver_historial', 'Ver el historial de un Drive de secretaría', 'Consultar qué archivos se procesaron, con qué resultado y los trámites asociados a cada uno.'),
+  op(`${DRV} POST /conexiones/:id/procesar`, 'drives_secretarias.conexion.procesar', 'Procesar un PDF de un Drive de secretaría', 'Lanzar a mano la lectura de un PDF de la carpeta de una secretaría.'),
+  op(`${DRV} PATCH /conexiones/:id/automatico`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
   // 0381: la configuración global (id de aplicación, tenant e interruptor de la ingesta).
   op(`${OUT} GET /config`, 'outlook_ingesta.config.configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
   op(`${OUT} PUT /config`, 'outlook_ingesta.config.configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),

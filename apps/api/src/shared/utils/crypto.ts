@@ -621,6 +621,54 @@ export function decryptOutlookSecret(bundle: CipherBundle, aadParts: AadParts): 
   return Buffer.concat([decipher.update(bundle.cipher), decipher.final()]).toString('utf8');
 }
 
+// ============================================================================
+// Drives de secretarías — keyspace propio de las credenciales por conexión (Épica #15149, ADR-0067 D12)
+// ============================================================================
+// Cifra `credenciales_cifradas` de `flito_drive_conexiones` con la llave dedicada `DRIVES_ENC_KEY`: ni RNDC, ni PII, ni MFA, ni
+// Outlook. Mismo criterio que Outlook/MFA: SIN derivación de respaldo en desarrollo, y ausente o inválida →
+// `DrivesEncKeyError` (la ruta responde 503 al guardar credenciales propias; el resto del API sigue). La AAD la arma
+// `modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.ts`: `flito_drive_conexiones|credenciales|<conexionId>|<proveedor>|<v>`.
+
+const DRIVES_KEY_VERSION_CURRENT = 1;
+
+/** El ambiente no tiene `DRIVES_ENC_KEY` (o es inválida). Mensaje apto para el usuario: no nombra la variable. */
+export class DrivesEncKeyError extends Error {
+  constructor() {
+    super('El guardado de credenciales propias de Drive no está configurado en este ambiente. Comunícate con el administrador.');
+    this.name = 'DrivesEncKeyError';
+  }
+}
+
+export function loadDrivesKey(version: number = DRIVES_KEY_VERSION_CURRENT): Buffer {
+  const hexLlave = env.DRIVES_ENC_KEY;
+  if (version !== DRIVES_KEY_VERSION_CURRENT || !hexLlave || !/^[0-9a-fA-F]{64}$/.test(hexLlave)) throw new DrivesEncKeyError();
+  const buf = Buffer.from(hexLlave, 'hex');
+  try {
+    assertSufficientEntropy(buf);
+  } catch {
+    throw new DrivesEncKeyError();
+  }
+  return buf;
+}
+
+export function encryptDrivesSecret(plain: string, aadParts: AadParts): CipherBundle {
+  const keyVersion = DRIVES_KEY_VERSION_CURRENT;
+  const key = loadDrivesKey(keyVersion);
+  const iv = crypto.randomBytes(12);
+  const cipherObj = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipherObj.setAAD(buildAad(aadParts, keyVersion));
+  const cipher = Buffer.concat([cipherObj.update(plain, 'utf8'), cipherObj.final()]);
+  return { cipher, iv, authTag: cipherObj.getAuthTag(), keyVersion };
+}
+
+export function decryptDrivesSecret(bundle: CipherBundle, aadParts: AadParts): string {
+  const key = loadDrivesKey(bundle.keyVersion);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, bundle.iv);
+  decipher.setAAD(buildAad(aadParts, bundle.keyVersion));
+  decipher.setAuthTag(bundle.authTag);
+  return Buffer.concat([decipher.update(bundle.cipher), decipher.final()]).toString('utf8');
+}
+
 /**
  * Normaliza un documento (cédula/NIT) eliminando todo lo que no sea dígito.
  * Acepta inputs como "1.036.640.908", " 1036640908 ", "CC 1036640908".

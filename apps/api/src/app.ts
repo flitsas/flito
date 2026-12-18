@@ -48,6 +48,7 @@ import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.rout
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
 import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-360.routes.js';
 import flitoOutlookIngestaRoutes from './modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.js';
+import flitoDrivesSecretariasRoutes from './modules/flito-drives-secretarias/flito-drives-secretarias.routes.js';
 import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
@@ -352,6 +353,9 @@ export function createApp() {
   // todo enlace. Cada ruta exige su `outlook_ingesta.conexion.*` (ítem `pagina.flito_comprobantes_outlook`, 0379, solo
   // `admin`), salvo `GET /oauth/callback`: es público a propósito (llega Entra, sin JWT) y autentica por `state`.
   app.use('/api/flito/outlook', flitoOutlookIngestaRoutes);
+  // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google Drive y OneDrive). SIN `conAlcance`: cerrada a todo enlace.
+  // Cada ruta exige su `drives_secretarias.*` (ítem `pagina.flito_drives_secretarias`, 0385, `admin` + quien procesaba Drive de derechos).
+  app.use('/api/flito/drives-secretarias', flitoDrivesSecretariasRoutes);
   // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables. SIN `conAlcance`: cerrada a todo
   // enlace; cada ruta exige `informes.informe.*` o `informes.modelos.*` (ítems de la 0354, solo `admin`).
   app.use('/api/flito/informes', flitoInformesRoutes);

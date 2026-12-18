@@ -31,6 +31,7 @@ import { ACCIONES_ENVIO_SOPORTES } from './acciones-envio-soportes.js';
 import { ACCIONES_CLIENTES_360 } from './acciones-clientes-360.js';
 import { ACCIONES_INFORMES } from './acciones-informes.js';
 import { ACCIONES_COMPROBANTES_OUTLOOK } from './acciones-comprobantes-outlook.js';
+import { ACCIONES_DRIVES_SECRETARIAS } from './acciones-drives-secretarias.js';
 
 /**
  * HU #12873 AC8 (decisión del PO del 2026-10-13) — el rol que recibe TODAS las acciones del árbol, también
@@ -53,6 +54,7 @@ export const ACCIONES_ARBOL: Readonly<Record<string, AccionArbol>> = {
   ...ACCIONES_CLIENTES_360, // Épica #14911 (ADR-0061): ficha «Cliente 360» (0351; `editar_rutina`, 0355). No está en ACCIONES_POR_AREA.
   ...ACCIONES_INFORMES, // Épica #14911 (ADR-0061, PR b): informes y modelos de informe (0354). No está en ACCIONES_POR_AREA.
   ...ACCIONES_COMPROBANTES_OUTLOOK, // Épica #15147 (ADR-0066): comprobantes desde Outlook (0379). No está en ACCIONES_POR_AREA.
+  ...ACCIONES_DRIVES_SECRETARIAS, // Épica #15149 (ADR-0067): Drives y secretarías (0385). No está en ACCIONES_POR_AREA.
 };
 export const CONJUNCIONES_ARBOL = [...CONJUNCIONES_GESTION];
 
