@@ -38,6 +38,17 @@ export interface EntradaEncolar {
 /** Sentencia de encolado: el índice parcial `uq_flito_envio_soportes_outbox_pendiente` hace el no-op. */
 export function sentenciaEncolar(e: EntradaEncolar & { promoverAutomatica?: boolean }) {
   const ahora = (e.ahora ?? new Date()).toISOString();
+  // sql.param + ::text[]/::uuid[]: drizzle expande un array JS suelto a ($1,$2) (record) y PG
+  // responde 500 «cannot cast type record to text[]» — mismo anti-patrón que siigo facturación.
+  const tipos = e.tiposSoporte == null
+    ? sql`NULL`
+    : sql`${sql.param([...e.tiposSoporte])}::text[]`;
+  const agrupados = e.tramitesAgrupados == null
+    ? sql`NULL`
+    : sql`${sql.param([...e.tramitesAgrupados])}::uuid[]`;
+  const override = e.destinatariosOverride
+    ? sql`${JSON.stringify(e.destinatariosOverride)}::jsonb`
+    : sql`NULL`;
   return sql`
     INSERT INTO flito_envio_soportes_outbox (
       tramite_id, compania_id, estado, origen_cola, firma_soportes, proximo_intento_en, solicitado_por_id,
@@ -45,8 +56,7 @@ export function sentenciaEncolar(e: EntradaEncolar & { promoverAutomatica?: bool
     ) VALUES (
       ${e.tramiteId}::uuid, ${e.companiaId}, 'pendiente', ${e.origenCola}, ${e.firmaSoportes},
       ${ahora}::timestamptz, ${e.solicitadoPorId ?? null},
-      ${e.tiposSoporte ?? null}, ${e.destinatariosOverride ? JSON.stringify(e.destinatariosOverride) : null}::jsonb,
-      ${e.tramitesAgrupados ?? null}, ${ahora}::timestamptz, ${ahora}::timestamptz
+      ${tipos}, ${override}, ${agrupados}, ${ahora}::timestamptz, ${ahora}::timestamptz
     )
     ${e.promoverAutomatica
       ? sql`ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO UPDATE
