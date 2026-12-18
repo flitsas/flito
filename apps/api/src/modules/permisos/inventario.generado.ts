@@ -117,6 +117,12 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/archivos", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/registro", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/procesar", roles: ["admin"], heredada: false },
+  // Épica #15156 (ADR-0067): renovar sesión OneDrive SITTI. Mismos roles que GET /drive/archivos (`derechos.drive.listar`); sin función nueva ni siembra.
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/sesion/iniciar", roles: ["admin","auditor"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/estado", roles: ["admin","auditor"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/vnc", roles: ["admin","auditor"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/sesion/vnc/*", roles: ["admin","auditor"], heredada: false },
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/drive/sesion/cancelar", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/candidatos/:placa", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/soporte/:id", roles: ["admin","auditor"], heredada: false },
   { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor"], heredada: false },
