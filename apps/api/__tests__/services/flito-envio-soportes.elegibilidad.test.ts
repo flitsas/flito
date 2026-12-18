@@ -183,4 +183,25 @@ describe('cola (D1/D7)', () => {
     expect(q).toContain("DO UPDATE SET origen_cola = EXCLUDED.origen_cola");
     expect(q).toContain("WHERE flito_envio_soportes_outbox.origen_cola = 'automatico'");
   });
+  // Bug #15151 — array JS suelto en drizzle → ($1,$2) record → 500 en /enviar (manual masa)
+  it('encolar manual enlaza tipos_soporte y tramites_agrupados con sql.param (::text[] / ::uuid[])', () => {
+    const t2 = '33333333-3333-4333-8333-333333333333';
+    const q = texto(sentenciaEncolar({
+      tramiteId: CONFIG,
+      companiaId: 7,
+      firmaSoportes: 'f'.repeat(64),
+      origenCola: 'manual',
+      tiposSoporte: ['derecho_transito', 'soat'],
+      tramitesAgrupados: [CONFIG, t2],
+      destinatariosOverride: { para: ['a@x.co'], cc: [] },
+    }));
+    const sql = plano(q.sql);
+    expect(sql).toContain('::text[]');
+    expect(sql).toContain('::uuid[]');
+    expect(sql).toContain('::jsonb');
+    expect(q.params).toEqual(expect.arrayContaining([
+      ['derecho_transito', 'soat'],
+      [CONFIG, t2],
+    ]));
+  });
 });
