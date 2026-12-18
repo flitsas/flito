@@ -147,11 +147,11 @@ async function abrirSoporte(soporteId: string): Promise<void> {
 }
 
 /**
- * Pestaña del Drive de la secretaría (HU #11010).
+ * Pestaña Drive · Medellín (HU #11010 / Épica #15156).
  *
- * Antes esto solo se podía hacer desde Administración → Google Drive, un explorador de archivos
- * genérico donde la acción quedaba escondida. Aquí está donde se ve el resultado: se procesa y se
- * cambia a la pestaña de al lado.
+ * Origen: OneDrive/SharePoint de SITTI (consolidados diarios). Misma UX: listar + Procesar a
+ * demanda; el resultado se ve en las pestañas de al lado. Si la sesión ops expiró, el API
+ * responde 503 y aquí se muestra el mensaje para renovar el storage_state.
  *
  * Es bajo demanda: se elige el día. Nada se sube desde la máquina de quien opera.
  */
@@ -284,8 +284,8 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
   return (
     <>
       <p className="text-sm text-[color:var(--color-text-secondary)]">
-        Consolidados que publica la secretaría en su Drive. Elige el día y procésalo: se lee cada
-        cuenta, se asocia a su trámite por placa y el resultado aparece en las pestañas de al lado.
+        Consolidados de Medellín en OneDrive SITTI. Elige el día y procésalo: se lee cada cuenta,
+        se asocia a su trámite por placa y el resultado aparece en las pestañas de al lado.
         Las demás secretarías se cargan a mano desde arriba.
       </p>
 
@@ -323,12 +323,12 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
       <FlitCard>
         <EstadoVista
           status={estadoArchivos}
-          cargando="Consultando el Drive…"
+          cargando="Consultando OneDrive SITTI…"
           errorMessage={error ?? undefined}
           onRetry={() => setNonce((n) => n + 1)}
-          emptyMessage="No hay PDF en la carpeta del Drive."
+          emptyMessage="No hay PDF en las carpetas mensuales de OneDrive SITTI."
         >
-          <DataTable ariaLabel="Consolidados del Drive" columnas={colsArchivos} filas={archivos ?? []} getKey={(a) => a.fileId} />
+          <DataTable ariaLabel="Consolidados OneDrive SITTI" columnas={colsArchivos} filas={archivos ?? []} getKey={(a) => a.fileId} />
         </EstadoVista>
         {procesando && (
           <p className="mt-2 text-sm text-[color:var(--color-text-tertiary)]">
