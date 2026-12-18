@@ -62,7 +62,10 @@ const configValida = {
   ccOrigenes: ['compania', 'libre'], paraLibres: [], ccLibres: ['otro@example.com'], asuntoPlantilla: 'Soportes {placa} - {tramite} - {compania} - {tipoTramite}',
   usuarioPruebaId: 5,
 };
-const respuestaConfig = { compania: { id: 7, nombre: 'Demo' }, correosCompania: ['ops@example.com'], vigente: null, proximoEnvio: null };
+const respuestaConfig = {
+  compania: { id: 7, nombre: 'Demo' }, correosCompania: ['ops@example.com'],
+  vigente: null, programaciones: [], proximoEnvio: null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -185,7 +188,7 @@ describe('configuración (bloque 3)', () => {
     m.historial.mockResolvedValue({ versiones: [] });
     const ok = await request(app).get(`${BASE}/config/7/historial?limite=20`).set('Authorization', await auth());
     expect(ok.status).toBe(200);
-    expect(m.historial).toHaveBeenCalledWith(7, 20);
+    expect(m.historial).toHaveBeenCalledWith(7, 20, undefined);
     expect(m.pii).toHaveBeenCalledTimes(1);
     const mal = await request(app).get(`${BASE}/config/7/historial?limite=500`).set('Authorization', await auth());
     expect(mal.status).toBe(400);

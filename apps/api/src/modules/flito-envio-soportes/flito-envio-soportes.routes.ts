@@ -15,8 +15,10 @@
 //   GET  /tramites/:tramiteId/envios    envio_soportes.registro.ver      → registro del trámite con destinatarios (PII)
 //   GET  /config/companias              envio_soportes.config.ver        → selector de compañías con su estado
 //   GET  /config/usuarios-prueba        envio_soportes.config.editar     → opciones del usuario de prueba (PII)
-//   GET  /config/:companiaId            envio_soportes.config.ver        → vigente + correos de la compañía (PII)
-//   PUT  /config/:companiaId            envio_soportes.config.editar     → versión nueva (409 si otro guardó antes)
+//   GET  /config/:companiaId            envio_soportes.config.ver        → programaciones + correos (PII)
+//   PUT  /config/:companiaId            envio_soportes.config.editar     → compat: edita la (única) abierta
+//   POST /config/:companiaId/programaciones          → alta de línea (A2 en_prueba); Bug #15200
+//   PUT  /config/:companiaId/programaciones/:configId → editar línea (hermanas intactas)
 //   POST /config/:companiaId/estado     envio_soportes.config.editar     → pausar | en_prueba | activar
 //   GET  /config/:companiaId/historial  envio_soportes.config.historial  → versiones + qué cambió (PII)
 //   GET  /companias/:companiaId/correos envio_soportes.config.ver        → correos de la compañía (ficha del cliente; PII)
@@ -37,11 +39,13 @@ import {
   FlitoEnvioSoportesError,
   buscarBandejaEnvioSoportes,
   cambiarEstadoConfig,
+  crearProgramacionCompania,
   drenarColaEnvioSoportes,
   encolarManual,
   enviosDelTramite,
   fijarCorreosEnvioSoportesCompania,
   guardarConfigCompania,
+  guardarProgramacionCompania,
   historialConfigCompania,
   leerConfigCompania,
   leerCorreosCompania,
@@ -53,8 +57,8 @@ import {
   reenviarSoportes,
 } from './flito-envio-soportes.service.js';
 import {
-  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyEnviar, bodyGuardarConfig, bodyProbar,
-  bodyReenviar, companiaIdParam, queryHistorial, tramiteIdParam,
+  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyCrearProgramacion, bodyEnviar,
+  bodyGuardarConfig, bodyProbar, bodyReenviar, companiaIdParam, configIdParam, queryHistorial, tramiteIdParam,
 } from './flito-envio-soportes.esquemas.js';
 
 const log = loggerFor('flito-envio-soportes.routes');
@@ -272,6 +276,51 @@ router.get('/config/:companiaId', exigirFuncion('envio_soportes.config.ver'), as
   }
 });
 
+router.post('/config/:companiaId/programaciones', exigirFuncion('envio_soportes.config.editar'), async (req: Request, res: Response) => {
+  const id = companiaIdParam.safeParse(req.params.companiaId);
+  if (!id.success) return invalido(res, id.error);
+  const parsed = bodyCrearProgramacion.safeParse(req.body);
+  if (!parsed.success) return invalido(res, parsed.error);
+  try {
+    const r = await crearProgramacionCompania({
+      companiaId: id.data, body: parsed.data, userId: req.user!.sub,
+    });
+    const creada = r.programaciones[0];
+    await audit(req, {
+      action: 'create', resource: 'flito_envio_soportes_config', resourceId: String(id.data),
+      detail: `programacion=${creada?.id} linea=${creada?.lineaId} estado=${creada?.estado}`,
+    });
+    await leerConfigPii(req, id.data, 'Nueva programación de envío de soportes');
+    res.set('Cache-Control', 'no-store');
+    res.status(200).json(r);
+  } catch (e) {
+    manejarError(e, res, 'config.programacion.crear', { companiaId: id.data });
+  }
+});
+
+router.put('/config/:companiaId/programaciones/:configId', exigirFuncion('envio_soportes.config.editar'), async (req: Request, res: Response) => {
+  const id = companiaIdParam.safeParse(req.params.companiaId);
+  if (!id.success) return invalido(res, id.error);
+  const cfg = configIdParam.safeParse(req.params.configId);
+  if (!cfg.success) return invalido(res, cfg.error);
+  const parsed = bodyGuardarConfig.safeParse(req.body);
+  if (!parsed.success) return invalido(res, parsed.error);
+  try {
+    const r = await guardarProgramacionCompania({
+      companiaId: id.data, configId: cfg.data, body: parsed.data, userId: req.user!.sub,
+    });
+    await audit(req, {
+      action: 'update', resource: 'flito_envio_soportes_config', resourceId: String(id.data),
+      detail: `programacion=${cfg.data} versiones=${r.programaciones.length}`,
+    });
+    await leerConfigPii(req, id.data, 'Programación de envío de soportes (guardada)');
+    res.set('Cache-Control', 'no-store');
+    res.json(r);
+  } catch (e) {
+    manejarError(e, res, 'config.programacion.guardar', { companiaId: id.data, configId: cfg.data });
+  }
+});
+
 router.put('/config/:companiaId', exigirFuncion('envio_soportes.config.editar'), async (req: Request, res: Response) => {
   const id = companiaIdParam.safeParse(req.params.companiaId);
   if (!id.success) return invalido(res, id.error);
@@ -316,7 +365,7 @@ router.get('/config/:companiaId/historial', exigirFuncion('envio_soportes.config
   const q = queryHistorial.safeParse(req.query);
   if (!q.success) return invalido(res, q.error);
   try {
-    const r = await historialConfigCompania(id.data, q.data.limite);
+    const r = await historialConfigCompania(id.data, q.data.limite, q.data.lineaId);
     await leerConfigPii(req, id.data, `Historial de la configuración del envío de soportes — versiones=${r.versiones.length}`);
     res.set('Cache-Control', 'no-store');
     res.json(r);
