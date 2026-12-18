@@ -923,6 +923,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/remitentes", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/admin/conexiones", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/admin/conexiones/:id/remitentes", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/config", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PUT", ruta: "/config", roles: [], heredada: false },
   // Épica #14712 (ADR-0060): envío de soportes → `inventario.envio-soportes.ts` (techo de 800 líneas).
   ...GUARDAS_MEDIDAS_ENVIO_SOPORTES,
   // Épica #15021 (ADR-0062): la recogida del día → `inventario.logistica-recogida.ts` (mismo techo).

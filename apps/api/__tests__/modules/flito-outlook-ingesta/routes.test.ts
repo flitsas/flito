@@ -25,6 +25,14 @@ vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.servic
   };
 });
 
+// `GET /conexion` suma `entorno` (booleanos de la configuración global): se sustituye `estadoEntorno`, que leería la BD.
+const ENTORNO = { configurado: true, entornoCompleto: true, ingestaActiva: true, conectable: true };
+const cfg = vi.hoisted(() => ({ estadoEntorno: vi.fn() }));
+vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.config.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.config.js')>();
+  return { ...real, estadoEntorno: cfg.estadoEntorno };
+});
+
 const E = await import('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.errors.js');
 const { env } = await import('../../../src/config/env.js');
 const { createApp } = await import('../../../src/app.js');
@@ -44,6 +52,8 @@ let soloVer: string;
 
 beforeEach(async () => {
   for (const f of Object.values(svc)) f.mockReset();
+  cfg.estadoEntorno.mockReset();
+  cfg.estadoEntorno.mockResolvedValue(ENTORNO);
   svc.obtener.mockResolvedValue(DTO);
   svc.iniciar.mockResolvedValue('https://login.microsoftonline.com/t/oauth2/v2.0/authorize?x=1');
   svc.callback.mockResolvedValue({ ok: true });
@@ -99,12 +109,12 @@ describe('guardas', () => {
 });
 
 describe('conexión y OAuth', () => {
-  it('GET /conexion devuelve `{conexion}` y `{conexion:null}` si nunca conectó; usa el usuario del JWT', async () => {
+  it('GET /conexion devuelve `{conexion, entorno}` y `{conexion:null, entorno}` si nunca conectó; usa el usuario del JWT', async () => {
     const r = await llamar(todo, 'get', '/conexion');
-    expect(r.body).toEqual({ conexion: DTO });
+    expect(r.body).toEqual({ conexion: DTO, entorno: ENTORNO });
     expect(svc.obtener).toHaveBeenCalledWith(9101);
     svc.obtener.mockResolvedValue(null);
-    expect((await llamar(todo, 'get', '/conexion')).body).toEqual({ conexion: null });
+    expect((await llamar(todo, 'get', '/conexion')).body).toEqual({ conexion: null, entorno: ENTORNO });
   });
 
   it('POST /oauth/iniciar devuelve `{url}`', async () => {

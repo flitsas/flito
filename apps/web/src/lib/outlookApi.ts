@@ -1,5 +1,5 @@
 import type {
-  ConexionOutlookDto, EditarConexionOutlookBody, GuardarRemitentesOutlookBody, RespuestaAdminConexionesOutlook,
+  ConexionOutlookDto, ConfigGlobalOutlookDto, GuardarConfigOutlookBody, EditarConexionOutlookBody, GuardarRemitentesOutlookBody, RespuestaAdminConexionesOutlook,
   RespuestaConexionOutlook, RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
 } from '@operaciones/shared-types';
 import { api } from './api';
@@ -18,6 +18,9 @@ export const outlookApi = {
   remitentes: () => api.get<RespuestaRemitentesOutlook>(`${BASE}/remitentes`),
   guardarRemitentes: (patrones: string[]) =>
     api.put<RespuestaRemitentesOutlook>(`${BASE}/remitentes`, { patrones } satisfies GuardarRemitentesOutlookBody),
+  // Solo con `configurar`: configuración global de la ingesta (nunca lleva secreto, llave ni redirect).
+  config: () => api.get<ConfigGlobalOutlookDto>(`${BASE}/config`),
+  guardarConfig: (body: GuardarConfigOutlookBody) => api.put<ConfigGlobalOutlookDto>(`${BASE}/config`, body),
   // Solo con `editar_ajena`.
   conexionesAdmin: (limite: number, desde: number) =>
     api.get<RespuestaAdminConexionesOutlook>(`${BASE}/admin/conexiones?limite=${limite}&desde=${desde}`),

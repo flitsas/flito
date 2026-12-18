@@ -1,6 +1,6 @@
 # ADR-0066 — Ingesta de comprobantes desde Outlook: módulo propio, OAuth delegado, columnas de origen y llave dedicada
 
-- **Estado:** Aceptado — David Chica, Líder Técnico, 2026-12-17 («Acepto el adr»). Sin cambios a D1–D9.
+- **Estado:** Aceptado — David Chica, Líder Técnico, 2026-12-17 («Acepto el adr»). D1–D9 sin cambios en su texto original; **D10** (misma fecha) enmienda D7 y la parte de configuración de D5/D6: ver abajo.
 - **Fecha:** 2026-12-17
 - **Work item:** Épica ADO #15147 «[ Operaciones ] Ingesta automática de comprobantes desde Outlook». **Sin Features/HUs** en este paso (pedido explícito del humano).
 - **Supersedes:** ninguno.
@@ -73,6 +73,36 @@ Grupo Finanzas, junto a `flito_comprobantes`. Acciones: `conectar`, `desconectar
 ### D9. Dependencia Graph: HTTP nativo (`fetch`), sin `@azure/*` / MSAL en v1
 
 Barra alta de deps nuevas (`AGENTS.md`). Token endpoint + Graph REST con `fetch`. Revisar si el volumen lo exige más adelante.
+
+### D10. Enmienda 2026-12-17: Client ID, Tenant ID y kill-switch pasan de env a configuración global en BD
+
+**Contexto.** D7 dejó el kill-switch en env (`OUTLOOK_INGESTA_CRON`) y D5/D6 asumieron `OUTLOOK_CLIENT_ID` y `OUTLOOK_TENANT_ID` en sealed-secrets junto al secreto. Cambiar cualquiera de los tres exigía un commit en `flit-gitops` y un rollout, y el admin de Operaciones, que es quien conoce la app de Entra y decide cuándo encender la ingesta, no podía hacerlo. Client ID y Tenant ID **no son secretos** (aparecen en la URL de autorización que ve el navegador); el secreto real es `OUTLOOK_CLIENT_SECRET`.
+
+**Decisión** (David Chica, 2026-12-17).
+
+| Dato | Antes | Ahora |
+|---|---|---|
+| `OUTLOOK_CLIENT_ID`, `OUTLOOK_TENANT_ID` | env / sealed-secrets | Tabla singleton `flito_outlook_config` (migración 0381), editable en la UI |
+| `OUTLOOK_INGESTA_CRON` (kill-switch) | env | Columna de activación de la misma tabla; el cron la lee **en cada tick** |
+| `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_ENC_KEY`, `OUTLOOK_REDIRECT_URI` | env / sealed-secrets | **Sin cambio**: siguen solo en env/sealed-secrets |
+| `OUTLOOK_INGESTA_TICK_MS` | env | **Sin cambio** |
+
+- **Un solo juego global por ambiente**, no por compañía.
+- API: `GET/PUT /api/flito/outlook/config`; `GET /api/flito/outlook/conexion` devuelve además `entorno { configurado, entornoCompleto, ingestaActiva, conectable }`.
+- UI: bloque «Configuración global de la ingesta» en `/flito/comprobantes/outlook`, bajo el permiso `accion.comprobantes_outlook.configurar` (hoy solo `admin`).
+- Efecto del kill-switch: el cron consulta la BD en cada tick (≈60 s con `OUTLOOK_INGESTA_TICK_MS` por defecto), así que apagar o encender no requiere redeploy y tarda como máximo un tick.
+- Fail cerrado: si falta Client ID, Tenant ID, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_ENC_KEY` o `OUTLOOK_REDIRECT_URI`, conectar responde 503 y el cron no consulta. `entornoCompleto` y `conectable` reflejan ese estado para la UI.
+- Las variables `OUTLOOK_CLIENT_ID`, `OUTLOOK_TENANT_ID` y `OUTLOOK_INGESTA_CRON` **ya no se leen**: si un ambiente las trae se ignoran. Quitarlas de `flit-gitops` es opcional pero recomendable para no sugerir que mandan.
+- Primera vez tras el despliegue: la tabla arranca vacía y con la ingesta **apagada**; el admin captura Client ID y Tenant ID y enciende la ingesta en la UI.
+
+**Descartado:** mantener las tres en env (mismo cuello de botella operativo); configuración por compañía (la app de Entra y el tenant son de la organización, no de cada compañía; multiplicaría el estado sin caso de uso); guardar también el secret en BD (ampliaría el radio de `OUTLOOK_ENC_KEY` y de la tabla; el secreto sigue en sealed-secrets).
+
+**Consecuencias.**
+
+- (+) Operaciones enciende, apaga y corrige la app sin tocar `flit-gitops`.
+- (−) **Cambiar Client ID o Tenant ID con conexiones activas invalida sus refresh tokens** (emitidos para otra app/tenant): esas conexiones pasan a `pausada_auth` y cada persona debe reconectar su Outlook. La UI debe avisarlo antes de guardar.
+- (−) El estado de la ingesta deja de verse en el manifiesto de gitops; la fuente de verdad es la BD de cada ambiente (DEV, QA y PDN tienen su propio registro).
+- (−) Una tabla más y una acción de permiso nueva; el cambio de config debe auditarse como el resto de mutaciones administrativas.
 
 ## Alternativas consideradas (resumen)
 

@@ -86,6 +86,7 @@ export const ITEMS_COMPROBANTES_OUTLOOK: readonly ItemDef[] = [
     a('desconectar', 'Desconectar Outlook', 'Desconectar el propio buzón: se borra la autorización guardada y se deja de leer el correo.'),
     a('editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
     a('editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+    a('configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
   ] },
 ];
 

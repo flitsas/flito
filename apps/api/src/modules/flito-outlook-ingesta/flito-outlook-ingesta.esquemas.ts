@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import {
   ADMIN_CONEXIONES_OUTLOOK_LIMITE_DEFECTO, ADMIN_CONEXIONES_OUTLOOK_LIMITE_MAX, INTERVALO_OUTLOOK_MAX, INTERVALO_OUTLOOK_MIN,
-  PATRON_REMITENTE_OUTLOOK_MAX, REMITENTES_OUTLOOK_MAX,
+  PATRON_REMITENTE_OUTLOOK_MAX, REMITENTES_OUTLOOK_MAX, TENANT_OUTLOOK_MAX, TENANTS_COMODIN_OUTLOOK,
 } from '@operaciones/shared-types';
 import { OutlookRemitenteInvalidoError } from './flito-outlook-ingesta.errors.js';
 
@@ -57,3 +57,26 @@ export const queryCallbackSchema = z.object({
   code: z.string().max(4096).optional(),
   error: z.string().max(200).optional(),
 });
+
+// ── Configuración global (`PUT /config`) ──────────────────────────────────────────────────────────────────────────
+const RE_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RE_TENANT_DOMINIO = new RegExp(`^${DOMINIO}$`);
+
+/** Id de aplicación de Entra: un GUID. Se recorta y se pasa a minúsculas. */
+const clientIdSchema = z.string().trim().toLowerCase().refine((v) => RE_GUID.test(v), 'El id de aplicación debe ser un GUID.');
+
+/** Tenant: GUID, dominio del tenant (`contoso.onmicrosoft.com`) o `common` / `organizations` / `consumers`. */
+const tenantIdSchema = z.string().trim().toLowerCase().max(TENANT_OUTLOOK_MAX).refine(
+  (v) => RE_GUID.test(v) || (TENANTS_COMODIN_OUTLOOK as readonly string[]).includes(v) || RE_TENANT_DOMINIO.test(v),
+  'El tenant debe ser un GUID, un dominio (contoso.onmicrosoft.com) o common / organizations / consumers.',
+);
+
+/**
+ * `PUT /config`. `.strict()`: cualquier otra clave (`clientSecret`, `encKey`, `redirectUri`…) es un 400; esos valores solo viven
+ * en el ambiente. Los tres campos son obligatorios: el PUT reemplaza la configuración.
+ */
+export const guardarConfigBodySchema = z.object({
+  clientId: clientIdSchema,
+  tenantId: tenantIdSchema,
+  ingestaActiva: z.boolean(),
+}).strict();

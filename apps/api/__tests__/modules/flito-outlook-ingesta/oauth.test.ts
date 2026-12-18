@@ -24,6 +24,11 @@ const redisFalso = vi.hoisted(() => {
   };
   return { datos, cliente, activo: { valor: true as boolean } };
 });
+// El id de aplicación y el tenant viven en BD (`flito_outlook_config`, 0381): aquí, la lectura simulada.
+const cfgBd = vi.hoisted(() => ({ valor: { clientId: null as string | null, tenantId: null as string | null } }));
+vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.config.js', () => ({
+  leerConfigGlobal: async () => ({ ...cfgBd.valor, ingestaActiva: false, actualizadoEn: null, actualizadoPorId: null }),
+}));
 vi.mock('../../../src/shared/redis.js', () => ({ getRedis: () => (redisFalso.activo.valor ? redisFalso.cliente : null) }));
 
 import { env } from '../../../src/config/env.js';
@@ -35,14 +40,13 @@ import {
 } from '../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.oauth.js';
 const LLAVE_OUTLOOK_PRUEBA = '9e2b4d6f8a0c1e3a5b7d9f1c3e5a7b9d0f2c4e6a8b1d3f5c7e9a0b2d4f6c8e1a';
 
-const claves = ['OUTLOOK_CLIENT_ID', 'OUTLOOK_CLIENT_SECRET', 'OUTLOOK_TENANT_ID', 'OUTLOOK_REDIRECT_URI', 'OUTLOOK_ENC_KEY'] as const;
+const claves = ['OUTLOOK_CLIENT_SECRET', 'OUTLOOK_REDIRECT_URI', 'OUTLOOK_ENC_KEY'] as const;
 const guardado: Record<string, string | undefined> = {};
 const e = env as unknown as Record<string, string | undefined>;
 
 function configurar(): void {
-  e.OUTLOOK_CLIENT_ID = 'cliente-prueba';
+  cfgBd.valor = { clientId: 'cliente-prueba', tenantId: 'tenant-prueba' };
   e.OUTLOOK_CLIENT_SECRET = 'secreto-prueba-no-real';
-  e.OUTLOOK_TENANT_ID = 'tenant-prueba';
   e.OUTLOOK_REDIRECT_URI = 'https://api.ejemplo.test/api/flito/outlook/oauth/callback';
   e.OUTLOOK_ENC_KEY = LLAVE_OUTLOOK_PRUEBA;
 }
@@ -62,13 +66,31 @@ afterEach(() => {
 });
 
 describe('configOutlook', () => {
-  it('sin una variable (o sin la llave) lanza OutlookNoConfiguradoError (503)', () => {
-    expect(configOutlook().clientId).toBe('cliente-prueba');
+  it('id y tenant salen de la BD; secreto, redirect y llave, del ambiente', async () => {
+    expect(await configOutlook()).toEqual({
+      clientId: 'cliente-prueba', tenantId: 'tenant-prueba', clientSecret: 'secreto-prueba-no-real', redirectUri: e.OUTLOOK_REDIRECT_URI,
+    });
+  });
+  it('sin una variable del ambiente (o sin la llave) lanza OutlookNoConfiguradoError (503)', async () => {
     for (const k of claves) {
       configurar();
       e[k] = undefined;
-      expect(() => configOutlook(), k).toThrow(OutlookNoConfiguradoError);
+      await expect(configOutlook(), k).rejects.toBeInstanceOf(OutlookNoConfiguradoError);
     }
+  });
+  it('sin id o sin tenant en BD lanza OutlookNoConfiguradoError aunque el ambiente esté completo (fail cerrado)', async () => {
+    for (const vacio of [{ clientId: null, tenantId: 'tenant-prueba' }, { clientId: 'cliente-prueba', tenantId: null }, { clientId: null, tenantId: null }]) {
+      cfgBd.valor = vacio;
+      await expect(configOutlook()).rejects.toBeInstanceOf(OutlookNoConfiguradoError);
+    }
+  });
+  it('IGNORA OUTLOOK_CLIENT_ID / OUTLOOK_TENANT_ID del ambiente: manda la BD', async () => {
+    e.OUTLOOK_CLIENT_ID = 'del-entorno'; e.OUTLOOK_TENANT_ID = 'del-entorno';
+    try {
+      expect((await configOutlook()).clientId).toBe('cliente-prueba');
+      cfgBd.valor = { clientId: null, tenantId: null };
+      await expect(configOutlook()).rejects.toBeInstanceOf(OutlookNoConfiguradoError);
+    } finally { delete e.OUTLOOK_CLIENT_ID; delete e.OUTLOOK_TENANT_ID; }
   });
 });
 
@@ -99,7 +121,7 @@ describe('crearUrlAutorizacion', () => {
   });
 
   it('sin configuración → 503 de configuración; sin Redis → no disponible', async () => {
-    e.OUTLOOK_CLIENT_ID = undefined;
+    cfgBd.valor = { clientId: null, tenantId: null };
     await expect(crearUrlAutorizacion(7)).rejects.toBeInstanceOf(OutlookNoConfiguradoError);
     configurar();
     redisFalso.activo.valor = false;
@@ -191,7 +213,7 @@ describe('intercambiarCodigo', () => {
   it('sin configuración no llama a la red', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    e.OUTLOOK_TENANT_ID = undefined;
+    cfgBd.valor = { clientId: 'cliente-prueba', tenantId: null };
     await expect(intercambiarCodigo('c', 'v')).rejects.toBeInstanceOf(OutlookNoConfiguradoError);
     expect(fetchMock).not.toHaveBeenCalled();
   });

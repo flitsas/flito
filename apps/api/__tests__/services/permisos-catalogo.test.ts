@@ -296,6 +296,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // Épica #15147 (ADR-0066, 0379): ver = GET /conexion y GET /remitentes; editar_propia = PATCH /conexion y PUT /remitentes;
       // editar_ajena = GET /admin/conexiones y PUT /admin/conexiones/:id/remitentes.
       ['outlook_ingesta.conexion.editar_ajena', 2], ['outlook_ingesta.conexion.editar_propia', 2], ['outlook_ingesta.conexion.ver', 2],
+      ['outlook_ingesta.config.configurar', 2], // 0381: GET y PUT /config
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
       // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.
       // Épica #14713: `GET /organismos/:codigo/reconciliaciones` y `GET /companias/:id/reconciliaciones` reutilizan la lectura de su ámbito.

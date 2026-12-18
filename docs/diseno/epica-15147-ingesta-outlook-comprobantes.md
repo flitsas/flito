@@ -4,6 +4,7 @@
 **Work item:** [Épica ADO #15147](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/15147) — New · AssignedTo David · Backlog.  
 **HARD-STOP humano:** **no** crear Features / User Stories / Bugs; solo diseño sobre la Épica.  
 **ADR:** [`docs/adr/ADR-0066-flito-ingesta-outlook-comprobantes.md`](../adr/ADR-0066-flito-ingesta-outlook-comprobantes.md) (`Aceptado` 2026-12-17).  
+**Enmienda 2026-12-17 (ADR-0066 D10):** `OUTLOOK_CLIENT_ID`, `OUTLOOK_TENANT_ID` y el kill-switch `OUTLOOK_INGESTA_CRON` **ya no son env**: viven en la tabla singleton `flito_outlook_config` y se editan en la UI (ver «Configuración global» más abajo). Donde este documento, escrito antes, los nombra como env, manda esta nota.  
 **Módulos:** nuevo `flito-outlook-ingesta` + delta en `flito-comprobantes`. **No** toca `flito-envio-soportes` (#14712, SMTP salida).  
 **Primera entrega:** DEV. App Entra la registra David.
 
@@ -22,7 +23,7 @@ Hoy Operaciones descarga PDF de Outlook y los vuelve a subir a Comprobantes (`PO
 | 3 | Remitentes permitidos por conexión (dueño o admin) |
 | 4 | Solo PDF; sin adjunto → no procesar |
 | 5 | Idempotencia FLITO (`messageId` + hash); no carpetas Procesados |
-| 6 | Frecuencia ≥ 5 min + kill-switch env del cron |
+| 6 | Frecuencia ≥ 5 min + kill-switch del cron (env en el diseño original; **en BD desde 2026-12-17**, ADR-0066 D10) |
 | 7 | Histórico al conectar: **7 días**; luego solo nuevos |
 | 8 | Reutilizar `cargarLote`; auditoría = dueño del buzón (`ComprobanteCtx`) |
 | 9 | Cola: origen «correo» + remitente + asunto; no asocia → `motivoPendiente = leido` (ya existe) |
@@ -37,7 +38,7 @@ Hoy Operaciones descarga PDF de Outlook y los vuelve a subir a Comprobantes (`PO
 |---|---|---|
 | Carga lote | `flito-comprobantes.carga.ts` (`cargarLote`, `contentTypePorCabecera`, dedup sha256) | Punto de enganche; meta opcional |
 | Ctx auditoría | `ComprobanteCtx` en `.service.ts` | `userId`/`username` del dueño del buzón |
-| Cron + lock | `flito-informes.cron.ts` / `flito-envio-soportes.cron.ts` + `withLock` | Kill-switch env + latido + candado |
+| Cron + lock | `flito-informes.cron.ts` / `flito-envio-soportes.cron.ts` + `withLock` | Latido + candado (kill-switch en BD, no env: D10) |
 | Keyspace credencial | `crypto.ts` MFA/FLIT2/Comparendos (`MFA_ENC_KEY`) | `OUTLOOK_ENC_KEY` dedicada |
 | Token enlace | `flito-torre-cliente.enlace.service.ts` (`encryptSecret` + AAD) | Forma CipherBundle; **llave distinta** |
 | Permisos | `permisos-arbol/finanzas.ts` (`flito_comprobantes`) | PageSlug hermano |
@@ -142,7 +143,8 @@ sequenceDiagram
   participant Q as flito_comprobantes
 
   C->>L: acquire flito-outlook-ingesta
-  alt OUTLOOK_INGESTA_CRON off o lock perdido
+  C->>DB: leer flito_outlook_config (ingesta activa + entorno completo)
+  alt ingesta apagada, entorno incompleto o lock perdido
     C-->>C: noop
   else
     C->>DB: conexiones estado=activa AND due
@@ -245,7 +247,9 @@ Base: `/api/flito/outlook`. Todas con `authMiddleware` + `exigirFuncion` salvo e
 
 | Método | Ruta | Permiso | Cuerpo / query | Respuesta |
 |---|---|---|---|---|
-| `GET` | `/conexion` | `…ver` | — | Conexión propia o `null` (sin tokens) |
+| `GET` | `/conexion` | `…ver` | — | Conexión propia o `null` (sin tokens) + `entorno { configurado, entornoCompleto, ingestaActiva, conectable }` (D10) |
+| `GET` | `/config` | `…configurar` | — | Configuración global (Client ID, Tenant ID, ingesta activa); sin secretos (D10) |
+| `PUT` | `/config` | `…configurar` | Client ID, Tenant ID, ingesta activa | Configuración global actualizada; cambiar Client ID/Tenant ID pausa las conexiones activas (D10) |
 | `POST` | `/oauth/iniciar` | `…conectar` | — | `{ url }` |
 | `GET` | `/oauth/callback` | state Redis | `code`, `state` | 302 SPA |
 | `POST` | `/desconectar` | `…desconectar` | — | 204; borra tokens; `desconectada` |
@@ -257,7 +261,7 @@ Base: `/api/flito/outlook`. Todas con `authMiddleware` + `exigirFuncion` salvo e
 
 **Filtros cola Comprobantes (delta):** `POST /api/flito/comprobantes/buscar` body opcional `origenCarga?: 'manual'|'correo'`. Remitente/asunto en DTO de lista/detalle; proyección → `logPiiAccess`.
 
-**Errores propios (clases `*Error` del módulo):** `OutlookNoConfiguradoError` (503, falta Entra/llave), `OutlookStateInvalidoError` (400), `OutlookAuthRevocadaError` (409 al forzar poll), validación Zod 400.
+**Errores propios (clases `*Error` del módulo):** `OutlookNoConfiguradoError` (503, falta Client ID/Tenant ID en la config global, o `OUTLOOK_CLIENT_SECRET` / `OUTLOOK_ENC_KEY` / `OUTLOOK_REDIRECT_URI` en env: fail cerrado), `OutlookStateInvalidoError` (400), `OutlookAuthRevocadaError` (409 al forzar poll), validación Zod 400.
 
 ---
 
@@ -271,7 +275,8 @@ Base: `/api/flito/outlook`. Todas con `authMiddleware` + `exigirFuncion` salvo e
 - Redirect URIs (exactos):
   - DEV API: `https://api.dev.operaciones.flitsas.online/api/flito/outlook/oauth/callback`
   - Local (si smoke): `http://localhost:<API_PORT>/api/flito/outlook/oauth/callback`
-- Secrets: `OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_TENANT_ID`, `OUTLOOK_ENC_KEY` (64 hex), `OUTLOOK_REDIRECT_URI` — en **flit-gitops** sealed-secrets (DEV/QA); nunca en repo.
+- Secrets (env): `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_ENC_KEY` (64 hex), `OUTLOOK_REDIRECT_URI` — en **flit-gitops** sealed-secrets (DEV/QA); nunca en repo.
+- Client ID y Tenant ID **no son secretos**: se capturan en la UI (config global, ADR-0066 D10), no en env.
 - SPA no lleva secret; solo recibe el 302 final.
 
 ### Flujo elegido vs popup
@@ -288,12 +293,13 @@ Base: `/api/flito/outlook`. Todas con `authMiddleware` + `exigirFuncion` salvo e
 ## Cron / ingesta
 
 ```
-OUTLOOK_INGESTA_CRON=true|1     # apagado si falta (como INFORMES_CRON)
-OUTLOOK_INGESTA_TICK_MS=60000   # default 60s; min 10s max 1h
+OUTLOOK_INGESTA_TICK_MS=60000   # env; default 60s; min 10s max 1h
 ```
 
+El kill-switch **no es env** (enmienda 2026-12-17, ADR-0066 D10): es la columna de ingesta activa de `flito_outlook_config`, que el cron lee en cada tick. `OUTLOOK_INGESTA_CRON` ya no se lee. Apagada por defecto (la BD arranca vacía).
+
 1. `startOutlookIngestaCron()` en `server.ts` (junto a informes/envio-soportes).
-2. Latido: si env off → noop; si no → `withLock('flito-outlook-ingesta', TTL)`.
+2. Latido: leer la config global; si la ingesta está apagada o el entorno incompleto (falta Client ID/Tenant ID, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_ENC_KEY` o `OUTLOOK_REDIRECT_URI`) → noop; si no → `withLock('flito-outlook-ingesta', TTL)`.
 3. Selección: `estado = 'activa'` y (`last_poll_at IS NULL` OR `last_poll_at + intervalo_minutos * interval '1 minute' <= now()`).
 4. Query Graph (concepto): Inbox, `$filter` por `from/emailAddress/address` ∈ permitidos **o** filtro en memoria tras listar (si Graph no expresa dominio `@x` bien); `receivedDateTime ge historico_desde` la primera vez / `ge last_poll_at` después; `$select` mínimo; `$expand=attachments` o segunda llamada.
 5. Por mensaje: sin PDF con cabecera `%PDF-` → skip (sin fila cola). Tope 5 PDF por lote (`cargarLote`); si hay más → varios `loteId` (mismo `messageId`, distintos attachments en idempotencia).
@@ -375,6 +381,7 @@ Grupo Finanzas (junto a `flito_comprobantes`). Ruta SPA: `/flito/comprobantes/ou
 | `editar_propia` | Editar frecuencia y remitentes propios | Dueño |
 | `ver` | Ver estado de la conexión | Dueño (+ admin lista) |
 | `editar_ajena` | Editar remitentes de otra conexión | Solo admin (o repartible) |
+| `configurar` | Configuración global de la ingesta (Client ID, Tenant ID, encendido) | Hoy solo admin; clave completa `accion.comprobantes_outlook.configurar` (ADR-0066 D10) |
 
 Migración de permisos: seed del ítem + acciones (molde `0372_permisos_envio_soportes_ajustes.sql` / `0375_permiso_registrar_soportes_manual.sql`). Fixture tests API al añadir `exigirFuncion`.
 
@@ -404,7 +411,7 @@ Orden lógico (archivos al integrar; nombres tip):
 
 Aplicar **el SQL nuevo dos veces** en BD local ya migrada (P6). Schema Drizzle alineado en el mismo PR contract-first.
 
-Env / gitops (no migración): `OUTLOOK_*`, `OUTLOOK_INGESTA_CRON`, `OUTLOOK_ENC_KEY`.
+Env / gitops (no migración): `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_REDIRECT_URI`, `OUTLOOK_ENC_KEY`, `OUTLOOK_INGESTA_TICK_MS`. Client ID, Tenant ID y kill-switch van en la tabla singleton `flito_outlook_config` (migración 0381, enmienda ADR-0066 D10), no en env.
 
 ---
 
@@ -449,7 +456,7 @@ Env / gitops (no migración): `OUTLOOK_*`, `OUTLOOK_INGESTA_CRON`, `OUTLOOK_ENC_
 | `apps/api/src/modules/flito-comprobantes/flito-comprobantes.service.ts` | listar/detalle/buscar origen |
 | `apps/api/src/modules/flito-comprobantes/flito-comprobantes.routes.ts` | filtro body |
 | `apps/api/src/shared/utils/crypto.ts` | `encryptOutlookSecret` / load key |
-| `apps/api/src/config/env.ts` | vars Outlook + cron |
+| `apps/api/src/config/env.ts` | vars Outlook (secret, enc key, redirect, tick); Client ID/Tenant ID/kill-switch en `flito_outlook_config` (D10) |
 | `apps/api/src/server.ts` | montaje rutas + start/stop cron |
 | `apps/api/src/shared/utils/pii-columnas.ts` | FUERA_DE_ALCANCE tokens; catálogo remitente/asunto si aplica |
 | `packages/shared-types/src/permissions.ts` | PageSlug |
@@ -526,7 +533,8 @@ Copiar/pegar operativo; no escribe secretos en el repo.
 - [ ] Client secret (o certificado) → solo sealed-secrets / `.env` local; rotación anotada.
 - [ ] Cuenta de prueba Outlook (buzón real) para smoke DEV.
 - [ ] Confirmar single-tenant vs multi-tenant.
-- [ ] Provisionar en flit-gitops DEV: `OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_TENANT_ID`, `OUTLOOK_REDIRECT_URI`, `OUTLOOK_ENC_KEY` (64 hex), `OUTLOOK_INGESTA_CRON=true` cuando toque.
+- [ ] Provisionar en flit-gitops DEV solo: `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_REDIRECT_URI`, `OUTLOOK_ENC_KEY` (64 hex).
+- [ ] Capturar Client ID y Tenant ID y encender la ingesta en la UI (bloque «Configuración global de la ingesta», como admin), cuando toque. Ver la guía de ops.
 - [ ] Validar redirect exacto (trailing slash / http vs https) antes del primer `oauth/iniciar`.
 
 ---
@@ -541,7 +549,7 @@ Copiar/pegar operativo; no escribe secretos en el repo.
 4. Tabla idempotencia message+attachment.
 5. `OUTLOOK_ENC_KEY`.
 6. OAuth redirect API + state Redis.
-7. Cron kill-switch + withLock + intervalo por conexión.
+7. Cron kill-switch + withLock + intervalo por conexión (kill-switch en BD desde la enmienda D10, 2026-12-17).
 8. PageSlug `flito_comprobantes_outlook`.
 9. Default frecuencia **15** min.
 10. Graph vía `fetch` (sin SDK Azure v1).
@@ -563,7 +571,7 @@ Copiar/pegar operativo; no escribe secretos en el repo.
 ### Pendiente operativo (no bloquea aceptación del ADR)
 
 1. Checklist Entra ID (David): app, `Mail.Read`, redirect URI DEV.
-2. Provisionar `OUTLOOK_ENC_KEY` (+ client id/secret) en `flit-gitops` DEV.
+2. Provisionar `OUTLOOK_ENC_KEY` (+ `OUTLOOK_CLIENT_SECRET` y `OUTLOOK_REDIRECT_URI`) en `flit-gitops` DEV. Client ID y Tenant ID se capturan en la UI (D10).
 3. Default del PageSlug en roles: reparación manual salvo que se decida en impl.
 
 ---

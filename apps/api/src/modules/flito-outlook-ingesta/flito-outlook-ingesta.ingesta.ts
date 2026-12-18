@@ -307,10 +307,10 @@ export interface ResumenIngesta {
   adjuntos: number;
 }
 
-/** ¿Hay configuración del ambiente (app de Entra, redirect y llave)? Sin ella no se toca ninguna conexión. */
-export function ingestaConfigurada(): boolean {
+/** ¿Hay configuración (id y tenant en BD; secreto, redirect y llave en el ambiente)? Sin ella no se toca ninguna conexión. */
+export async function ingestaConfigurada(): Promise<boolean> {
   try {
-    configOutlook();
+    await configOutlook();
     return true;
   } catch (e) {
     if (e instanceof OutlookNoConfiguradoError) return false;
@@ -320,7 +320,7 @@ export function ingestaConfigurada(): boolean {
 
 /** Procesa, una tras otra, las conexiones que ya tocan. `null` si el ambiente no está configurado. */
 export async function ingerirConexionesDue(inicio: Date = new Date()): Promise<ResumenIngesta | null> {
-  if (!ingestaConfigurada()) return null;
+  if (!(await ingestaConfigurada())) return null;
   const resumen: ResumenIngesta = { conexiones: 0, ok: 0, sinRemitentes: 0, pausadas: 0, transitorias: 0, mensajes: 0, adjuntos: 0 };
   const limiteTick = inicio.getTime() + PRESUPUESTO_TICK_MS;
   for (const c of await repoIngesta.conexionesDue()) {

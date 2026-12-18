@@ -120,6 +120,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0374_permiso_financiera_pagina_logistica.sql', // Épica #15055 (B3 PR 2, ADR-0065): `financiera` → `pagina.flito_logistica` (condicional; molde JOIN a permisos_roles)
   '0375_permiso_registrar_soportes_manual.sql', // Bug #15126: «Registrar SOAT o impuesto manualmente» (carga manual de contingencia), solo `admin` (molde de la 0324)
   '0379_permisos_comprobantes_outlook.sql', // Épica #15147 (ADR-0066): «Comprobantes desde Outlook» bajo Finanzas (ver, conectar, desconectar, editar propia y ajena); reparto solo a `admin` (molde de la 0351)
+  '0381_flito_outlook_config.sql', // Épica #15147 (ADR-0066): configuración global de Outlook en BD + la acción `accion.comprobantes_outlook.configurar`, solo a `admin`.
 ] as const;
 
 /**

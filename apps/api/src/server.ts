@@ -181,7 +181,7 @@ const server = app.listen(env.PORT, () => {
     // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.
     startInformesCron();
     // Épica #15147 (ADR-0066, PR 2): ingesta de comprobantes desde Outlook (lee la Inbox de los buzones conectados y entrega los PDF a
-    // `cargarLote` con origen `correo`). Apagado salvo OUTLOOK_INGESTA_CRON=true. Candado `flito-outlook-ingesta`.
+    // `cargarLote` con origen `correo`). El latido se programa siempre y lee el interruptor de BD (`flito_outlook_config`, apagado por defecto) en cada tick. Candado `flito-outlook-ingesta`.
     startOutlookIngestaCron();
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
