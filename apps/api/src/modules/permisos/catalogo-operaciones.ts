@@ -584,6 +584,9 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${OUT} PUT /remitentes`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
   op(`${OUT} GET /admin/conexiones`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
   op(`${OUT} PUT /admin/conexiones/:id/remitentes`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+  // 0381: la configuración global (id de aplicación, tenant e interruptor de la ingesta).
+  op(`${OUT} GET /config`, 'outlook_ingesta.config.configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
+  op(`${OUT} PUT /config`, 'outlook_ingesta.config.configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),

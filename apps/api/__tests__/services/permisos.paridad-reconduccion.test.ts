@@ -367,6 +367,8 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /remitentes',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /admin/conexiones',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /admin/conexiones/:id/remitentes',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /config', // 0381
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /config', // 0381
     ]);
   });
 });

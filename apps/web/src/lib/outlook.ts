@@ -1,6 +1,6 @@
 import {
-  INTERVALO_OUTLOOK_MAX, INTERVALO_OUTLOOK_MIN, PATRON_REMITENTE_OUTLOOK_MAX, REMITENTES_OUTLOOK_MAX,
-  type EstadoConexionOutlook, type ErrorCallbackOutlook,
+  INTERVALO_OUTLOOK_MAX, INTERVALO_OUTLOOK_MIN, PATRON_REMITENTE_OUTLOOK_MAX, REMITENTES_OUTLOOK_MAX, TENANT_OUTLOOK_MAX,
+  TENANTS_COMODIN_OUTLOOK, type EstadoConexionOutlook, type ErrorCallbackOutlook,
 } from '@operaciones/shared-types';
 import { ApiError } from './api';
 import type { ChipTone } from '../components/flit/StatusChip';
@@ -77,4 +77,26 @@ export function hace(iso: string | null, ahora = Date.now()): string | null {
   if (min < 60) return `hace ${min} min`;
   if (min < 60 * 24) return `hace ${Math.round(min / 60)} h`;
   return `hace ${Math.round(min / (60 * 24))} d`;
+}
+
+// ── Configuración global (espejo del Zod del servidor; el servidor sigue siendo la autoridad) ──────────────────────
+const RE_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RE_DOMINIO_TENANT = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/** Recorta y pasa a minúsculas (el servidor hace lo mismo con el client id). */
+export const normalizarIdEntra = (texto: string): string => texto.trim().toLowerCase();
+
+/** `null` si es válido; si no, el copy del error en línea (nunca incluye el valor tecleado). */
+export function errorDeClientId(crudo: string): string | null {
+  const v = normalizarIdEntra(crudo);
+  if (v === '') return 'Escribe el ID de aplicación (Client ID).';
+  return RE_GUID.test(v) ? null : 'El ID de aplicación debe ser un identificador con formato 00000000-0000-0000-0000-000000000000.';
+}
+
+export function errorDeTenantId(crudo: string): string | null {
+  const v = normalizarIdEntra(crudo);
+  if (v === '') return 'Escribe el ID de directorio (Tenant ID).';
+  if (v.length > TENANT_OUTLOOK_MAX) return `El tenant admite hasta ${TENANT_OUTLOOK_MAX} caracteres.`;
+  if (RE_GUID.test(v) || RE_DOMINIO_TENANT.test(v) || (TENANTS_COMODIN_OUTLOOK as readonly string[]).includes(v)) return null;
+  return 'Usa el ID de directorio (un identificador), el dominio del tenant (contoso.onmicrosoft.com) o common, organizations o consumers.';
 }

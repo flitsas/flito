@@ -82,7 +82,7 @@ export type ResultadoCallback = { ok: true } | { ok: false; codigo: ErrorCallbac
 export async function procesarCallback(q: { code?: string; state?: string; error?: string }): Promise<ResultadoCallback> {
   let userId: number | null = null;
   try {
-    configOutlook();
+    await configOutlook();
     const dato = await consumirState(q.state);
     userId = dato.userId;
     if (q.error) return { ok: false, codigo: 'acceso_denegado' };

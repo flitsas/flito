@@ -10,9 +10,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ERRORES_CALLBACK_OUTLOOK, FUNCION_OUTLOOK_CONECTAR, FUNCION_OUTLOOK_DESCONECTAR, FUNCION_OUTLOOK_EDITAR_AJENA,
+  ERRORES_CALLBACK_OUTLOOK, FUNCION_OUTLOOK_CONECTAR, FUNCION_OUTLOOK_CONFIGURAR, FUNCION_OUTLOOK_DESCONECTAR, FUNCION_OUTLOOK_EDITAR_AJENA,
   FUNCION_OUTLOOK_EDITAR_PROPIA, FUNCION_OUTLOOK_VER, HISTORICO_OUTLOOK_DIAS, INTERVALO_OUTLOOK_DEFECTO, INTERVALO_OUTLOOK_MAX,
-  INTERVALO_OUTLOOK_MIN, type ConexionOutlookDto, type ErrorCallbackOutlook,
+  INTERVALO_OUTLOOK_MIN, type ConexionOutlookDto, type ConfigGlobalOutlookDto, type ErrorCallbackOutlook, type EstadoEntornoOutlook,
 } from '@operaciones/shared-types';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -30,6 +30,7 @@ import { Fichas } from '../components/flit/Bloques';
 import { toastError, toastOk } from '../components/flit/ToastFlito';
 import { FlitCard, FlitEmpty, flitInp } from '../components/flit/flitPageKit';
 import AvisoOutlook from '../components/flito/outlook/AvisoOutlook';
+import ConfigGlobalOutlook from '../components/flito/outlook/ConfigGlobalOutlook';
 import ModalDesconectarOutlook from '../components/flito/outlook/ModalDesconectarOutlook';
 import OtrasConexiones from '../components/flito/outlook/OtrasConexiones';
 import RemitentesEditor from '../components/flito/outlook/RemitentesEditor';
@@ -45,6 +46,17 @@ type Carga =
 
 type AvisoRetorno = { tipo: 'error'; codigo: ErrorCallbackOutlook | null } | null;
 
+/** Aviso de página (estado persistente, no toast) cuando «Conectar» no se puede usar. Sin nombrar variables de entorno. */
+function copyEntorno(e: EstadoEntornoOutlook, puedeConfigurar: boolean): { titulo: string; detalle?: string } {
+  if (!e.entornoCompleto) {
+    return puedeConfigurar
+      ? { titulo: 'Este ambiente no tiene completa la configuración del servidor; no se podrá conectar hasta que se complete.' }
+      : { titulo: 'Este ambiente aún no tiene completa la configuración de Outlook. Comunícate con el administrador.' };
+  }
+  return { titulo: 'Falta configurar la aplicación de Outlook (ID de aplicación y tenant).',
+    detalle: puedeConfigurar ? 'Captúralos en «Configuración global de la ingesta», más abajo en esta página.' : 'Comunícate con el administrador.' };
+}
+
 const esErrorCallback = (v: string | null): v is ErrorCallbackOutlook => !!v && (ERRORES_CALLBACK_OUTLOOK as readonly string[]).includes(v);
 const mismaLista = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -55,6 +67,7 @@ export default function FlitoComprobantesOutlook() {
   const puedeDesconectar = hasFuncion(FUNCION_OUTLOOK_DESCONECTAR);
   const puedeEditar = hasFuncion(FUNCION_OUTLOOK_EDITAR_PROPIA);
   const puedeAjena = hasFuncion(FUNCION_OUTLOOK_EDITAR_AJENA);
+  const puedeConfigurar = hasFuncion(FUNCION_OUTLOOK_CONFIGURAR);
   const puedeVerCola = hasPage(user, 'flito_comprobantes');
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -64,6 +77,7 @@ export default function FlitoComprobantesOutlook() {
   const [carga, setCarga] = useState<Carga>({ fase: 'cargando' });
   const [nonce, setNonce] = useState(0);
   const [noDisponible, setNoDisponible] = useState(false);
+  const [entorno, setEntorno] = useState<EstadoEntornoOutlook | null>(null);
   const [redirigiendo, setRedirigiendo] = useState(false);
   const [modalDesconectar, setModalDesconectar] = useState(false);
   const botonDesconectar = useRef<HTMLButtonElement>(null);
@@ -101,7 +115,8 @@ export default function FlitoComprobantesOutlook() {
     let vivo = true;
     setCarga({ fase: 'cargando' });
     (async () => {
-      const { conexion } = await outlookApi.conexion();
+      const { conexion, entorno: estadoEntorno } = await outlookApi.conexion();
+      if (vivo) setEntorno(estadoEntorno ?? null);
       const activa = conexion && conexion.estado !== 'desconectada';
       const remitentes = activa ? (await outlookApi.remitentes()).remitentes.map((r) => r.patron) : [];
       if (vivo) setCarga({ fase: 'lista', conexion, remitentes });
@@ -158,8 +173,15 @@ export default function FlitoComprobantesOutlook() {
 
   const desconectado = (carga.fase === 'lista') && (!carga.conexion || carga.conexion.estado === 'desconectada');
   const avisoError = aviso?.tipo === 'error' ? (aviso.codigo ? COPY_ERROR_CALLBACK[aviso.codigo] : COPY_ERROR_CALLBACK_GENERICO) : null;
+  // Sin `entorno` (respuesta antigua) no se bloquea: el 503 del servidor sigue siendo la red de seguridad.
+  const conectable = entorno ? entorno.conectable : true;
+  const avisoEntorno = entorno && !entorno.conectable && !noDisponible ? copyEntorno(entorno, puedeConfigurar) : null;
+  const alActualizarConfig = (cfg: ConfigGlobalOutlookDto) => {
+    const configurado = !!cfg.clientId && !!cfg.tenantId;
+    setEntorno({ configurado, entornoCompleto: cfg.entornoCompleto, ingestaActiva: cfg.ingestaActiva, conectable: configurado && cfg.entornoCompleto });
+  };
   const botonConectar = (etiqueta: string, variant: 'primary' | 'secondary' = 'primary') => (puedeConectar && !noDisponible ? (
-    <GradientButton variant={variant} ocupado={redirigiendo} onClick={() => void iniciarOauth()}>
+    <GradientButton variant={variant} ocupado={redirigiendo} disabled={!conectable} onClick={() => void iniciarOauth()}>
       {redirigiendo ? 'Redirigiendo a Microsoft…' : etiqueta}
     </GradientButton>
   ) : null);
@@ -180,6 +202,9 @@ export default function FlitoComprobantesOutlook() {
 
       <div className="space-y-2 empty:hidden">
         {noDisponible && <AvisoOutlook tono="warn" titulo={COPY_NO_DISPONIBLE}><p className="m-0">Avisa a quien administra FLITO.</p></AvisoOutlook>}
+        {carga.fase === 'lista' && avisoEntorno && (
+          <AvisoOutlook tono="warn" titulo={avisoEntorno.titulo}>{avisoEntorno.detalle && <p className="m-0">{avisoEntorno.detalle}</p>}</AvisoOutlook>
+        )}
         {avisoError && !(aviso?.tipo === 'error' && aviso.codigo === 'no_configurado') && (
           <AvisoOutlook tono="danger" titulo={avisoError.titulo}
             accion={avisoError.reintentar ? botonConectar('Conectar Outlook', 'secondary') : undefined}>
@@ -234,6 +259,8 @@ export default function FlitoComprobantesOutlook() {
       )}
 
       {carga.fase === 'lista' && puedeAjena && <OtrasConexiones />}
+
+      {puedeConfigurar && <ConfigGlobalOutlook onActualizada={alActualizarConfig} />}
 
       {modalDesconectar && carga.fase === 'lista' && carga.conexion && (
         <ModalDesconectarOutlook mailbox={carga.conexion.mailbox} restoreFocusRef={botonDesconectar}

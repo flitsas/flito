@@ -6,11 +6,15 @@ palabras_clave:
   - comprobantes desde outlook
   - conectar buzón
   - remitentes
+  - configuración global
+  - ID de aplicación
 consultas:
   - cómo conecto mi Outlook a comprobantes
   - por qué no entran PDF por correo
   - cómo autorizo remitentes
-version: 1.0
+  - por qué no puedo pulsar Conectar Outlook
+  - dónde configuro la aplicación de Outlook
+version: 1.1
 fecha: 2026-12-17
 ---
 ## Qué es
@@ -47,6 +51,20 @@ En la barra de navegación, pulse **Financiera** y el ítem **Desde Outlook**. T
 > [!NOTA]
 > Solo se procesan adjuntos **PDF**. Un correo sin PDF, o solo con imagen, no crea fila en la cola. Al conectar, FLITO puede mirar hasta los **últimos 7 días**; después solo lo nuevo.
 
+### Configuración global de la ingesta (solo administración)
+
+Solo la ve quien tenga la función **Configurar Outlook para toda la instalación**. Vale para todas las personas de FLITO.
+
+1. En el bloque **Configuración global de la ingesta**, escriba el **ID de aplicación (Client ID)** y el **ID de directorio (Tenant ID)**. Los encuentra en Microsoft Entra, en *Registros de aplicaciones*, en la página «Información general» de la aplicación de FLITO.
+2. Use el interruptor **Ingesta automática** para encender o apagar la lectura de correo de todos. Está bloqueado hasta que haya un ID de aplicación y un tenant válidos.
+3. Pulse **Guardar**. El cambio aplica en el siguiente ciclo (cerca de 1 minuto), sin reiniciar nada.
+
+> [!IMPORTANTE]
+> Si cambia el ID de aplicación o el tenant y ya hay conexiones autorizadas, FLITO le pide confirmar: esas conexiones quedan en pausa y cada persona debe volver a conectar su buzón.
+
+> [!NOTA]
+> Mientras falte esta configuración, o el ambiente no tenga completa la del servidor, **Conectar Outlook** queda deshabilitado y la pantalla lo explica en un aviso.
+
 ### Ver lo que entró por correo
 
 1. Vaya a **Comprobantes** (Financiera) o use **Ver cola de comprobantes**.
@@ -74,6 +92,7 @@ En la barra de navegación, pulse **Financiera** y el ítem **Desde Outlook**. T
 | Activa | Chip **Activa**, buzón, última consulta | **Editar configuración**, **Desconectar**, ver cola |
 | Pausada | Chip **Pausada** y aviso naranja | **Reconectar Outlook**, **Desconectar**, editar config |
 | Guardando cambios | Botón **Guardar** tras editar | Guarde o cancele |
+| Sin configurar el ambiente | Aviso y **Conectar Outlook** deshabilitado | Pida a un administrador completar la configuración |
 
 En la cola de **Comprobantes**, si su Outlook está pausado, puede ver un aviso compacto con **Reconectar**.
 

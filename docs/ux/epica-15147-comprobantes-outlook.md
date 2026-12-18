@@ -10,6 +10,8 @@
 >
 > **Maqueta:** [`docs/ux/mockups/epica-15147-outlook-maqueta.html`](mockups/epica-15147-outlook-maqueta.html) · galería [`epica-15147-outlook-galeria.html`](mockups/epica-15147-outlook-galeria.html) · ref [`epica-15147-outlook-maqueta.tsx.txt`](mockups/epica-15147-outlook-maqueta.tsx.txt).
 >
+> **Enmienda 2026-12-17 (ADR-0066 D10):** Client ID, Tenant ID y el encendido de la ingesta ya no están en env: se editan en esta misma página, en el bloque admin «Configuración global de la ingesta» (§2.10), con el permiso `accion.comprobantes_outlook.configurar` (hoy solo `admin`). La maqueta HTML original **no** incluye ese bloque; la fuente es §2.10 y la implementación.
+>
 > **Alineación visual (2026-12-17):** maqueta recalibrada al kit vivo — contenedor `max-w-[1600px]`, `PageHeaderCard` + miga `.miga__actual`, `StatusChip` con punta (`kit-etiqueta`), `FlitEmpty` / `Fichas`, toast `kit-aviso` arriba, modal `kit-modal`, cola con pills + `kit-tabla-flit` (calco de Comprobantes / Config envíos).
 
 ---
@@ -21,7 +23,7 @@
 | ¿Qué vino a hacer? | Conectar / mantener / pausar-reconectar el buzón, y fijar **quién puede mandar PDF** y **cada cuánto** se consulta. Día a día **no** vuelve aquí: los PDF llegan solos a la cola. | Distinguir de un vistazo si el comprobante entró por correo o a mano, y filtrar por origen. |
 | ¿Qué se ve primero? | El **estado de la conexión** (chip) + la acción primaria de ese estado. | Chip/columna **Origen** en la fila; filtro Origen en la barra. |
 | Primaria | **Una** por estado (§2.2). Nunca Conectar + Guardar a la vez. | Sin primaria nueva: la cola sigue con **Cargar comprobantes**. |
-| ¿Qué se calla? | Tokens, `graph_message_id`, stack Graph, `last_error_code` crudo, kill-switch env. Remitente/asunto de la cola: en detalle o celda secundaria, no en URL. | No rediseñar la cola: solo origen + filtro + proyección mínima. |
+| ¿Qué se calla? | Tokens, `graph_message_id`, stack Graph, `last_error_code` crudo, variables de entorno (`OUTLOOK_*`). El encendido de la ingesta y los IDs de la app **solo** aparecen en el bloque admin (§2.10). Remitente/asunto de la cola: en detalle o celda secundaria, no en URL. | No rediseñar la cola: solo origen + filtro + proyección mínima. |
 | Vacío / error con siguiente paso | Sí (§2.4). | Vacío filtrado «correo» con copy propio (§3.3). |
 | Efectos vistosos | No. Hover sutil + `flit-focus`. | No. |
 
@@ -58,6 +60,7 @@
 | `desconectar` | Desconectar + modal confirma | Sin botón |
 | `editar_propia` | Frecuencia + lista remitentes + Guardar | Solo lectura del bloque config |
 | `editar_ajena` (admin) | Sección «Otras conexiones» + editar remitentes ajenos | Sección no existe |
+| `configurar` (`accion.comprobantes_outlook.configurar`, hoy solo admin) | Bloque «Configuración global de la ingesta» (§2.10) | El bloque no existe |
 
 ---
 
@@ -109,6 +112,7 @@ div.mx-auto.flex.max-w-[1600px].flex-col.gap-5.lg:gap-6
       [activa|pausada] bloques Frecuencia + Remitentes
   [admin + editar_ajena] section «Otras conexiones»
     FlitTable o lista: mailbox · dueño · estado · Editar remitentes
+  [configurar] section «Configuración global de la ingesta» (§2.10)
   FlitModal «Desconectar Outlook» (§2.6)
 ```
 
@@ -125,7 +129,7 @@ div.mx-auto.flex.max-w-[1600px].flex-col.gap-5.lg:gap-6
 | Error guardar | Toast o InlineAlert: «No se pudo guardar. Revisa los remitentes e inténtalo de nuevo.» | — |
 | Desconectar OK | Toast: «Outlook desconectado. Ya no leemos tu bandeja.» | — |
 | OAuth cancelado / error | **No se completó la conexión con Microsoft.** Puedes intentarlo de nuevo. | Conectar Outlook |
-| Sin permiso Entra / 503 | **Outlook no está disponible en este ambiente.** Avisa a quien administra FLITO. | — (sin Conectar) |
+| Sin permiso Entra / 503 / entorno incompleto (`entorno.conectable = false`) | **Outlook no está disponible en este ambiente.** Avisa a quien administra FLITO. | — (sin Conectar) |
 
 ### 2.5 Remitentes y frecuencia
 
@@ -148,7 +152,7 @@ div.mx-auto.flex.max-w-[1600px].flex-col.gap-5.lg:gap-6
 
 **Qué no se muestra**
 
-- Kill-switch `OUTLOOK_INGESTA_CRON`, tickets Graph, watermark técnico.
+- Variables de entorno (`OUTLOOK_*`), tickets Graph, watermark técnico. Al usuario sin `configurar` tampoco se le muestra el interruptor de ingesta ni los IDs de la app.
 
 ### 2.6 Desconectar (modal)
 
@@ -268,6 +272,28 @@ Modal/drawer admin: misma lista de chips + Agregar + Guardar; **sin** tokens; **
 - Contraste ≥ 4.5:1; chips con tokens; sin `text-red-600` crudo.
 - Live region: toast y `aria-live` en guardado; aviso pausada `role="alert"`.
 
+### 2.10 Bloque admin · Configuración global de la ingesta (enmienda 2026-12-17)
+
+Solo con `hasFuncion('configurar')` (hoy admin). Va **al final de la página**, después de «Otras conexiones». Es configuración **global por ambiente**, no de la conexión del usuario; no compite con la primaria del estado de su buzón.
+
+Contenido:
+
+- **Client ID** y **Tenant ID** de la app de Entra (no son secretos; el secret, la llave de cifrado y el redirect siguen en el servidor y no se muestran ni se editan aquí).
+- **Ingesta automática** encendida / apagada (kill-switch). Efecto en ≤ 1 tick del cron (≈60 s).
+- Estado del entorno (`entorno` de `GET /conexion`): si falta algo del lado servidor (secret, llave de cifrado, redirect) se dice sin nombrar valores: «Falta configuración en el servidor. Avisa a quien administra FLITO.»
+- Primaria del bloque: **Guardar** (una sola, solo si hay cambios).
+
+Copy:
+
+| Situación | Texto |
+|---|---|
+| Primera vez (BD vacía, ingesta apagada) | InlineAlert info: **Falta registrar la aplicación de Outlook.** Explica dónde están el ID de aplicación y el ID de directorio (tenant) en Entra («Registros de aplicaciones» → «Información general»). |
+| Cambió Client ID o Tenant ID con conexiones activas | Modal «Cambiar la aplicación de Outlook» antes de guardar: «Cambiar la aplicación de Entra o el tenant invalida las autorizaciones guardadas. Las N conexiones actuales quedarán en pausa y cada persona deberá volver a conectar su buzón. ¿Continuar?» (Cancelar / Continuar). |
+| Guardado OK | Toast: «Configuración guardada. El cambio aplica en el siguiente ciclo (≈1 min), sin reiniciar nada.» |
+| Error guardar | Toast: «No se pudo guardar la configuración. Inténtalo de nuevo.» (con reintento); 400 → «Revisa el ID de aplicación y el tenant: alguno no es válido.»; 403 → «No tienes permiso para cambiar esta configuración.» (nunca el error crudo del API) |
+
+Accesibilidad y estados: `<label>` por campo, interruptor con texto «Ingesta automática: encendida/apagada», 4 estados (cargando, error con reintento, vacío = primera vez, lleno).
+
 ---
 
 ## 3. Delta mínimo · Cola de Comprobantes
@@ -364,6 +390,7 @@ Body `POST …/buscar`: `origenCarga?: 'manual'|'correo'`.
 | Auth vencida | Banner + Reconectar | Email / campanita tipificada v1 |
 | Cola origen | Chip Correo + filtro; Manual sin chip | Rediseño de cola / columnas remitente+asunto fijas |
 | Admin | Solo remitentes ajenos | Desconectar ajeno / ver tokens |
+| Config de la app y kill-switch | Bloque admin en la misma página (§2.10), en BD (ADR-0066 D10) | Variables de entorno; pantalla aparte |
 | Menú | «Desde Outlook» bajo financiera | Sub-ruta oculta sin entrada de menú |
 
 ---

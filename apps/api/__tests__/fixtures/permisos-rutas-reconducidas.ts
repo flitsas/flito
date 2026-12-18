@@ -1037,4 +1037,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.editar_propia' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/admin/conexiones', codigo: 'outlook_ingesta.conexion.editar_ajena' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/admin/conexiones/:id/remitentes', codigo: 'outlook_ingesta.conexion.editar_ajena' },
+  // 0381: la configuración global (`accion.comprobantes_outlook.configurar`, a `admin`).
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
 ];

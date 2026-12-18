@@ -10,8 +10,10 @@ const logMock = {
 vi.mock('../../../src/shared/logger.js', () => ({ loggerFor: () => logMock, logger: logMock }));
 
 const h = vi.hoisted(() => ({
-  withLock: vi.fn(), ingerir: vi.fn(), configurada: vi.fn(),
+  withLock: vi.fn(), ingerir: vi.fn(), configurada: vi.fn(), activa: vi.fn(),
 }));
+// El interruptor vive en BD y se lee en CADA latido (0381).
+vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.config.js', () => ({ ingestaActivaEnBd: h.activa }));
 vi.mock('../../../src/shared/utils/lock.js', () => ({ withLock: h.withLock }));
 vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.ingesta.js', () => ({
   ingerirConexionesDue: h.ingerir, ingestaConfigurada: h.configurada,
@@ -26,18 +28,19 @@ const RESUMEN = { conexiones: 2, ok: 2, sinRemitentes: 0, pausadas: 0, transitor
 beforeEach(() => {
   vi.restoreAllMocks();
   lineas.length = 0;
-  h.withLock.mockReset(); h.ingerir.mockReset(); h.configurada.mockReset();
-  h.configurada.mockReturnValue(true);
+  h.withLock.mockReset(); h.ingerir.mockReset(); h.configurada.mockReset(); h.activa.mockReset();
+  h.activa.mockResolvedValue(true);
+  h.configurada.mockResolvedValue(true);
   h.withLock.mockImplementation(async (_n: string, _t: number, fn: () => Promise<unknown>) => fn());
   h.ingerir.mockResolvedValue(RESUMEN);
-  e.OUTLOOK_INGESTA_CRON = true; e.OUTLOOK_INGESTA_TICK_MS = 60_000;
+  e.OUTLOOK_INGESTA_TICK_MS = 60_000;
   C.reiniciarEstadoCronOutlookIngesta();
 });
 afterEach(() => { C.stopOutlookIngestaCron(); vi.useRealTimers(); });
 
 describe('latidoOutlookIngesta', () => {
-  it('apagado (OUTLOOK_INGESTA_CRON falso): no-op, sin candado ni lectura', async () => {
-    e.OUTLOOK_INGESTA_CRON = false;
+  it('apagado en BD: no-op, sin candado ni lectura', async () => {
+    h.activa.mockResolvedValue(false);
     expect(await C.latidoOutlookIngesta()).toEqual({ resultado: 'apagado' });
     expect(h.withLock).not.toHaveBeenCalled();
     expect(h.ingerir).not.toHaveBeenCalled();
@@ -58,7 +61,7 @@ describe('latidoOutlookIngesta', () => {
   });
 
   it('sin configuración del ambiente: no-op SIN tomar el candado', async () => {
-    h.configurada.mockReturnValue(false);
+    h.configurada.mockResolvedValue(false);
     expect(await C.latidoOutlookIngesta()).toEqual({ resultado: 'sin_config' });
     expect(h.withLock).not.toHaveBeenCalled();
   });
@@ -80,16 +83,56 @@ describe('latidoOutlookIngesta', () => {
     expect(JSON.stringify(lineas)).not.toContain('ana@empresa.com');
     expect((await C.latidoOutlookIngesta()).resultado).toBe('corrida');
   });
+
+  it('el interruptor se lee de BD en CADA latido: apagado → no corre; encendido → corre; cambia entre ticks sin reiniciar', async () => {
+    h.activa.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await C.latidoOutlookIngesta()).toEqual({ resultado: 'apagado' });
+    expect(h.ingerir).not.toHaveBeenCalled();
+    expect((await C.latidoOutlookIngesta()).resultado).toBe('corrida');
+    expect(h.ingerir).toHaveBeenCalledTimes(1);
+    expect(await C.latidoOutlookIngesta()).toEqual({ resultado: 'apagado' });
+    expect(h.ingerir).toHaveBeenCalledTimes(1);
+    expect(h.activa).toHaveBeenCalledTimes(3);
+  });
+
+  it('un fallo al leer el interruptor de BD no lanza: resultado fallo, sin candado, y el siguiente latido se recupera', async () => {
+    h.activa.mockRejectedValueOnce(new Error('connection terminated: detalle con ana@empresa.com'));
+    expect(await C.latidoOutlookIngesta()).toEqual({ resultado: 'fallo' });
+    expect(h.withLock).not.toHaveBeenCalled();
+    expect(JSON.stringify(lineas)).not.toContain('ana@empresa.com');
+    expect((await C.latidoOutlookIngesta()).resultado).toBe('corrida');
+  });
+
+  it('el valor de OUTLOOK_INGESTA_CRON del ambiente NO cuenta: solo manda la BD', async () => {
+    e.OUTLOOK_INGESTA_CRON = 'true';
+    h.activa.mockResolvedValue(false);
+    expect(await C.latidoOutlookIngesta()).toEqual({ resultado: 'apagado' });
+    delete e.OUTLOOK_INGESTA_CRON;
+  });
 });
 
 describe('start/stop', () => {
-  it('apagado: start no programa ningún temporizador', () => {
+  it('apagado en BD: start programa igual el latido, pero cada tick es no-op y no toma el candado', async () => {
     vi.useFakeTimers();
-    e.OUTLOOK_INGESTA_CRON = false;
+    h.activa.mockResolvedValue(false);
+    e.OUTLOOK_INGESTA_TICK_MS = 10_000;
     C.startOutlookIngestaCron();
-    vi.advanceTimersByTime(10 * 60_000);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.activa).toHaveBeenCalledTimes(6);
     expect(h.withLock).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('encendir desde la BD con el latido ya programado surte efecto en el siguiente tick (sin reiniciar)', async () => {
+    vi.useFakeTimers();
+    h.activa.mockResolvedValue(false);
+    e.OUTLOOK_INGESTA_TICK_MS = 10_000;
+    C.startOutlookIngestaCron();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(h.ingerir).not.toHaveBeenCalled();
+    h.activa.mockResolvedValue(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.ingerir).toHaveBeenCalledTimes(1);
   });
 
   it('encendido: late cada OUTLOOK_INGESTA_TICK_MS, start es idempotente y stop lo detiene', async () => {

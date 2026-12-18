@@ -104,7 +104,7 @@ export interface TokensRefrescados {
 
 /** `grant_type=refresh_token` con el mismo cliente y tenant de la conexión. */
 export async function refrescarTokens(refreshToken: string): Promise<TokensRefrescados> {
-  const cfg = configOutlook();
+  const cfg = await configOutlook();
   const r = await pedir(`${HOST_LOGIN}/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },

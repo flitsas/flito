@@ -17,6 +17,8 @@ export const FUNCION_OUTLOOK_DESCONECTAR = 'outlook_ingesta.conexion.desconectar
 export const FUNCION_OUTLOOK_EDITAR_PROPIA = 'outlook_ingesta.conexion.editar_propia';
 /** `GET /admin/conexiones` y `PUT /admin/conexiones/:id/remitentes` (de otros usuarios). */
 export const FUNCION_OUTLOOK_EDITAR_AJENA = 'outlook_ingesta.conexion.editar_ajena';
+/** `GET` y `PUT /config`: la configuración GLOBAL de la instalación (app de Entra e interruptor de la ingesta). */
+export const FUNCION_OUTLOOK_CONFIGURAR = 'outlook_ingesta.config.configurar';
 
 // ── Conexión ───────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
@@ -51,8 +53,51 @@ export interface ConexionOutlookDto {
   actualizadoEn: string;
 }
 
-/** `GET /conexion`: la conexión propia o `conexion: null` si nunca conectó. */
-export interface RespuestaConexionOutlook { conexion: ConexionOutlookDto | null }
+/**
+ * Estado de la configuración GLOBAL, sin valores: lo ve quien tiene `ver`, para pintar o deshabilitar «Conectar».
+ * Jamás lleva el client id, el tenant ni nada de lo que vive solo en el ambiente.
+ */
+export interface EstadoEntornoOutlook {
+  /** Hay client id y tenant guardados (los captura un administrador en la pantalla de configuración). */
+  configurado: boolean;
+  /** El ambiente tiene lo que NO se edita en pantalla (secreto, redirect y llave). `false` → conectar responde 503. */
+  entornoCompleto: boolean;
+  /** Interruptor de la ingesta automática (lo lee el latido en cada tick). */
+  ingestaActiva: boolean;
+  /** `configurado && entornoCompleto`: «Conectar» solo se habilita con `true`. */
+  conectable: boolean;
+}
+
+/** `GET /conexion`: la conexión propia (o `conexion: null` si nunca conectó) y el estado global de la configuración. */
+export interface RespuestaConexionOutlook { conexion: ConexionOutlookDto | null; entorno: EstadoEntornoOutlook }
+
+// ── Configuración global (una por instalación/ambiente; función `outlook_ingesta.config.configurar`) ────────────────
+/** Tenant «comodín» que Entra admite además del GUID o del dominio del tenant. */
+export const TENANTS_COMODIN_OUTLOOK = ['common', 'organizations', 'consumers'] as const;
+/** Largo máximo del tenant (dominio DNS). */
+export const TENANT_OUTLOOK_MAX = 253;
+
+/** `GET /config` y respuesta de `PUT /config`. Nunca lleva secreto, redirect ni llave. */
+export interface ConfigGlobalOutlookDto {
+  /** Id de aplicación (GUID) o `null` si aún no se captura. */
+  clientId: string | null;
+  /** GUID o dominio del tenant, o `common` / `organizations` / `consumers`; `null` si aún no se captura. */
+  tenantId: string | null;
+  ingestaActiva: boolean;
+  /** Ver {@link EstadoEntornoOutlook.entornoCompleto}. */
+  entornoCompleto: boolean;
+  /** Conexiones con autorización guardada (`activa` o `pausada_auth`): cambiar client id o tenant las deja inservibles. */
+  conexionesConAutorizacion: number;
+  actualizadoEn: string | null;
+  actualizadoPorId: number | null;
+}
+
+/** `PUT /config` (`.strict()`: rechaza cualquier otra clave, secretos incluidos). Reemplaza la configuración; idempotente. */
+export interface GuardarConfigOutlookBody {
+  clientId: string;
+  tenantId: string;
+  ingestaActiva: boolean;
+}
 
 /** `POST /oauth/iniciar`: la URL de autorización de Entra a la que el navegador debe ir. */
 export interface RespuestaIniciarOauthOutlook { url: string }
