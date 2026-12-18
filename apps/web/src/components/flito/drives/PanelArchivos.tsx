@@ -120,7 +120,7 @@ export default function PanelArchivos({
                 {puedeProcesar && (
                   <FlitTh estrecha>
                     <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2">
-                      <input type="checkbox" className="h-4 w-4 accent-[var(--kit-azul)]" aria-label="Seleccionar todos los archivos" checked={todos}
+                      <input type="checkbox" className="size-4 flit-focus accent-[var(--kit-azul)]" aria-label="Seleccionar todos los archivos" checked={todos}
                         disabled={procesando} onChange={() => setSeleccion(todos ? new Set() : new Set(archivos.map((a) => a.fileId)))} />
                       <span aria-hidden="true" className="text-xs font-semibold lg:hidden">Seleccionar todos</span>
                     </label>
@@ -137,7 +137,7 @@ export default function PanelArchivos({
                     {puedeProcesar && (
                       <td className="px-3 py-1 align-middle">
                         <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
-                          <input type="checkbox" className="h-4 w-4 accent-[var(--kit-azul)]" aria-label={`Seleccionar ${a.nombre}`}
+                          <input type="checkbox" className="size-4 flit-focus accent-[var(--kit-azul)]" aria-label={`Seleccionar ${a.nombre}`}
                             checked={seleccion.has(a.fileId)} disabled={procesando} onChange={() => alternar(a.fileId)} />
                         </label>
                       </td>

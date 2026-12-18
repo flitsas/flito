@@ -28,7 +28,7 @@ function Radios<T extends string>({ leyenda, valor, opciones, onCambio, deshabil
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         {opciones.map((o) => (
           <label key={o.id} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm" style={{ color: 'var(--color-text-primary)' }}>
-            <input type="radio" name={nombre} value={o.id} checked={valor === o.id} onChange={() => onCambio(o.id)} className="h-4 w-4 accent-[var(--kit-azul)]" />
+            <input type="radio" name={nombre} value={o.id} checked={valor === o.id} onChange={() => onCambio(o.id)} className="size-4 flit-focus accent-[var(--kit-azul)]" />
             {o.etiqueta}
           </label>
         ))}
@@ -268,7 +268,7 @@ export default function ModalConexion({ conexion, onClose, onGuardada, onNoDispo
 
         {edicion && (
           <label className="flex min-h-9 cursor-pointer items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
-            <input type="checkbox" className="h-4 w-4 accent-[var(--kit-azul)]" checked={f.pausada} disabled={guardando} onChange={(e) => set('pausada', e.target.checked)} />
+            <input type="checkbox" className="size-4 flit-focus accent-[var(--kit-azul)]" checked={f.pausada} disabled={guardando} onChange={(e) => set('pausada', e.target.checked)} />
             Pausar esta conexión (no se procesa nada mientras esté pausada)
           </label>
         )}

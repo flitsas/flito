@@ -33,7 +33,7 @@ function ultimoAcceso(c: DriveConexionDto): string {
 }
 
 const BotonEditar = forwardRef<HTMLButtonElement, { onClick: () => void }>(function BotonEditar({ onClick }, ref) {
-  return <button ref={ref} type="button" className={`${flitBtnSecondarySm} !h-9`} onClick={onClick}>Editar</button>;
+  return <button ref={ref} type="button" className={`${flitBtnSecondarySm} min-h-9`} onClick={onClick}>Editar</button>;
 });
 
 export default function DetalleConexion({
