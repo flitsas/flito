@@ -53,7 +53,6 @@ import {
 } from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
 import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
 import { startOutlookIngestaCron, stopOutlookIngestaCron } from './modules/flito-outlook-ingesta/flito-outlook-ingesta.cron.js';
-import { sembrarConexionMedellin } from './modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
 import { startDrivesSecretariasCron, stopDrivesSecretariasCron } from './modules/flito-drives-secretarias/flito-drives-secretarias.cron.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
 import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
@@ -187,9 +186,6 @@ const server = app.listen(env.PORT, () => {
     // Épica #15147 (ADR-0066, PR 2): ingesta de comprobantes desde Outlook (lee la Inbox de los buzones conectados y entrega los PDF a
     // `cargarLote` con origen `correo`). El latido se programa siempre y lee el interruptor de BD (`flito_outlook_config`, apagado por defecto) en cada tick. Candado `flito-outlook-ingesta`.
     startOutlookIngestaCron();
-    // Épica #15149 (ADR-0067): seed de la conexión de Medellín (Google) desde `GOOGLE_DRIVE_FOLDER_ID`, una sola vez (nunca lanza).
-    // El cron multi-conexión (`DRIVES_SECRETARIAS_CRON`) llega en el bloque 2.
-    void sembrarConexionMedellin();
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
     startSoatMasivoCron();

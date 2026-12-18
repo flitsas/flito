@@ -6,7 +6,8 @@
 // por placa y reusar `registrarDesdeExtraccion`, de modo que el cruce por placa, la desambiguación, la bandeja de pendientes y la
 // cola de revisión se comportan EXACTAMENTE igual que en la carga manual; solo cambia el origen (`drive`).
 //
-// Este archivo NO conoce el catálogo (lo importan el pipeline del catálogo y la fachada de derechos-drive: sin ciclos).
+// Este archivo NO conoce el catálogo (lo importa el pipeline del catálogo: sin ciclos). La fachada de derechos Medellín (SITTI,
+// Épica #15156) NO pasa por aquí: conserva su propio flujo (`flito-derechos-drive.service.ts`).
 
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/client.js';

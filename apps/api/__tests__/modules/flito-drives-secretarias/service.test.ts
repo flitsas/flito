@@ -1,6 +1,6 @@
 // Épica #15149 (ADR-0067) — servicio del catálogo con la base simulada: alta por proveedor y modo (cifra el secreto y no lo
 // devuelve), 409 por carpeta duplicada, edición coherente (campos ajenos, rotar credenciales, reinicio al cambiar de carpeta),
-// automático hora fija / intervalo, historial con registro PII y seed de Medellín. El GET nunca lleva credenciales.
+// automático hora fija / intervalo, historial con registro PII. El GET nunca lleva credenciales.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from 'express';
 
@@ -38,7 +38,6 @@ import {
 import { DrivesEncKeyError, descifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
 import {
   aDto, configurarAutomatico, crearConexion, editarConexion, listarConexiones, listarHistorial, obtenerDetalleArchivo,
-  sembrarConexionMedellin,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
 
 const LLAVE = '4d7a1c9e2b5f8031a6c4e7b0d3f6a9c2e5b8d1f4a7c0e3b6d9f2a5c8e1b4d7a0';
@@ -222,24 +221,5 @@ describe('historial y detalle (D11)', () => {
     expect(h.pii).toHaveBeenCalledTimes(1);
     h.colas.select.push([]);
     await expect(obtenerDetalleArchivo(ID, 'zzz', req)).rejects.toBeInstanceOf(DriveArchivoNoEncontradoError);
-  });
-});
-
-describe('seed de Medellín', () => {
-  it('siembra la fila Google desde GOOGLE_DRIVE_FOLDER_ID con automático apagado', async () => {
-    h.colas.select.push([]);
-    h.colas.insert.push([{ id: ID }]);
-    expect(await sembrarConexionMedellin()).toBe(true);
-    expect(h.llamadas.values[0]).toMatchObject({ etiqueta: 'Medellín', organismoCodigo: '05001', proveedor: 'google', modoAcceso: 'identidad_flito', googleFolderId: env.GOOGLE_DRIVE_FOLDER_ID });
-    expect('automatico' in h.llamadas.values[0]!).toBe(false);
-  });
-  it('si ya hay una fila de 05001 no hace nada', async () => {
-    h.colas.select.push([{ id: ID }]);
-    expect(await sembrarConexionMedellin()).toBe(false);
-    expect(h.db.insert).not.toHaveBeenCalled();
-  });
-  it('nunca lanza: un fallo de base devuelve false', async () => {
-    h.colas.select.push(new Error('boom'));
-    expect(await sembrarConexionMedellin()).toBe(false);
   });
 });

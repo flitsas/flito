@@ -29119,39 +29119,6 @@ paths:
                         type: string
                     required:
                       - error
-        "404":
-          description: No encontrado.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "409":
-          description: Conflicto con el estado actual.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "413":
-          description: Cuerpo demasiado grande.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -29169,28 +29136,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "502":
-          description: Falla del servicio externo.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "503":
-          description: Servicio no disponible.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         default:
           description: Estado calculado en tiempo de ejecución.
           content:
@@ -29255,17 +29200,6 @@ paths:
                     - modificadoPor
                     - procesadoEn
                     - omitidoEn
-        "400":
-          description: Petición inválida.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "401":
           description: No autenticado.
           content:
@@ -29306,39 +29240,6 @@ paths:
                       - error
                       - funcion
                       - motivo
-        "404":
-          description: No encontrado.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "409":
-          description: Conflicto con el estado actual.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "413":
-          description: Cuerpo demasiado grande.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -29356,28 +29257,27 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "502":
-          description: Falla del servicio externo.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "503":
           description: Servicio no disponible.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
   /api/flito/derechos/drive/procesar:
     post:
       operationId: post-api-flito-derechos-drive-procesar
@@ -29503,17 +29403,6 @@ paths:
                       - error
                       - funcion
                       - motivo
-        "404":
-          description: No encontrado.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "409":
           description: Conflicto con el estado actual.
           content:
@@ -29525,8 +29414,8 @@ paths:
                     type: string
                 required:
                   - error
-        "413":
-          description: Cuerpo demasiado grande.
+        "422":
+          description: No se puede procesar.
           content:
             application/json:
               schema:
@@ -29534,8 +29423,11 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    type: string
                 required:
                   - error
+                  - code
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -29553,17 +29445,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "502":
-          description: Falla del servicio externo.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "503":
           description: Servicio no disponible.
           content:
@@ -29573,8 +29454,11 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    type: string
                 required:
                   - error
+                  - code
         default:
           description: Estado calculado en tiempo de ejecución.
           content:

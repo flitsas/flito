@@ -7,6 +7,7 @@
 **Intake:** [`docs/diseno/intake-catalogo-drives-secretarias.md`](./intake-catalogo-drives-secretarias.md) (D1–D9).  
 **Ops:** [`docs/ops/guia-drives-secretarias.md`](../ops/guia-drives-secretarias.md).  
 **Módulos:** nuevo `flito-drives-secretarias` + generalización de `flito-derechos-drive` + enganche a `flito-impuestos` (`cargarRecibos` / `conciliar` → `cobrarPagoImpuesto`). **No** mezcla con Outlook (#15147) ni con `flito-envio-soportes`.  
+**Superada en parte (ADR-0067 D13, 2026-12-18):** Derechos Medellín conserva su lectura de OneDrive SITTI por sesión (Épica #15156); el catálogo no siembra Medellín ni sustituye la fachada de derechos. H4, H7 y «Migración Medellín» ya no aplican.  
 **Primera entrega:** DEV. Mix objetivo: **2 OneDrive + 1 Google**; **ambos adapters en la misma entrega**.
 
 ---
@@ -112,10 +113,10 @@ Cada secretaría «Conectar Drive» con tokens en BD.
 | H1 | PageSlug | `flito_drives_secretarias` en grupo **FLITO (SOAT e Impuestos)** | Confirmar nombre/grupo |
 | H2 | App Entra OneDrive | Registration **separada** de Outlook (`ONEDRIVE_*`) | Confirmar vs reusar app |
 | H3 | Permisos Graph app-only | Mínimo: `Sites.Selected` si viable; fallback `Files.Read.All` + `Sites.Read.All` | Confirmar mínimo |
-| H4 | UI derechos `/drive` | Mantener rutas API como **fachada** → catálogo (Medellín) + deep-link UI a pantalla nueva; no dos crons | Confirmar |
+| H4 (**superada, D13**) | UI derechos `/drive` | Mantener rutas API como **fachada** → catálogo (Medellín) + deep-link UI a pantalla nueva; no dos crons | Confirmar |
 | H5 | Impuestos consolidado | Split por placa (molde derechos) + `cargarRecibos`/`conciliar` por fragmento; suelto = un PDF → `cargarRecibos` | Confirmar |
 | H6 | Default automático | Modo `hora_fija` default **09** Bogotá; intervalo mín. **15** min si eligen intervalo | Confirmar números |
-| H7 | Seed Medellín | Migración: fila Google desde `GOOGLE_DRIVE_FOLDER_ID` + organismo `05001` + concepto derechos; ops cambia a OneDrive en UI | OK por defecto |
+| H7 (**superada, D13**) | Seed Medellín | Migración: fila Google desde `GOOGLE_DRIVE_FOLDER_ID` + organismo `05001` + concepto derechos; ops cambia a OneDrive en UI | OK por defecto |
 
 ---
 
@@ -317,7 +318,7 @@ Base: `/api/flito/drives-secretarias`. Todas con `authMiddleware` + `exigirFunci
 
 **Filtros con cuasi-PII:** no hay cédula en query. Organismo/código en path o body OK. Nombres de archivo pueden ser cuasi-identificadores → no loguear en claro en access logs; DTO de historial sin payloads OCR.
 
-**Fachada derechos (compat):**
+**Fachada derechos (compat) — SUPERADA (D13): las rutas `/api/flito/derechos/drive/*` siguen leyendo SITTI y no delegan al catálogo.**
 
 | Método | Ruta actual | Comportamiento post-catálogo |
 |---|---|---|
@@ -441,6 +442,8 @@ Defaults de rol: **admin** con grant en migración; resto por reparto (como Outl
 ---
 
 ## Migración Medellín
+
+> **SUPERADA (ADR-0067 D13, 2026-12-18).** No se siembra ni se migra Medellín: Derechos Medellín sigue en OneDrive SITTI por sesión (Épica #15156, `sittiDrive.ts`). Lo que sigue es el diseño original, conservado como registro.
 
 1. SQL seed (idempotente): si no existe fila con `organismo_codigo = '05001'` y proveedor google, INSERT con `google_folder_id` = valor actual de env / constante documentada de DEV, `conceptos = {derechos}`, `etiqueta = 'Medellín'`, `automatico = false`.
 2. Código deja de usar `ORGANISMO_DRIVE` / `GOOGLE_DRIVE_FOLDER_ID` en listar/procesar; lee la fila.

@@ -51,7 +51,7 @@ La secretaría (o su proveedor TI) entrega un **JSON de cuenta de servicio** Goo
 3. Pegar folder ID/enlace + organismo → Guardar → **Probar acceso**.
 4. El JSON queda **cifrado en la fila**; rotar = editar conexión y pegar JSON nuevo.
 
-> Hoy, mientras no exista el catálogo, Medellín sigue en `GOOGLE_DRIVE_FOLDER_ID`. Tras el catálogo, esa env se migra a una fila y deja de usarse en producto.
+> Derechos Medellín **no** vive en el catálogo: su pestaña Drive y su cron leen OneDrive SITTI por sesión (Épica #15156, vars `SITTI_*`). El catálogo no siembra Medellín desde `GOOGLE_DRIVE_FOLDER_ID` (ADR-0067 D13); esa env es solo del explorador admin `/drive`.
 
 ---
 

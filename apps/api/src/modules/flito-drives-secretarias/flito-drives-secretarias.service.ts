@@ -14,8 +14,8 @@
  *   «marcar visto» del primer encendido lo hace el cron/pipeline (bloque 2).
  * RN-DRV-6 · Ley 1581: el nombre de quien tocó el archivo y las placas de los trámites son cuasi-PII; leer el historial deja
  *   registro en `pii_access_log`. Nada de eso, ni los nombres de archivo, entra en un log.
- * RN-DRV-7 · Seed de Medellín: el SQL no puede leer el entorno, así que lo hace el arranque UNA sola vez
- *   (`sembrarConexionMedellin`, desde `GOOGLE_DRIVE_FOLDER_ID`); automático apagado.
+ * RN-DRV-7 · (D13, 2026-12-18) El catálogo NO siembra Medellín: Derechos Medellín sigue leyendo OneDrive SITTI por sesión
+ *   (Épica #15156, `sittiDrive.ts`) y el catálogo atiende a las DEMÁS secretarías.
  */
 import crypto from 'node:crypto';
 import type { Request } from 'express';
@@ -26,7 +26,6 @@ import type {
   DriveClasificacion, DriveEstadoConexion, DriveHistorialItemDto, DriveModoAcceso, DriveProveedor, EditarConexionDriveBody,
   RespuestaConexionesDrive, RespuestaHistorialDrive, DriveArchivoEstado,
 } from '@operaciones/shared-types';
-import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { flitoDriveArchivosProcesados, flitoDriveConexiones } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
@@ -46,8 +45,6 @@ const log = loggerFor('flito-drives-secretarias');
 
 /** Tope de filas del catálogo en una respuesta (son pocas decenas; el tope evita devolver «la tabla entera»). */
 export const CONEXIONES_LIMITE = 500;
-/** Organismo y etiqueta del seed (Medellín, DIVIPOLA 05001). */
-export const ORGANISMO_MEDELLIN = '05001';
 
 type FilaConexion = typeof flitoDriveConexiones.$inferSelect;
 type FilaArchivo = typeof flitoDriveArchivosProcesados.$inferSelect;
@@ -303,27 +300,4 @@ export async function resolverEnlaceDeConexion(id: string, url: string): Promise
   const fila = await cargarFila(id);
   if (fila.proveedor !== 'onedrive') throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'Esta conexión no es de OneDrive.' }]);
   return resolverEnlaceOnedrive(url, credencialesDeConexionOnedrive(fila));
-}
-
-/**
- * Seed de Medellín (RN-DRV-7): si no hay NINGUNA fila del organismo 05001, crea la de Google con la carpeta de
- * `GOOGLE_DRIVE_FOLDER_ID`, identidad FLITO y automático apagado. Idempotente (el unique de carpeta cubre la carrera entre
- * réplicas). Nunca lanza: un fallo se registra y el arranque sigue. Devuelve si sembró.
- */
-export async function sembrarConexionMedellin(): Promise<boolean> {
-  try {
-    const folder = env.GOOGLE_DRIVE_FOLDER_ID?.trim();
-    if (!folder) return false;
-    const [existe] = await db.select({ id: flitoDriveConexiones.id }).from(flitoDriveConexiones)
-      .where(eq(flitoDriveConexiones.organismoCodigo, ORGANISMO_MEDELLIN)).limit(1);
-    if (existe) return false;
-    const filas = await db.insert(flitoDriveConexiones).values({
-      etiqueta: 'Medellín', organismoCodigo: ORGANISMO_MEDELLIN, proveedor: 'google', modoAcceso: 'identidad_flito', googleFolderId: folder,
-    }).onConflictDoNothing().returning({ id: flitoDriveConexiones.id });
-    if (filas.length > 0) log.info({ conexionId: filas[0]!.id }, 'conexión de Medellín sembrada desde el entorno');
-    return filas.length > 0;
-  } catch (err) {
-    log.error({ err: err instanceof Error ? err.message : undefined }, 'no se pudo sembrar la conexión de Medellín');
-    return false;
-  }
 }
