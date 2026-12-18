@@ -16,14 +16,15 @@
  *   `pii_access_log`. Nada de esto ni ningún token entra en un log o en un mensaje de error.
  */
 import type { Request } from 'express';
-import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   HISTORICO_OUTLOOK_DIAS,
   type ConexionAdminOutlookDto, type ConexionOutlookDto, type EditarConexionOutlookBody, type ErrorCallbackOutlook,
-  type EstadoConexionOutlook, type RemitenteOutlookDto, type RespuestaAdminConexionesOutlook,
+  type EstadoConexionOutlook, type HistorialCorreoOutlookDto, type RemitenteOutlookDto,
+  type RespuestaAdminConexionesOutlook, type RespuestaHistorialOutlook,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoOutlookConexiones, flitoOutlookRemitentes, users } from '../../db/schema.js';
+import { flitoOutlookConexiones, flitoOutlookMensajesProcesados, flitoOutlookRemitentes, users } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { loggerFor } from '../../shared/logger.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -232,4 +233,50 @@ export async function guardarRemitentesAjenos(conexionId: string, crudos: string
   });
   await audit(req, { action: 'update', resource: 'flito_outlook_remitentes', resourceId: conexionId, detail: `remitentes=${lista.length} (admin)` });
   return lista;
+}
+
+// ── Historial propio (correos procesados) ───────────────────────────────────────────────────────────────────────────
+/**
+ * `GET /historial`: una fila por correo (agrupa adjuntos del mismo `graph_message_id`), paginado.
+ * Proyecta remitente/asunto → `pii_access_log`. Sin conexión propia → lista vacía (no 404).
+ */
+export async function listarHistorialPropio(userId: number, limite: number, desde: number, req: Request): Promise<RespuestaHistorialOutlook> {
+  const conexion = await filaPropia(userId);
+  if (!conexion) return { items: [], total: 0, limite, desde };
+
+  const m = flitoOutlookMensajesProcesados;
+  const agrupado = db
+    .select({
+      mensajeId: m.graphMessageId,
+      fecha: sql<Date>`min(${m.procesadoEn})`.as('fecha'),
+      remitente: sql<string | null>`max(${m.correoRemitente})`.as('remitente'),
+      asunto: sql<string | null>`max(${m.correoAsunto})`.as('asunto'),
+      pdfs: sql<number>`count(*)::int`.as('pdfs'),
+    })
+    .from(m)
+    .where(eq(m.conexionId, conexion.id))
+    .groupBy(m.graphMessageId)
+    .as('hist');
+
+  const [{ total }] = await db.select({ total: count() }).from(agrupado);
+  const filas = await db.select().from(agrupado).orderBy(desc(agrupado.fecha)).limit(limite).offset(desde);
+
+  if (filas.length > 0) {
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_outlook_mensajes_procesados',
+      accion: 'read',
+      camposAccedidos: ['correo_remitente', 'correo_asunto'],
+      motivo: `historial Outlook propio (${filas.length})`,
+    });
+  }
+
+  const items: HistorialCorreoOutlookDto[] = filas.map((f) => ({
+    mensajeId: f.mensajeId,
+    fecha: (f.fecha instanceof Date ? f.fecha : new Date(f.fecha)).toISOString(),
+    remitente: f.remitente?.trim() || '',
+    asunto: f.asunto?.trim() || '',
+    pdfs: Number(f.pdfs) || 0,
+    resultado: 'cargado',
+  }));
+  return { items, total: Number(total), limite, desde };
 }

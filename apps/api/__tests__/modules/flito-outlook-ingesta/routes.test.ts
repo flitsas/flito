@@ -14,7 +14,7 @@ vi.mock('../../../src/shared/redis.js', () => ({
 }));
 const svc = vi.hoisted(() => ({
   obtener: vi.fn(), iniciar: vi.fn(), callback: vi.fn(), desconectar: vi.fn(), editar: vi.fn(),
-  listarRem: vi.fn(), guardarRem: vi.fn(), admin: vi.fn(), guardarAjenos: vi.fn(),
+  listarRem: vi.fn(), guardarRem: vi.fn(), admin: vi.fn(), guardarAjenos: vi.fn(), historial: vi.fn(),
 }));
 vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.service.js', async (orig) => {
   const real = await orig<typeof import('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.service.js')>();
@@ -22,6 +22,7 @@ vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.servic
     ...real, obtenerConexionPropia: svc.obtener, iniciarConexion: svc.iniciar, procesarCallback: svc.callback,
     desconectarPropia: svc.desconectar, editarConexionPropia: svc.editar, listarRemitentesPropios: svc.listarRem,
     guardarRemitentesPropios: svc.guardarRem, listarConexionesAdmin: svc.admin, guardarRemitentesAjenos: svc.guardarAjenos,
+    listarHistorialPropio: svc.historial,
   };
 });
 
@@ -63,6 +64,7 @@ beforeEach(async () => {
   svc.guardarRem.mockResolvedValue([{ id: 'r1', patron: '@aliado.com', creadoEn: '2035-03-01T10:00:00.000Z' }]);
   svc.admin.mockResolvedValue({ conexiones: [], total: 0, limite: 50, desde: 0 });
   svc.guardarAjenos.mockResolvedValue([]);
+  svc.historial.mockResolvedValue({ items: [], total: 0, limite: 25, desde: 0 });
   todo = await testToken({ role: 'admin', sub: 9101, funciones: Object.values(F) });
   soloVer = await testToken({ role: 'compliance', sub: 9102, funciones: [F.ver] });
   sinNada = await testToken({ role: 'transito', sub: 9103 });
@@ -72,6 +74,7 @@ const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 const RUTAS: Array<[string, string, object | undefined]> = [
   ['get', '/conexion', undefined], ['post', '/oauth/iniciar', {}], ['post', '/desconectar', {}],
   ['patch', '/conexion', { intervaloMinutos: 30 }], ['get', '/remitentes', undefined], ['put', '/remitentes', { patrones: [] }],
+  ['get', '/historial', undefined],
   ['get', '/admin/conexiones', undefined], ['put', `/admin/conexiones/${ID}/remitentes`, { patrones: [] }],
 ];
 const llamar = (t: string | null, m: string, ruta: string, body?: object) => {
@@ -81,12 +84,12 @@ const llamar = (t: string | null, m: string, ruta: string, body?: object) => {
 };
 
 describe('guardas', () => {
-  it('sin sesión → 401 en las ocho rutas autenticadas', async () => {
+  it('sin sesión → 401 en las rutas autenticadas', async () => {
     for (const [m, ruta, body] of RUTAS) expect((await llamar(null, m, ruta, body)).status, `${m} ${ruta}`).toBe(401);
     expect(Object.values(svc).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
 
-  it('sin ninguna operación → 403 en las ocho rutas, sin llamar al servicio', async () => {
+  it('sin ninguna operación → 403 en las rutas, sin llamar al servicio', async () => {
     for (const [m, ruta, body] of RUTAS) expect((await llamar(sinNada, m, ruta, body)).status, `${m} ${ruta}`).toBe(403);
     expect(Object.values(svc).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
@@ -94,8 +97,9 @@ describe('guardas', () => {
   it('con solo `ver`: lee (200) pero no conecta, desconecta, edita ni administra (403)', async () => {
     expect((await llamar(soloVer, 'get', '/conexion')).status).toBe(200);
     expect((await llamar(soloVer, 'get', '/remitentes')).status).toBe(200);
+    expect((await llamar(soloVer, 'get', '/historial')).status).toBe(200);
     for (const [m, ruta, body] of RUTAS) {
-      if (m === 'get' && (ruta === '/conexion' || ruta === '/remitentes')) continue;
+      if (m === 'get' && (ruta === '/conexion' || ruta === '/remitentes' || ruta === '/historial')) continue;
       expect((await llamar(soloVer, m, ruta, body)).status, `${m} ${ruta}`).toBe(403);
     }
     expect(svc.editar).not.toHaveBeenCalled();
@@ -208,6 +212,35 @@ describe('remitentes', () => {
   it('sin conexión → 404', async () => {
     svc.guardarRem.mockRejectedValue(new E.OutlookConexionNoEncontradaError());
     expect((await llamar(todo, 'put', '/remitentes', { patrones: [] })).status).toBe(404);
+  });
+});
+
+describe('GET /historial', () => {
+  it('paginación por defecto y respeta limite/desde', async () => {
+    const vacio = { items: [], total: 0, limite: 25, desde: 0 };
+    svc.historial.mockResolvedValue(vacio);
+    const r = await llamar(todo, 'get', '/historial');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(vacio);
+    expect(svc.historial).toHaveBeenLastCalledWith(9101, 25, 0, expect.anything());
+    await llamar(todo, 'get', '/historial?limite=10&desde=20');
+    expect(svc.historial).toHaveBeenLastCalledWith(9101, 10, 20, expect.anything());
+  });
+
+  it.each([['limite=0'], ['limite=101'], ['limite=abc'], ['desde=-1']])('?%s → 400', async (q) => {
+    expect((await llamar(todo, 'get', `/historial?${q}`)).status).toBe(400);
+    expect(svc.historial).not.toHaveBeenCalled();
+  });
+
+  it('devuelve filas con fecha, remitente, asunto, pdfs y resultado', async () => {
+    const item = {
+      mensajeId: 'msg-1', fecha: '2026-12-18T15:00:00.000Z', remitente: 'ops@aliado.com',
+      asunto: 'Factura diciembre', pdfs: 2, resultado: 'cargado' as const,
+    };
+    svc.historial.mockResolvedValue({ items: [item], total: 1, limite: 25, desde: 0 });
+    const r = await llamar(todo, 'get', '/historial');
+    expect(r.status).toBe(200);
+    expect(r.body.items).toEqual([item]);
   });
 });
 
