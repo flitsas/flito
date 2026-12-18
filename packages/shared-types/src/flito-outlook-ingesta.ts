@@ -141,6 +141,33 @@ export interface RespuestaAdminConexionesOutlook {
   desde: number;
 }
 
+// ── Historial de correos procesados (`GET /historial`; función `ver`) ─────────────────────────────────────────────
+/** Una fila = un correo (varios PDF del mismo mensaje se agrupan). Remitente y asunto son cuasi-PII. */
+export interface HistorialCorreoOutlookDto {
+  /** Id opaco del mensaje en Graph (agrupación). */
+  mensajeId: string;
+  /** ISO 8601 de la primera marca de proceso del mensaje. */
+  fecha: string;
+  /** Dirección del remitente; puede venir vacía en filas antiguas sin backfill. */
+  remitente: string;
+  asunto: string;
+  /** Cantidad de PDF del correo que entraron a la cola. */
+  pdfs: number;
+  /** v1: solo se registran éxitos → siempre `cargado`. */
+  resultado: 'cargado';
+}
+
+export const HISTORIAL_OUTLOOK_LIMITE_DEFECTO = 25;
+export const HISTORIAL_OUTLOOK_LIMITE_MAX = 100;
+
+/** `GET /historial?limite=&desde=`. Proyecta PII → `pii_access_log`. */
+export interface RespuestaHistorialOutlook {
+  items: HistorialCorreoOutlookDto[];
+  total: number;
+  limite: number;
+  desde: number;
+}
+
 // ── Origen de la carga de un comprobante (columna `flito_comprobantes.origen_carga`; la escribe el PR 2) ────────────
 export const ORIGEN_CARGA_COMPROBANTE = ['manual', 'correo'] as const;
 export type OrigenCargaComprobante = (typeof ORIGEN_CARGA_COMPROBANTE)[number];

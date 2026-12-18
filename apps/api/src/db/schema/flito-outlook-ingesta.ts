@@ -92,6 +92,9 @@ export const flitoOutlookMensajesProcesados = pgTable('flito_outlook_mensajes_pr
   loteId: uuid('lote_id'),
   comprobanteIds: jsonb('comprobante_ids').$type<string[]>(),
   procesadoEn: timestamp('procesado_en', { withTimezone: true }).notNull().defaultNow(),
+  /** Cuasi-PII: copia al marcar (historial «Desde Outlook»; 0387). */
+  correoRemitente: varchar('correo_remitente', { length: 320 }),
+  correoAsunto: varchar('correo_asunto', { length: 500 }),
 }, (t) => ({
   adjuntoUq: unique('uq_flito_outlook_mensajes_procesados_adjunto').on(t.conexionId, t.graphMessageId, t.attachmentId),
   conexionIdx: index('idx_flito_outlook_mensajes_procesados_conexion').on(t.conexionId, t.procesadoEn),
