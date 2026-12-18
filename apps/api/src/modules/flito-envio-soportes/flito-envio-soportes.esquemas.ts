@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import { isValidEmail } from '../../services/email.js';
 import {
-  ESTADOS_CONFIG_ENVIO_SOPORTES, LIMITES_BANDEJA_ENVIO_SOPORTES, LIMITES_ENVIO_SOPORTES,
+  EMPAQUETADOS_ENVIO_SOPORTES, ESTADOS_CONFIG_ENVIO_SOPORTES, LIMITES_BANDEJA_ENVIO_SOPORTES, LIMITES_ENVIO_SOPORTES,
   MAX_LONGITUD_ASUNTO_ENVIO_SOPORTES, ORIGENES_DESTINATARIO_ENVIO, SEGMENTOS_BANDEJA_ENVIO_SOPORTES, TIPOS_SOPORTE_ENVIO,
   VARIABLES_ASUNTO_ENVIO_SOPORTES,
 } from '@operaciones/shared-types';
@@ -53,6 +53,7 @@ export const bodyGuardarConfig = z.object({
   asuntoPlantilla: z.string().trim().min(1, 'Escribe el asunto.').max(MAX_LONGITUD_ASUNTO_ENVIO_SOPORTES)
     .refine((s) => !/[\r\n]/.test(s), 'El asunto va en una sola línea.'),
   usuarioPruebaId: z.number().int().positive().nullable(),
+  empaquetadoManualDefecto: z.enum(EMPAQUETADOS_ENVIO_SOPORTES).optional(),
   estado: z.enum(ESTADOS_CONFIG_ENVIO_SOPORTES).optional(),
 }).strict().superRefine((b, ctx) => {
   // CHECK `ck_..._origenes` (0349, decisión de David): el correo del trámite y los de la compañía van en Para o en CC;
@@ -110,7 +111,39 @@ export const bodyBuscarBandeja = z.object({
 }).strict();
 export type BodyBuscarBandeja = z.infer<typeof bodyBuscarBandeja>;
 
-export const bodyReenviar = z.object({ tramiteId: uuid }).strict();
+const tiposSoporteBody = z.array(z.enum(TIPOS_SOPORTE_ENVIO)).min(1, 'Elige al menos un soporte.')
+  .max(TIPOS_SOPORTE_ENVIO.length).refine(sinRepetidos, 'Hay soportes repetidos.');
+const correosDestino = z.array(correo).max(LIMITES_ENVIO_SOPORTES.maxCorreosLibresPorRol);
+
+export const bodyProbar = z.object({
+  companiaId: z.number().int().positive(),
+  tramiteId: uuid,
+  tiposSoporte: tiposSoporteBody.optional(),
+}).strict();
+
+export const bodyEnviar = z.object({
+  companiaId: z.number().int().positive(),
+  tramiteIds: z.array(uuid).min(1).max(LIMITES_ENVIO_SOPORTES.maxTramitesPorEnvioManual),
+  tiposSoporte: tiposSoporteBody,
+  para: correosDestino.optional(),
+  cc: correosDestino.optional(),
+  empaquetado: z.enum(EMPAQUETADOS_ENVIO_SOPORTES).optional(),
+}).strict().superRefine((b, ctx) => {
+  for (const c of new Set((b.para ?? []).filter((x) => (b.cc ?? []).includes(x)))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['cc'], message: `«${c}» está en Para y en CC. Déjalo solo en uno.` });
+  }
+});
+
+export const bodyReenviar = z.object({
+  tramiteId: uuid,
+  tiposSoporte: tiposSoporteBody.optional(),
+  para: correosDestino.optional(),
+  cc: correosDestino.optional(),
+}).strict().superRefine((b, ctx) => {
+  for (const c of new Set((b.para ?? []).filter((x) => (b.cc ?? []).includes(x)))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['cc'], message: `«${c}» está en Para y en CC. Déjalo solo en uno.` });
+  }
+});
 
 /** PUT /ajustes: interruptor y remitente globales del motor. Remitente vacío o `null` = sin remitente (no sale nada). */
 export const bodyAjustesMotor = z.object({

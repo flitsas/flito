@@ -290,11 +290,14 @@ describe('registro del trámite y reenvío (bloque 5)', () => {
     expect(m.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ resource: 'flito_envio_soportes_reenvio' }));
     expect(m.drenar).toHaveBeenCalledWith({ tomadoPor: 'manual-9', limite: 1 });
   });
-  it('POST /reenviar — no acepta destinatarios en el body (salen de la config actual): 400', async () => {
+  it('POST /reenviar — acepta Para/CC en el body (override manual, Bug #15151)', async () => {
+    m.reenviar.mockResolvedValue({ encolado: true, outboxId: UUID2, companiaId: 7 });
     const res = await request(app).post(`${BASE}/reenviar`).set('Authorization', await auth())
-      .send({ tramiteId: UUID, para: ['atacante@example.com'] });
-    expect(res.status).toBe(400);
-    expect(m.reenviar).not.toHaveBeenCalled();
+      .send({ tramiteId: UUID, para: ['cli@example.com'] });
+    expect(res.status).toBe(202);
+    expect(m.reenviar).toHaveBeenCalledWith({
+      tramiteId: UUID, userId: 9, para: ['cli@example.com'],
+    });
   });
   it.each([
     ['config_pausada', 422], ['soportes_incompletos', 422], ['ya_en_cola', 409], ['no_encontrado', 404],

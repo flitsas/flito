@@ -31832,7 +31832,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-74c92f89fe"
+                "$ref": "#/components/schemas/Forma-4c8c2dbf62"
         "400":
           description: Petición inválida.
           content:
@@ -31996,6 +31996,11 @@ paths:
                     - integer
                     - "null"
                   exclusiveMinimum: 0
+                empaquetadoManualDefecto:
+                  type: string
+                  enum:
+                    - un_correo_por_tramite
+                    - un_correo_varios_tramites
                 estado:
                   type: string
                   enum:
@@ -32019,7 +32024,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-74c92f89fe"
+                "$ref": "#/components/schemas/Forma-4c8c2dbf62"
         "400":
           description: Petición inválida.
           content:
@@ -32148,7 +32153,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-74c92f89fe"
+                "$ref": "#/components/schemas/Forma-4c8c2dbf62"
         "400":
           description: Petición inválida.
           content:
@@ -32325,6 +32330,11 @@ paths:
                                 type: string
                             asuntoPlantilla:
                               type: string
+                            empaquetadoManualDefecto:
+                              type: string
+                              enum:
+                                - un_correo_por_tramite
+                                - un_correo_varios_tramites
                             usuarioPrueba:
                               type:
                                 - object
@@ -32383,6 +32393,7 @@ paths:
                             - paraLibres
                             - ccLibres
                             - asuntoPlantilla
+                            - empaquetadoManualDefecto
                             - usuarioPrueba
                             - elegibleDesde
                             - vigenteDesde
@@ -32400,6 +32411,7 @@ paths:
                               - estado
                               - tiposSoporte
                               - asuntoPlantilla
+                              - empaquetadoManualDefecto
                               - para
                               - cc
                               - usuarioPrueba
@@ -32750,16 +32762,38 @@ paths:
               type: object
               properties:
                 companiaId:
-                  type: number
+                  type: integer
+                  exclusiveMinimum: 0
                 tramiteIds:
                   type: array
                   items:
                     type: string
                   minItems: 1
-                  maxItems: 100
+                tiposSoporte:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - soat
+                      - impuesto
+                      - derecho_transito
+                para:
+                  type: array
+                  items:
+                    type: string
+                cc:
+                  type: array
+                  items:
+                    type: string
+                empaquetado:
+                  type: string
+                  enum:
+                    - un_correo_por_tramite
+                    - un_correo_varios_tramites
               required:
                 - companiaId
                 - tramiteIds
+                - tiposSoporte
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "202":
@@ -32890,9 +32924,18 @@ paths:
               type: object
               properties:
                 companiaId:
-                  type: number
+                  type: integer
+                  exclusiveMinimum: 0
                 tramiteId:
                   type: string
+                tiposSoporte:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - soat
+                      - impuesto
+                      - derecho_transito
               required:
                 - companiaId
                 - tramiteId
@@ -33032,6 +33075,22 @@ paths:
               properties:
                 tramiteId:
                   type: string
+                tiposSoporte:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - soat
+                      - impuesto
+                      - derecho_transito
+                para:
+                  type: array
+                  items:
+                    type: string
+                cc:
+                  type: array
+                  items:
+                    type: string
               required:
                 - tramiteId
         description: Cuerpo que valida la ruta con su esquema de Zod.
@@ -117815,9 +117874,9 @@ paths:
                   items:
                     type: string
                     enum:
+                      - derecho_transito
                       - factura_soat
                       - recibo_caja_impuesto
-                      - derecho_transito
                       - liquidacion_impuesto
                       - pago_impuesto
                       - logistica_entrega
@@ -130851,9 +130910,9 @@ paths:
                             enum:
                               - soat
                               - logistica
+                              - derecho_transito
                               - gmf
                               - tramite_digital
-                              - derecho_transito
                               - impuesto_vehicular
                               - servicio_adicional
                       required:
@@ -130866,9 +130925,9 @@ paths:
                       enum:
                         - soat
                         - logistica
+                        - derecho_transito
                         - gmf
                         - tramite_digital
-                        - derecho_transito
                         - impuesto_vehicular
                         - servicio_adicional
                 required:
@@ -132614,9 +132673,9 @@ paths:
                     enum:
                       - soat
                       - logistica
+                      - derecho_transito
                       - gmf
                       - tramite_digital
-                      - derecho_transito
                       - impuesto_vehicular
                       - servicio_adicional
                   minItems: 1
@@ -133652,7 +133711,7 @@ paths:
                   data:
                     type: array
                     items:
-                      "$ref": "#/components/schemas/Forma-8179907673"
+                      "$ref": "#/components/schemas/Forma-b3ef515a87"
                 required:
                   - ambiente
                   - data
@@ -133790,9 +133849,9 @@ paths:
                   enum:
                     - soat
                     - logistica
+                    - derecho_transito
                     - gmf
                     - tramite_digital
-                    - derecho_transito
                     - impuesto_vehicular
                     - servicio_adicional
                 tipoTramite:
@@ -133807,7 +133866,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-8179907673"
+                "$ref": "#/components/schemas/Forma-b3ef515a87"
         "400":
           description: Petición inválida.
           content:
@@ -133986,7 +134045,7 @@ paths:
                   success:
                     type: boolean
                   mapeo:
-                    "$ref": "#/components/schemas/Forma-8179907673"
+                    "$ref": "#/components/schemas/Forma-b3ef515a87"
                 required:
                   - success
                   - mapeo
@@ -134096,7 +134155,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-8179907673"
+                "$ref": "#/components/schemas/Forma-b3ef515a87"
         "400":
           description: Petición inválida.
           content:
@@ -134268,7 +134327,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-8179907673"
+                "$ref": "#/components/schemas/Forma-b3ef515a87"
         "400":
           description: Petición inválida.
           content:
@@ -134437,7 +134496,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-8179907673"
+                "$ref": "#/components/schemas/Forma-b3ef515a87"
         "400":
           description: Petición inválida.
           content:
@@ -134746,9 +134805,9 @@ paths:
                       enum:
                         - soat
                         - logistica
+                        - derecho_transito
                         - gmf
                         - tramite_digital
-                        - derecho_transito
                         - impuesto_vehicular
                         - servicio_adicional
                   conceptosConDecisionPendiente:
@@ -134758,9 +134817,9 @@ paths:
                       enum:
                         - soat
                         - logistica
+                        - derecho_transito
                         - gmf
                         - tramite_digital
-                        - derecho_transito
                         - impuesto_vehicular
                         - servicio_adicional
                   completo:
@@ -157515,6 +157574,156 @@ components:
         - tiempoAprobacionMedianaDias
         - tiempoAprobacionP90Dias
         - porOrganismo
+    Forma-4c8c2dbf62:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        compania:
+          type: object
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        correosCompania:
+          type: array
+          items:
+            type: string
+        vigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            companiaId:
+              type: number
+            estado:
+              type: string
+              enum:
+                - activa
+                - en_prueba
+                - pausada
+            tiposSoporte:
+              type: array
+              items:
+                type: string
+                enum:
+                  - soat
+                  - impuesto
+                  - derecho_transito
+            horas:
+              type: array
+              items:
+                type: number
+            paraOrigenes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - comprador
+                  - compania
+                  - libre
+            ccOrigenes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - comprador
+                  - compania
+                  - libre
+            paraLibres:
+              type: array
+              items:
+                type: string
+            ccLibres:
+              type: array
+              items:
+                type: string
+            asuntoPlantilla:
+              type: string
+            empaquetadoManualDefecto:
+              type: string
+              enum:
+                - un_correo_por_tramite
+                - un_correo_varios_tramites
+            usuarioPrueba:
+              type:
+                - object
+                - "null"
+              properties:
+                correo:
+                  type: string
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - correo
+                - id
+                - nombre
+            elegibleDesde:
+              type: string
+            vigenteDesde:
+              type: string
+            vigenteHasta:
+              type:
+                - string
+                - "null"
+            fijadoPor:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - id
+                - nombre
+            cerradoPor:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - id
+                - nombre
+          required:
+            - id
+            - companiaId
+            - estado
+            - tiposSoporte
+            - horas
+            - paraOrigenes
+            - ccOrigenes
+            - paraLibres
+            - ccLibres
+            - asuntoPlantilla
+            - empaquetadoManualDefecto
+            - usuarioPrueba
+            - elegibleDesde
+            - vigenteDesde
+            - vigenteHasta
+            - fijadoPor
+            - cerradoPor
+        proximoEnvio:
+          type:
+            - string
+            - "null"
+      required:
+        - compania
+        - correosCompania
+        - vigente
+        - proximoEnvio
     Forma-4da17314c6:
       description: Forma que comparten varias operaciones.
       type: object
@@ -160035,150 +160244,6 @@ components:
         - garantia
         - metodoPago
         - costoTotalCalculado
-    Forma-74c92f89fe:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        compania:
-          type: object
-          properties:
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        correosCompania:
-          type: array
-          items:
-            type: string
-        vigente:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            companiaId:
-              type: number
-            estado:
-              type: string
-              enum:
-                - activa
-                - en_prueba
-                - pausada
-            tiposSoporte:
-              type: array
-              items:
-                type: string
-                enum:
-                  - soat
-                  - impuesto
-                  - derecho_transito
-            horas:
-              type: array
-              items:
-                type: number
-            paraOrigenes:
-              type: array
-              items:
-                type: string
-                enum:
-                  - comprador
-                  - compania
-                  - libre
-            ccOrigenes:
-              type: array
-              items:
-                type: string
-                enum:
-                  - comprador
-                  - compania
-                  - libre
-            paraLibres:
-              type: array
-              items:
-                type: string
-            ccLibres:
-              type: array
-              items:
-                type: string
-            asuntoPlantilla:
-              type: string
-            usuarioPrueba:
-              type:
-                - object
-                - "null"
-              properties:
-                correo:
-                  type: string
-                id:
-                  type: number
-                nombre:
-                  type: string
-              required:
-                - correo
-                - id
-                - nombre
-            elegibleDesde:
-              type: string
-            vigenteDesde:
-              type: string
-            vigenteHasta:
-              type:
-                - string
-                - "null"
-            fijadoPor:
-              type:
-                - object
-                - "null"
-              properties:
-                id:
-                  type: number
-                nombre:
-                  type: string
-              required:
-                - id
-                - nombre
-            cerradoPor:
-              type:
-                - object
-                - "null"
-              properties:
-                id:
-                  type: number
-                nombre:
-                  type: string
-              required:
-                - id
-                - nombre
-          required:
-            - id
-            - companiaId
-            - estado
-            - tiposSoporte
-            - horas
-            - paraOrigenes
-            - ccOrigenes
-            - paraLibres
-            - ccLibres
-            - asuntoPlantilla
-            - usuarioPrueba
-            - elegibleDesde
-            - vigenteDesde
-            - vigenteHasta
-            - fijadoPor
-            - cerradoPor
-        proximoEnvio:
-          type:
-            - string
-            - "null"
-      required:
-        - compania
-        - correosCompania
-        - vigente
-        - proximoEnvio
     Forma-750df98b0a:
       description: Forma que comparten varias operaciones.
       type: object
@@ -161129,141 +161194,6 @@ components:
         - creadoPor
         - createdAt
         - updatedAt
-    Forma-8179907673:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        ambiente:
-          type: string
-          enum:
-            - pruebas
-            - produccion
-        concepto:
-          type: string
-          enum:
-            - soat
-            - logistica
-            - gmf
-            - tramite_digital
-            - derecho_transito
-            - impuesto_vehicular
-            - servicio_adicional
-        tipoTramite:
-          type:
-            - string
-            - "null"
-        codigoProducto:
-          type:
-            - string
-            - "null"
-        nombreProducto:
-          type:
-            - string
-            - "null"
-        clasificacionTributaria:
-          type:
-            - string
-            - "null"
-          enum:
-            - gravado
-            - exento
-            - excluido
-            - null
-        impuestos:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: number
-              nombre:
-                type:
-                  - string
-                  - "null"
-              porcentaje:
-                type:
-                  - number
-                  - "null"
-            required:
-              - id
-        unidadMedida:
-          type:
-            - string
-            - "null"
-        ingresoParaTerceros:
-          type: boolean
-        facturaLineaPropia:
-          type: boolean
-        lineaPropiaPendiente:
-          type: boolean
-        confirmadoContabilidad:
-          type: boolean
-        confirmadoPorId:
-          type:
-            - number
-            - "null"
-        confirmadoEn:
-          type:
-            - string
-            - "null"
-        confirmacionRevertidaEn:
-          type:
-            - string
-            - "null"
-        confirmacionRevertidaPor:
-          type:
-            - string
-            - "null"
-        activo:
-          type: boolean
-        notas:
-          type:
-            - string
-            - "null"
-        validacionEstado:
-          type: string
-          enum:
-            - inactivo
-            - sin_validar
-            - valido
-            - no_existe
-            - no_verificable
-        validacionMensaje:
-          type:
-            - string
-            - "null"
-        validadoEn:
-          type:
-            - string
-            - "null"
-        listoParaFacturar:
-          type: boolean
-      required:
-        - id
-        - ambiente
-        - concepto
-        - tipoTramite
-        - codigoProducto
-        - nombreProducto
-        - clasificacionTributaria
-        - impuestos
-        - unidadMedida
-        - ingresoParaTerceros
-        - facturaLineaPropia
-        - lineaPropiaPendiente
-        - confirmadoContabilidad
-        - confirmadoPorId
-        - confirmadoEn
-        - confirmacionRevertidaEn
-        - confirmacionRevertidaPor
-        - activo
-        - notas
-        - validacionEstado
-        - validacionMensaje
-        - validadoEn
-        - listoParaFacturar
     Forma-822e7dbe90:
       description: Forma que comparten varias operaciones.
       type: object
@@ -163906,6 +163836,141 @@ components:
         - anteriorMedianaDias
         - base
         - serie
+    Forma-b3ef515a87:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        ambiente:
+          type: string
+          enum:
+            - pruebas
+            - produccion
+        concepto:
+          type: string
+          enum:
+            - soat
+            - logistica
+            - derecho_transito
+            - gmf
+            - tramite_digital
+            - impuesto_vehicular
+            - servicio_adicional
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        codigoProducto:
+          type:
+            - string
+            - "null"
+        nombreProducto:
+          type:
+            - string
+            - "null"
+        clasificacionTributaria:
+          type:
+            - string
+            - "null"
+          enum:
+            - gravado
+            - exento
+            - excluido
+            - null
+        impuestos:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: number
+              nombre:
+                type:
+                  - string
+                  - "null"
+              porcentaje:
+                type:
+                  - number
+                  - "null"
+            required:
+              - id
+        unidadMedida:
+          type:
+            - string
+            - "null"
+        ingresoParaTerceros:
+          type: boolean
+        facturaLineaPropia:
+          type: boolean
+        lineaPropiaPendiente:
+          type: boolean
+        confirmadoContabilidad:
+          type: boolean
+        confirmadoPorId:
+          type:
+            - number
+            - "null"
+        confirmadoEn:
+          type:
+            - string
+            - "null"
+        confirmacionRevertidaEn:
+          type:
+            - string
+            - "null"
+        confirmacionRevertidaPor:
+          type:
+            - string
+            - "null"
+        activo:
+          type: boolean
+        notas:
+          type:
+            - string
+            - "null"
+        validacionEstado:
+          type: string
+          enum:
+            - inactivo
+            - sin_validar
+            - valido
+            - no_existe
+            - no_verificable
+        validacionMensaje:
+          type:
+            - string
+            - "null"
+        validadoEn:
+          type:
+            - string
+            - "null"
+        listoParaFacturar:
+          type: boolean
+      required:
+        - id
+        - ambiente
+        - concepto
+        - tipoTramite
+        - codigoProducto
+        - nombreProducto
+        - clasificacionTributaria
+        - impuestos
+        - unidadMedida
+        - ingresoParaTerceros
+        - facturaLineaPropia
+        - lineaPropiaPendiente
+        - confirmadoContabilidad
+        - confirmadoPorId
+        - confirmadoEn
+        - confirmacionRevertidaEn
+        - confirmacionRevertidaPor
+        - activo
+        - notas
+        - validacionEstado
+        - validacionMensaje
+        - validadoEn
+        - listoParaFacturar
     Forma-b55ce526e4:
       description: Forma que comparten varias operaciones.
       type: object

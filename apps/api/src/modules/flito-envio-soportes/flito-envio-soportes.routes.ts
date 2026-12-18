@@ -7,7 +7,7 @@
 //   PUT  /ajustes                       envio_soportes.ajustes.gestionar (exclusiva admin) → guarda ambos (audit; 400 por campo)
 //   POST /probar                        envio_soportes.config.probar     → al usuario de prueba GUARDADO en la config (anti-relé)
 //   POST /enviar                        envio_soportes.envios.enviar     → encola manual (config activa|en_prueba); 202
-//   POST /reenviar                      envio_soportes.envios.reenviar   → un trámite a los Para/CC ACTUALES; 202
+//   POST /reenviar                      envio_soportes.envios.reenviar   → un trámite (tipos/Para/CC opcionales); 202
 //   (/probar, /enviar y /reenviar comparten `envioSoportesLimiter`, 10/min/usuario: correo saliente, regla 18)
 //   GET  /avisos                        envio_soportes.avisos.ver        → avisos derivados del outbox + globales
 //   POST /avisos/:id/reconocer          envio_soportes.avisos.reconocer  → idempotente
@@ -53,19 +53,16 @@ import {
   reenviarSoportes,
 } from './flito-envio-soportes.service.js';
 import {
-  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyGuardarConfig, bodyReenviar, companiaIdParam,
-  queryHistorial, tramiteIdParam,
+  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyEnviar, bodyGuardarConfig, bodyProbar,
+  bodyReenviar, companiaIdParam, queryHistorial, tramiteIdParam,
 } from './flito-envio-soportes.esquemas.js';
 
 const log = loggerFor('flito-envio-soportes.routes');
 const router = Router();
 router.use(authMiddleware);
 
-const companiaId = z.number().int().positive();
 const uuid = z.string().uuid();
 
-const bodyProbar = z.object({ companiaId, tramiteId: uuid }).strict();
-const bodyEnviar = z.object({ companiaId, tramiteIds: z.array(uuid).min(1).max(100) }).strict();
 const queryAvisos = z.object({
   companiaId: z.coerce.number().int().positive().optional(),
   limite: z.coerce.number().int().min(1).max(100).optional(),
@@ -165,7 +162,7 @@ router.post('/reenviar', exigirFuncion('envio_soportes.envios.reenviar'), envioS
   const parsed = bodyReenviar.safeParse(req.body);
   if (!parsed.success) return invalido(res, parsed.error);
   try {
-    const r = await reenviarSoportes({ tramiteId: parsed.data.tramiteId, userId: req.user!.sub });
+    const r = await reenviarSoportes({ ...parsed.data, userId: req.user!.sub });
     await audit(req, {
       action: 'create', resource: 'flito_envio_soportes_reenvio', resourceId: parsed.data.tramiteId,
       detail: `compania=${r.companiaId} outbox=${r.outboxId}`,
