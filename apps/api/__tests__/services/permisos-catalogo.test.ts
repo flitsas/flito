@@ -255,7 +255,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['descarte.masivo.ejecutar', 2], // Bug #14921 (0343): POST /previsualizar y POST /ejecutar del descarte masivo
       // Épica #14712 (bloques 3–5, 0346): la lectura de la config la piden GET /config/companias, GET /config/:companiaId y
       // GET /companias/:companiaId/correos; la edición, GET /config/usuarios-prueba, PUT /config/:companiaId y POST …/estado.
-      ['envio_soportes.ajustes.gestionar', 2], ['envio_soportes.config.editar', 3], ['envio_soportes.config.ver', 3],
+      // Bug #15200: +2 POST/PUT …/programaciones (misma función `envio_soportes.config.editar`).
+      ['envio_soportes.ajustes.gestionar', 2], ['envio_soportes.config.editar', 5], ['envio_soportes.config.ver', 3],
       ['ia_consumo.registros.ver', 4], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar`, `GET /:id` y (bloque B) la primera guarda de `POST /registros/exportar`
       ['impuestos.certificacion_directa.gestionar', 12],
       // Épica #14713 (ADR-0056): alta y baja de la lista blanca comparten `impuestos.clases_bajo_cilindraje.editar`; su

@@ -37,9 +37,13 @@ vi.mock('../../src/db/client.js', () => ({
   getPoolStats: vi.fn(),
 }));
 const configAbiertaMock = vi.fn();
+const configsAbiertasMock = vi.fn();
+const configAbiertaPorIdMock = vi.fn();
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js', async (orig) => ({
   ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js')>()),
   configAbierta: (...a: unknown[]) => configAbiertaMock(...a),
+  configsAbiertas: (...a: unknown[]) => configsAbiertasMock(...a),
+  configAbiertaPorId: (...a: unknown[]) => configAbiertaPorIdMock(...a),
 }));
 const soportesDeTramiteMock = vi.fn();
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.elegibilidad.js', async (orig) => ({
@@ -63,8 +67,10 @@ const ANTES = new Date('2026-12-01T00:00:00Z');
 const V1 = '11111111-1111-4111-8111-111111111111';
 const TRAMITE = '33333333-3333-4333-8333-333333333333';
 const version = (over: Record<string, unknown> = {}) => ({
-  id: V1, companiaId: 7, estado: 'en_prueba', tiposSoporte: ['soat', 'impuesto'], horas: [8, 14],
-  paraOrigenes: ['comprador'], ccOrigenes: ['compania'], paraLibres: [], ccLibres: [], usuarioPruebaId: 5,
+  id: V1, lineaId: V1, companiaId: 7, nombre: null, estado: 'en_prueba',
+  tiposSoporte: ['soat', 'impuesto'], horas: [8, 14],
+  paraOrigenes: ['comprador'], ccOrigenes: ['compania'], paraLibres: [], ccLibres: [],
+  organismosCodigos: [], usuarioPruebaId: 5, empaquetadoManualDefecto: 'un_correo_por_tramite',
   asuntoPlantilla: 'Soportes {placa}', elegibleDesde: ANTES, vigenteDesde: ANTES, vigenteHasta: null,
   fijadoPorId: 1, fijadoEn: ANTES, cerradoPorId: null, cerradoEn: null, ...over,
 });
@@ -78,7 +84,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   // `clearAllMocks` no vacía las colas `mockResolvedValueOnce`: un test que lanza antes de consumirlas (p. ej. el 422
   // de `transicion`) se las dejaría al siguiente. Estos dobles no tienen implementación por defecto: `mockReset` es seguro.
-  for (const m of [configAbiertaMock, soportesDeTramiteMock, encolarMock, executeMock]) m.mockReset();
+  for (const m of [
+    configAbiertaMock, configsAbiertasMock, configAbiertaPorIdMock,
+    soportesDeTramiteMock, encolarMock, executeMock,
+  ]) m.mockReset();
   selectQueue.length = 0;
   txSelectQueue.length = 0;
   inserts.length = 0;
@@ -100,7 +109,7 @@ describe('validación de la configuración (Zod, UX §3.4)', () => {
     expect(errores(body({ tiposSoporte: [] }))).toContain('Elige al menos un soporte.');
     expect(errores(body({ horas: [] }))).toContain('Elige al menos una hora.');
   });
-  const DISJUNTOS = 'El correo del trámite y los correos de la compañía van en Para o en CC, no en los dos.';
+  const DISJUNTOS = 'Cada origen (salvo otros correos) va en Para o en CC, no en los dos.';
   it('el correo del trámite y los de la compañía van en Para o en CC, no en los dos', () => {
     expect(errores(body({ ccOrigenes: ['comprador'] }))).toEqual([DISJUNTOS]);
     expect(errores(body({ paraOrigenes: ['compania'], ccOrigenes: ['compania'] }))).toEqual([DISJUNTOS]);
@@ -154,7 +163,7 @@ describe('PUT — guardar versión (reglas con BD)', () => {
   it('nueva: arranca en_prueba con elegible_desde = ahora y horas ordenadas', async () => {
     selectQueue.push([CIA], [{ id: 5 }]); // compañía, usuario de prueba válido
     txSelectQueue.push([]); // sin abierta
-    configAbiertaMock.mockResolvedValue(null);
+    configsAbiertasMock.mockResolvedValue([]);
     selectQueue.push([CIA]); // leerConfigCompania → compañía
     await api.guardarConfigCompania({ companiaId: 7, body: bodyGuardarConfig.parse(body({ horas: [14, 8] })), userId: 9, ahora: AHORA });
     expect(inserts[0]).toMatchObject({ estado: 'en_prueba', elegibleDesde: AHORA, horas: [8, 14], companiaId: 7, fijadoPorId: 9 });
@@ -185,12 +194,15 @@ describe('PUT — guardar versión (reglas con BD)', () => {
     await expect(api.guardarConfigCompania({ companiaId: 7, body: bodyGuardarConfig.parse(body()), userId: 9 }))
       .rejects.toMatchObject({ code: 'no_encontrado', status: 404 });
   });
-  it('la vigente ya no es la base del editor → 409 conflicto, sin cerrar ni abrir versiones', async () => {
+  it('la versión base ya está cerrada (otro guardó) → 404, sin cerrar ni abrir versiones', async () => {
     selectQueue.push([CIA], [{ id: 5 }]);
-    txSelectQueue.push([{ id: 'otra', estado: 'activa', elegibleDesde: ANTES }]);
+    txSelectQueue.push([{
+      id: V1, lineaId: V1, nombre: null, organismosCodigos: [], estado: 'activa',
+      elegibleDesde: ANTES, companiaId: 7, vigenteHasta: ANTES,
+    }]);
     await expect(api.guardarConfigCompania({
       companiaId: 7, body: bodyGuardarConfig.parse(body({ versionBaseId: V1 })), userId: 9, ahora: AHORA,
-    })).rejects.toMatchObject({ code: 'conflicto', status: 409 });
+    })).rejects.toMatchObject({ code: 'no_encontrado', status: 404 });
     expect(updates).toHaveLength(0);
     expect(inserts).toHaveLength(0);
   });
@@ -198,9 +210,14 @@ describe('PUT — guardar versión (reglas con BD)', () => {
 
 describe('transiciones de estado — elegible_desde solo en la primera activación', () => {
   const transicion = async (abierta: ReturnType<typeof version>, estado: 'activa' | 'en_prueba' | 'pausada', previaNoPausada?: string) => {
-    configAbiertaMock.mockResolvedValueOnce(abierta).mockResolvedValueOnce({ ...abierta, estado });
-    txSelectQueue.push([{ id: abierta.id, estado: abierta.estado, elegibleDesde: abierta.elegibleDesde }]);
+    configAbiertaPorIdMock.mockResolvedValueOnce(abierta);
+    txSelectQueue.push([{
+      id: abierta.id, lineaId: abierta.lineaId, nombre: abierta.nombre,
+      organismosCodigos: abierta.organismosCodigos, estado: abierta.estado,
+      elegibleDesde: abierta.elegibleDesde, companiaId: abierta.companiaId, vigenteHasta: null,
+    }]);
     if (previaNoPausada) txSelectQueue.push([{ estado: previaNoPausada }]);
+    configsAbiertasMock.mockResolvedValue([{ ...abierta, estado }]);
     selectQueue.push([CIA], []); // leerConfigCompania: compañía y personas
     return api.cambiarEstadoConfig({ companiaId: 7, versionBaseId: abierta.id, estado, userId: 9, ahora: AHORA });
   };
@@ -232,38 +249,41 @@ describe('transiciones de estado — elegible_desde solo en la primera activaci�
     expect(inserts).toHaveLength(0);
   });
   it('mismo estado: no escribe (idempotente)', async () => {
-    configAbiertaMock.mockResolvedValue(version({ estado: 'activa' }));
+    configAbiertaPorIdMock.mockResolvedValue(version({ estado: 'activa' }));
+    configsAbiertasMock.mockResolvedValue([version({ estado: 'activa' })]);
     selectQueue.push([CIA], []);
     await api.cambiarEstadoConfig({ companiaId: 7, versionBaseId: V1, estado: 'activa', userId: 9, ahora: AHORA });
     expect(transactionMock).not.toHaveBeenCalled();
   });
-  it('sin config → 404; base distinta de la vigente → 409', async () => {
-    configAbiertaMock.mockResolvedValueOnce(null);
+  it('sin programación abierta → 404; de otra compañía → 404', async () => {
+    configAbiertaPorIdMock.mockResolvedValueOnce(null);
     await expect(api.cambiarEstadoConfig({ companiaId: 7, versionBaseId: V1, estado: 'activa', userId: 9 }))
       .rejects.toMatchObject({ status: 404 });
-    configAbiertaMock.mockResolvedValueOnce(version({ id: 'otra' }));
+    configAbiertaPorIdMock.mockResolvedValueOnce(version({ companiaId: 99 }));
     await expect(api.cambiarEstadoConfig({ companiaId: 7, versionBaseId: V1, estado: 'activa', userId: 9 }))
-      .rejects.toMatchObject({ code: 'conflicto', status: 409 });
+      .rejects.toMatchObject({ status: 404 });
   });
 });
 
 describe('lectura e historial', () => {
-  it('GET: DTO con correos de la compañía, usuario de prueba y próximo envío (activa)', async () => {
-    configAbiertaMock.mockResolvedValue(version({ estado: 'activa' }));
+  it('GET: programaciones + correos de la compañía, usuario de prueba y próximo envío (activa)', async () => {
+    configsAbiertasMock.mockResolvedValue([version({ estado: 'activa' })]);
     selectQueue.push([CIA], [{ id: 5, nombre: 'Admin Demo', correo: 'admin.demo@example.com' }, { id: 1, nombre: 'Ana', correo: null }]);
     const r = await api.leerConfigCompania(7, AHORA);
     expect(r.correosCompania).toEqual(['ops@example.com']);
+    expect(r.programaciones).toHaveLength(1);
     expect(r.vigente).toMatchObject({
-      estado: 'activa', usuarioPrueba: { id: 5, nombre: 'Admin Demo', correo: 'admin.demo@example.com' },
+      estado: 'activa', lineaId: V1, organismosCodigos: [],
+      usuarioPrueba: { id: 5, nombre: 'Admin Demo', correo: 'admin.demo@example.com' },
       fijadoPor: { id: 1, nombre: 'Ana' }, vigenteHasta: null,
     });
     expect(r.proximoEnvio).toBe('2026-12-10T19:00:00.000Z'); // 14:00 Bogotá
   });
   it('GET pausada: sin próximo envío; sin config: vigente null', async () => {
-    configAbiertaMock.mockResolvedValueOnce(version({ estado: 'pausada' }));
+    configsAbiertasMock.mockResolvedValueOnce([version({ estado: 'pausada' })]);
     selectQueue.push([CIA], []);
     expect((await api.leerConfigCompania(7, AHORA)).proximoEnvio).toBeNull();
-    configAbiertaMock.mockResolvedValueOnce(null);
+    configsAbiertasMock.mockResolvedValueOnce([]);
     selectQueue.push([CIA]);
     expect((await api.leerConfigCompania(7, AHORA)).vigente).toBeNull();
   });
@@ -378,7 +398,9 @@ describe('reenvío (bloque 5)', () => {
     const r = await detalle.reenviarSoportes({ tramiteId: TRAMITE, userId: 9 });
     expect(r).toEqual({ encolado: true, outboxId: 'o-9', companiaId: 7 });
     const e = encolarMock.mock.calls[0][0];
-    expect(e).toMatchObject({ tramiteId: TRAMITE, companiaId: 7, origenCola: 'reenvio', solicitadoPorId: 9 });
+    expect(e).toMatchObject({
+      tramiteId: TRAMITE, companiaId: 7, configId: V1, origenCola: 'reenvio', solicitadoPorId: 9,
+    });
     expect(e.firmaSoportes).toMatch(/^[0-9a-f]{64}$/);
     expect(Object.keys(e)).not.toContain('destinatarios');
   });

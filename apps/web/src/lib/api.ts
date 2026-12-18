@@ -23,9 +23,10 @@ import type {
 import type {
   AvisosEnvioSoportesRespuesta, BandejaEnvioSoportesRespuesta, BuscarBandejaEnvioSoportesBody,
   CambiarEstadoConfigEnvioSoportesBody, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
-  CorreosCompaniaEnvioSoportesRespuesta, EnviarSoportesBody, EnviarSoportesRespuesta, EnviosTramiteEnvioSoportesRespuesta,
-  GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta, ProbarEnvioSoportesBody, ProbarEnvioSoportesRespuesta,
-  ReenviarSoportesBody, ReenviarSoportesRespuesta, UsuariosPruebaEnvioSoportesRespuesta,
+  CorreosCompaniaEnvioSoportesRespuesta, CrearProgramacionEnvioSoportesBody, EnviarSoportesBody, EnviarSoportesRespuesta,
+  EnviosTramiteEnvioSoportesRespuesta, GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta,
+  ProbarEnvioSoportesBody, ProbarEnvioSoportesRespuesta, ReenviarSoportesBody, ReenviarSoportesRespuesta,
+  UsuariosPruebaEnvioSoportesRespuesta,
 } from '@operaciones/shared-types';
 
 const BASE = '/api';
@@ -958,12 +959,24 @@ export const envioSoportesApi = {
   companias: () => api.get<CompaniasConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/companias`),
   usuariosPrueba: () => api.get<UsuariosPruebaEnvioSoportesRespuesta>(`${ENVIOS}/config/usuarios-prueba`),
   config: (companiaId: number) => api.get<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}`),
+  /** Compat pre-#15200: edita la primera abierta. Preferir `guardarProgramacion`. */
   guardarConfig: (companiaId: number, body: GuardarConfigEnvioSoportesBody) =>
     api.put<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}`, body),
+  /** Alta de línea (Bug #15200). Arranca en `en_prueba`. */
+  crearProgramacion: (companiaId: number, body: CrearProgramacionEnvioSoportesBody) =>
+    api.post<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/programaciones`, body),
+  /** Editar una programación abierta (cierra solo esa línea). */
+  guardarProgramacion: (companiaId: number, configId: string, body: GuardarConfigEnvioSoportesBody) =>
+    api.put<ConfigCompaniaEnvioSoportesRespuesta>(
+      `${ENVIOS}/config/${companiaId}/programaciones/${encodeURIComponent(configId)}`,
+      body,
+    ),
   cambiarEstado: (companiaId: number, body: CambiarEstadoConfigEnvioSoportesBody) =>
     api.post<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/estado`, body),
-  historial: (companiaId: number) =>
-    api.get<HistorialConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/historial?limite=100`),
+  historial: (companiaId: number, lineaId?: string) =>
+    api.get<HistorialConfigEnvioSoportesRespuesta>(
+      `${ENVIOS}/config/${companiaId}/historial?limite=100${lineaId ? `&lineaId=${encodeURIComponent(lineaId)}` : ''}`,
+    ),
   correosCompania: (companiaId: number) =>
     api.get<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`),
   guardarCorreosCompania: (companiaId: number, correos: string[]) =>
