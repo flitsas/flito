@@ -113,6 +113,7 @@ describe('guardas de las rutas', () => {
     ['post', '/desconectar', 'outlook_ingesta.conexion.desconectar'],
     ['patch', '/conexion', 'outlook_ingesta.conexion.editar_propia'],
     ['get', '/remitentes', 'outlook_ingesta.conexion.ver'],
+    ['get', '/historial', 'outlook_ingesta.conexion.ver'],
     ['put', '/remitentes', 'outlook_ingesta.conexion.editar_propia'],
     ['get', '/config', 'outlook_ingesta.config.configurar'],
     ['put', '/config', 'outlook_ingesta.config.configurar'],

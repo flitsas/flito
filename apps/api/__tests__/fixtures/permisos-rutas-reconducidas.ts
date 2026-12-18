@@ -1040,6 +1040,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #15147 (ADR-0066): conexión de Outlook y remitentes; nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`).
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.ver' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.ver' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/historial', codigo: 'outlook_ingesta.conexion.ver' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'POST', ruta: '/oauth/iniciar', codigo: 'outlook_ingesta.conexion.conectar' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'POST', ruta: '/desconectar', codigo: 'outlook_ingesta.conexion.desconectar' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PATCH', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.editar_propia' },

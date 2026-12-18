@@ -919,6 +919,7 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // Épica #15147 (ADR-0066): comprobantes desde Outlook. Nacen en el árbol (0379), sin rol de partida (solo `admin`).
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/conexion", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/remitentes", roles: [], heredada: false },
+  { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "GET", ruta: "/historial", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "POST", ruta: "/oauth/iniciar", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "POST", ruta: "/desconectar", roles: [], heredada: false },
   { modulo: "outlook_ingesta", fichero: "flito-outlook-ingesta/flito-outlook-ingesta.routes.ts", metodo: "PATCH", ruta: "/conexion", roles: [], heredada: false },
