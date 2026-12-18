@@ -634,7 +634,7 @@ const DRIVES_KEY_VERSION_CURRENT = 1;
 /** El ambiente no tiene `DRIVES_ENC_KEY` (o es inválida). Mensaje apto para el usuario: no nombra la variable. */
 export class DrivesEncKeyError extends Error {
   constructor() {
-    super('El guardado de credenciales propias de Drive no está configurado en este ambiente. Comunícate con el administrador.');
+    super('Este ambiente aún no permite guardar credenciales propias de Drive. Pide al administrador que lo configure.');
     this.name = 'DrivesEncKeyError';
   }
 }

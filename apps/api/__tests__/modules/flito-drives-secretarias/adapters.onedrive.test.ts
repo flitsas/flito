@@ -14,7 +14,8 @@ import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveDatosInvalidosError, DriveSecretariasNoConfiguradoError,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import {
-  credencialesGlobalesOnedrive, resolverEnlaceOnedrive, tokenDeEnlace, vaciarCacheTokensOnedrive,
+  credencialesGlobalesOnedrive, normalizarUrlOnedriveParaResolver, resolverEnlaceOnedrive, tokenDeEnlace,
+  vaciarCacheTokensOnedrive,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.onedrive.js';
 
 const LLAVE = '4d7a1c9e2b5f8031a6c4e7b0d3f6a9c2e5b8d1f4a7c0e3b6d9f2a5c8e1b4d7a0';
@@ -203,12 +204,33 @@ describe('probar', () => {
 
 describe('resolver enlace', () => {
   const URL_SP = 'https://flit.sharepoint.com/:f:/s/secretaria/Eabc?e=xyz';
+  const URL_ALL = 'https://flit.sharepoint.com/sites/Secretaria/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FSecretaria%2FShared%20Documents%2FSoportes%2F2024';
+  const CRED_PROPIAS = { tenantId: 'tenant-sec', clientId: 'client-sec', clientSecret: SECRETO_PROPIO };
+
   it('tokenDeEnlace: `u!` + base64url sin relleno', () => {
     const t = tokenDeEnlace(URL_SP);
     expect(t.startsWith('u!')).toBe(true);
     expect(t).not.toMatch(/[+/=]/);
     expect(Buffer.from(t.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).toBe(URL_SP);
   });
+
+  it('normalizarUrlOnedriveParaResolver: compartir → shares; AllItems?id= → ruta site+biblioteca', () => {
+    expect(normalizarUrlOnedriveParaResolver(URL_SP)).toEqual({ tipo: 'shares', url: URL_SP });
+    expect(normalizarUrlOnedriveParaResolver(URL_ALL)).toEqual({
+      tipo: 'ruta', hostname: 'flit.sharepoint.com', sitePath: 'sites/Secretaria', pathRelativo: 'Soportes/2024',
+    });
+    const es = 'https://flit.sharepoint.com/teams/Ops/Documentos%20compartidos/Forms/AllItems.aspx?id=%2Fteams%2FOps%2FDocumentos%20compartidos%2FCarpeta';
+    expect(normalizarUrlOnedriveParaResolver(es)).toEqual({
+      tipo: 'ruta', hostname: 'flit.sharepoint.com', sitePath: 'teams/Ops', pathRelativo: 'Carpeta',
+    });
+    const raiz = 'https://flit.sharepoint.com/sites/X/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FX%2FShared%20Documents';
+    expect(normalizarUrlOnedriveParaResolver(raiz)).toEqual({
+      tipo: 'ruta', hostname: 'flit.sharepoint.com', sitePath: 'sites/X', pathRelativo: '',
+    });
+    expect(() => normalizarUrlOnedriveParaResolver('https://flit.sharepoint.com/sites/X/Forms/AllItems.aspx'))
+      .toThrow(DriveDatosInvalidosError);
+  });
+
   it('carpeta → site/drive/item; llama a /shares/{token}/driveItem', async () => {
     fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({
       id: '01ITEM', name: 'Soportes', webUrl: URL_SP, folder: { childCount: 3 }, parentReference: { driveId: 'b!DRIVE', siteId: 'host,sid,wid' },
@@ -217,6 +239,23 @@ describe('resolver enlace', () => {
     expect(r).toEqual({ siteId: 'host,sid,wid', driveId: 'b!DRIVE', itemId: '01ITEM', nombre: 'Soportes', webUrl: URL_SP });
     expect(urls()[1]).toContain(`/shares/${tokenDeEnlace(URL_SP)}/driveItem`);
   });
+
+  it('AllItems.aspx?id= → Graph /sites/{host}:/{site}:/drive/root:/{path}; credenciales propias en Entra', async () => {
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({
+      id: '01ALL', name: '2024', webUrl: 'https://flit.sharepoint.com/sites/Secretaria/Shared%20Documents/Soportes/2024',
+      folder: { childCount: 1 }, parentReference: { driveId: 'b!ALL', siteId: 'flit.sharepoint.com,sid,wid' },
+    }));
+    const r = await resolverEnlaceOnedrive(URL_ALL, CRED_PROPIAS);
+    expect(r).toMatchObject({ driveId: 'b!ALL', itemId: '01ALL', nombre: '2024' });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://login.microsoftonline.com/tenant-sec/oauth2/v2.0/token');
+    expect(String((fetchMock.mock.calls[0]![1] as RequestInit).body)).toContain('client_id=client-sec');
+    expect(String((fetchMock.mock.calls[0]![1] as RequestInit).body)).toContain(encodeURIComponent(SECRETO_PROPIO));
+    expect(urls()[1]).toContain('/sites/flit.sharepoint.com:/sites/Secretaria:/drive/root:/Soportes/2024');
+    expect(urls()[1]).not.toContain('/shares/');
+    const graph = fetchMock.mock.calls.filter((c) => String(c[0]).includes('graph.microsoft.com'));
+    expect(graph.every((c) => !String((c[1] as RequestInit).body ?? '').includes(SECRETO_PROPIO))).toBe(true);
+  });
+
   it('un archivo (no carpeta) → 400 con el campo `url`; una respuesta sin drive → respuesta_invalida', async () => {
     fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ id: 'X', name: 'a.pdf', file: {}, parentReference: { driveId: 'D' } }));
     const e = await resolverEnlaceOnedrive(URL_SP, credencialesGlobalesOnedrive()).catch((x) => x);
