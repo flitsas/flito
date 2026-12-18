@@ -9,9 +9,11 @@
 //   `activa` → destinatarios reales.
 // · Tras el SMTP OK, una transacción: outbox `enviado` + registro + historial del trámite.
 // · Concurrencia 1 por proceso (adjuntos por stream de hasta 25 MB): un drenaje a la vez.
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { clients, flitoCompradores, flitoEnvioSoportesOutbox, users } from '../../db/schema.js';
+import {
+  clients, flitoCompradores, flitoEnvioSoportesOutbox, organismosTransitoConfig, users,
+} from '../../db/schema.js';
 import { isSmtpConfigured, sendEmail } from '../../services/email.js';
 import { motorEnvioHabilitado, remitenteEnvioSoportes } from './flito-envio-soportes.ajustes.js';
 import { loggerFor } from '../../shared/logger.js';
@@ -19,7 +21,7 @@ import {
   encolarEnvioSoportes, hayPendienteEnvioSoportes, liberarEnvioSoportes, tomarLoteEnvioSoportes, type FilaOutboxTomada,
 } from './flito-envio-soportes.cola.js';
 import {
-  configAbierta, horasDeConfig, tiposDeConfig, type ConfigEnvioSoportes,
+  configAbierta, configAbiertaPorId, horasDeConfig, tiposDeConfig, type ConfigEnvioSoportes,
 } from './flito-envio-soportes.config.js';
 import { ASUNTO_MANUAL_SIN_CONFIG_ENVIO_SOPORTES, type EmpaquetadoEnvioSoportes } from '@operaciones/shared-types';
 import {
@@ -75,6 +77,16 @@ async function correoUsuario(userId: number | null): Promise<string | null> {
   return u?.email ?? null;
 }
 
+/** Correos OT del catálogo para los códigos fijados; null/vacíos se omiten (no fallan). */
+export async function correosOrganismos(codigos: readonly string[]): Promise<string[]> {
+  const unicos = [...new Set(codigos.map((c) => c.trim()).filter(Boolean))];
+  if (unicos.length === 0) return [];
+  const filas = await db.select({ correo: organismosTransitoConfig.correoEnvioSoportes })
+    .from(organismosTransitoConfig)
+    .where(and(inArray(organismosTransitoConfig.codigo, unicos), isNotNull(organismosTransitoConfig.correoEnvioSoportes)));
+  return filas.map((f) => f.correo!).filter((c) => c.trim() !== '');
+}
+
 /**
  * Destinatarios según el modo: prueba → solo el usuario de prueba guardado en la config; real → orígenes. Exportada
  * para el detalle del trámite (bloque 5: a quién saldría un reenvío AHORA), sin duplicar la resolución.
@@ -94,14 +106,21 @@ export async function destinatariosPara(
   }, {
     correoComprador: origenes.includes('comprador') ? await correoCompradorPrincipal(tramiteId) : null,
     correosCompania: origenes.includes('compania') ? await correosCompania(config.companiaId) : [],
+    correosOrganismos: origenes.includes('organismo')
+      ? await correosOrganismos(config.organismosCodigos ?? [])
+      : [],
   });
 }
 
-/** ¿Ya hay un envío REAL con esta firma? (D1; re-chequeo al enviar contra una carrera con otro camino). */
-async function yaEnviadoReal(tramiteId: string, companiaId: number, firma: string): Promise<boolean> {
+/**
+ * ¿Ya hay un envío REAL con esta firma en esta programación? (Bug #15200: idempotencia por config_id).
+ * Sin configId (manual) no aplica el re-chequeo de automático.
+ */
+async function yaEnviadoReal(tramiteId: string, configId: string | null, firma: string): Promise<boolean> {
+  if (!configId) return false;
   const [f] = filasDe(await db.execute(sql`
     SELECT 1 AS si FROM flito_envio_soportes_registro
-     WHERE tramite_id = ${tramiteId}::uuid AND compania_id = ${companiaId} AND firma_soportes = ${firma}
+     WHERE tramite_id = ${tramiteId}::uuid AND config_id = ${configId}::uuid AND firma_soportes = ${firma}
        AND resultado = 'enviado' AND modo = 'real'
      LIMIT 1`));
   return Boolean(f);
@@ -276,16 +295,21 @@ export async function procesarFilaEnvioSoportes(
   from: string,
   ahora: Date = new Date(),
 ): Promise<{ codigo: CodigoResultadoEnvioSoportes }> {
-  const configAbiertaDb = await configAbierta(fila.companiaId);
   const manual = fila.origenCola === 'manual' || fila.origenCola === 'reenvio';
+  // Automático: anclado a la programación del outbox. Manual sin config_id: puede ir sin abierta (#15151).
+  const configAbiertaDb = fila.configId
+    ? await configAbiertaPorId(fila.configId)
+    : (manual ? null : await configAbierta(fila.companiaId));
   if (!configAbiertaDb && !manual) {
     await aplicarDesenlace(fila, { codigo: 'config_inexistente' }, [], ahora);
     return { codigo: 'config_inexistente' };
   }
-  if (configAbiertaDb?.estado === 'pausada') {
+  // Manual libre con override: pausada no bloquea (Bug #15200). Automático / sin override sí.
+  if (configAbiertaDb?.estado === 'pausada' && !(manual && fila.destinatariosOverride?.para?.length)) {
     await aplicarDesenlace(fila, { codigo: 'config_pausada' }, horasDeConfig(configAbiertaDb), ahora);
     return { codigo: 'config_pausada' };
   }
+  const configIdReg = configAbiertaDb?.id ?? fila.configId ?? null;
   const configCorreo = configParaCorreo(configAbiertaDb, fila.companiaId);
   const horas = configAbiertaDb ? horasDeConfig(configAbiertaDb) : [];
   const tipos = tiposParaEnvio(fila.tiposSoporte, configAbiertaDb);
@@ -307,7 +331,7 @@ export async function procesarFilaEnvioSoportes(
       ].join(', ');
       const parcial = tipos.map((t) => tramite.porTipo.get(t)).filter((s): s is SoporteParaEnviar => Boolean(s));
       const registro: BaseRegistro = {
-        tramiteId: tid, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+        tramiteId: tid, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
         origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
         soportes: soportesDelRegistro(parcial), firmaSoportes: parcial.length ? firmaSoportes(parcial) : null,
         tamanoTotalBytes: parcial.reduce((a, s) => a + s.tamanoBytes, 0), solicitadoPor: fila.solicitadoPorId,
@@ -328,13 +352,13 @@ export async function procesarFilaEnvioSoportes(
   const principal = bloques[0];
 
   if (!prueba && fila.origenCola === 'automatico' && firma
-    && await yaEnviadoReal(principal.tramiteId, fila.companiaId, firma)) {
+    && await yaEnviadoReal(principal.tramiteId, configIdReg, firma)) {
     await aplicarDesenlace(fila, { codigo: 'ya_enviado' }, horas, ahora);
     return { codigo: 'ya_enviado' };
   }
   if (tamano > MAX_BYTES_ADJUNTOS_ENVIO_SOPORTES) {
     const registro: BaseRegistro = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
       origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
       soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
       solicitadoPor: fila.solicitadoPorId,
@@ -347,7 +371,7 @@ export async function procesarFilaEnvioSoportes(
   if (dest.para.length === 0) {
     const codigo = prueba ? 'sin_usuario_prueba' : 'sin_destinatarios';
     const registro: BaseRegistro = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
       origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
       soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
       solicitadoPor: fila.solicitadoPorId,
@@ -363,7 +387,7 @@ export async function procesarFilaEnvioSoportes(
 
   if (bloques.length === 1) {
     const conDestinatarios = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
       origen: fila.origenCola, modo: prueba ? 'prueba' as const : 'real' as const, destinatarios: dest.destinatarios,
       soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
       solicitadoPor: fila.solicitadoPorId,
@@ -381,7 +405,7 @@ export async function procesarFilaEnvioSoportes(
       codigo: 'enviado',
       messageId: r.messageId,
       registro: {
-        tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+        tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
         origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
         soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
         solicitadoPor: fila.solicitadoPorId,
@@ -393,7 +417,7 @@ export async function procesarFilaEnvioSoportes(
   const intento: Intento = {
     codigo: r.codigo, motivo: r.motivo,
     registro: {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
       origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
       soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
       solicitadoPor: fila.solicitadoPorId,
@@ -521,7 +545,8 @@ async function encolarCandidatos(config: ConfigEnvioSoportes, candidatos: Candid
   let n = 0;
   for (const c of candidatos) {
     const r = await encolarEnvioSoportes({
-      tramiteId: c.tramiteId, companiaId: config.companiaId, firmaSoportes: c.firma, origenCola: 'automatico', ahora,
+      tramiteId: c.tramiteId, companiaId: config.companiaId, configId: config.id,
+      firmaSoportes: c.firma, origenCola: 'automatico', ahora,
     });
     if (r.insertado) n += 1;
   }
@@ -551,10 +576,8 @@ export async function encolarIncremental(
 }
 
 /**
- * Barrido completo de una config en el slot en curso (D1/D7) — recuperación de lo que el incremental no vio (proceso
- * caído más de la ventana, lote lleno, cambio de config). Mira desde la referencia `elegibleDesde` (decisión A), no el
- * histórico de la compañía. La corrida (UNIQUE compañía+día+hora) se reclama con
- * `INSERT … ON CONFLICT DO NOTHING RETURNING`: si otra instancia o un latido anterior ya la tomó → `null`.
+ * Barrido completo de una programación en el slot en curso (D1/D7 + Bug #15200). La corrida
+ * UNIQUE `(config_id, día, hora)` se reclama con `INSERT … ON CONFLICT DO NOTHING RETURNING`.
  */
 export async function encolarSlot(
   config: ConfigEnvioSoportes,
@@ -564,7 +587,7 @@ export async function encolarSlot(
   const [corrida] = filasDe(await db.execute(sql`
     INSERT INTO flito_envio_soportes_corridas (compania_id, config_id, dia, hora)
     VALUES (${config.companiaId}, ${config.id}::uuid, ${slot.dia}::date, ${slot.hora})
-    ON CONFLICT (compania_id, dia, hora) DO NOTHING
+    ON CONFLICT (config_id, dia, hora) DO NOTHING
     RETURNING id`));
   if (!corrida) return null;
   const candidatos = await listarCandidatos({
@@ -590,15 +613,16 @@ export async function encolarManual(entrada: {
   userId: number;
 }): Promise<{ encolados: number; omitidos: Array<{ tramiteId: string; motivo: string }> }> {
   const config = await configAbierta(entrada.companiaId);
-  if (config?.estado === 'pausada') {
-    throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede enviar', 'config_pausada', 422);
-  }
   const tipos = [...new Set(entrada.tiposSoporte.filter(esTipoSoporteEnvio))];
   if (tipos.length === 0) {
     throw new FlitoEnvioSoportesError('Indica al menos un tipo de soporte para enviar', 'soportes_incompletos', 422);
   }
   const enPrueba = config?.estado === 'en_prueba';
   const destOverride = !enPrueba ? overrideDestinatarios(entrada) : null;
+  // Pausada no bloquea manual libre con Para (#15200); sin override y pausada → 422.
+  if (config?.estado === 'pausada' && !(destOverride && destOverride.para.length > 0)) {
+    throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede enviar', 'config_pausada', 422);
+  }
   if (!config && (!destOverride || destOverride.para.length === 0)) {
     throw new FlitoEnvioSoportesError(
       'Sin configuración de envío: indica al menos un destinatario en Para', 'sin_destinatarios', 422,
@@ -607,6 +631,8 @@ export async function encolarManual(entrada: {
   const empaquetado: EmpaquetadoEnvioSoportes = entrada.empaquetado
     ?? (config?.empaquetadoManualDefecto as EmpaquetadoEnvioSoportes | undefined)
     ?? 'un_correo_por_tramite';
+  // Manual libre: config_id NULL (unique por compañía). Si usa defaults de una sola abierta sin override, ancla.
+  const configIdManual = destOverride ? null : (config?.id ?? null);
   const ids = [...new Set(entrada.tramiteIds)];
   const omitidos: Array<{ tramiteId: string; motivo: string }> = [];
   const listos: Array<{ tramiteId: string; firma: string }> = [];
@@ -621,7 +647,7 @@ export async function encolarManual(entrada: {
       omitidos.push({ tramiteId, motivo: 'soportes_incompletos' });
       continue;
     }
-    if (await hayPendienteEnvioSoportes(tramiteId, entrada.companiaId)) {
+    if (await hayPendienteEnvioSoportes(tramiteId, entrada.companiaId, configIdManual)) {
       omitidos.push({ tramiteId, motivo: 'ya_en_cola' });
       continue;
     }
@@ -634,8 +660,8 @@ export async function encolarManual(entrada: {
   if (empaquetado === 'un_correo_varios_tramites' && listos.length > 1) {
     const agrupados = listos.map((l) => l.tramiteId);
     const r = await encolarEnvioSoportes({
-      tramiteId: listos[0].tramiteId, companiaId: entrada.companiaId, firmaSoportes: listos[0].firma,
-      origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
+      tramiteId: listos[0].tramiteId, companiaId: entrada.companiaId, configId: configIdManual,
+      firmaSoportes: listos[0].firma, origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
       destinatariosOverride: destOverride, tramitesAgrupados: agrupados,
     });
     if (!r.insertado) {
@@ -648,8 +674,8 @@ export async function encolarManual(entrada: {
   let encolados = 0;
   for (const l of listos) {
     const r = await encolarEnvioSoportes({
-      tramiteId: l.tramiteId, companiaId: entrada.companiaId, firmaSoportes: l.firma,
-      origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
+      tramiteId: l.tramiteId, companiaId: entrada.companiaId, configId: configIdManual,
+      firmaSoportes: l.firma, origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
       destinatariosOverride: destOverride,
     });
     if (r.insertado) encolados += 1;

@@ -234,6 +234,12 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/archivos', codigo: 'derechos.drive.listar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/registro', codigo: 'derechos.drive.ver_registro' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/procesar', codigo: 'derechos.drive.procesar' },
+  // Épica #15156: renovar sesión SITTI; reutiliza `derechos.drive.procesar` (AC6).
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/iniciar', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/estado', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/vnc', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/vnc/*', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/cancelar', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/candidatos/:placa', codigo: 'derechos.candidatos.ver' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/soporte/:id', codigo: 'derechos.soporte.descargar' },
   // flito-tramites/flito-tramites.routes.ts
@@ -996,6 +1002,9 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.editar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/estado', codigo: 'envio_soportes.config.editar' },
+  // Bug #15200: multi-programación (reutiliza `envio_soportes.config.editar`).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/programaciones', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId/programaciones/:configId', codigo: 'envio_soportes.config.editar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId/historial', codigo: 'envio_soportes.config.historial' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.config.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.compania.editar_correos' },

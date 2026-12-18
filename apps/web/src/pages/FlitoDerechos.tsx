@@ -9,9 +9,9 @@
 // La resolución de ambigüedades (una placa con varios trámites) NO vive aquí: se hace en la cola
 // de revisión que ya existe, para que Operaciones tenga una sola bandeja que atender.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { api, errorMessage } from '../lib/api';
+import { api, codigoDeError, errorMessage } from '../lib/api';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import { FlitCard, FlitTable, FlitTh, FlitTr, flitInp } from '../components/flit/flitPageKit';
 import GradientButton from '../components/flit/GradientButton';
@@ -23,6 +23,7 @@ import Paginacion from '../components/flit/Paginacion';
 import InlineAlert from '../components/flit/InlineAlert';
 import { EstadoVista } from '../components/flit/Cargador';
 import { EtiquetaEstado } from '../components/flit/Bloques';
+import { Icono } from '../components/flit/kit/Icono';
 import { registrarEstados, type EstadoKit } from '../components/flit/kit/tonos';
 import StatusChip, { type ChipTone } from '../components/flit/StatusChip';
 import ThFiltroMulti from '../components/flit/ThFiltroMulti';
@@ -30,6 +31,8 @@ import RangoFechas from '../components/flit/RangoFechas';
 import FiltrosInteligentes, { type Preset } from '../components/flit/FiltrosInteligentes';
 import { CeldaTramite, CeldaVehiculo, CeldaFechas, ENCABEZADOS_COMUNES } from '../components/flit/columnasComunes';
 import VisorSoportes from '../components/flit/VisorSoportes';
+import ModalRenovarSesionSitti from '../components/flito/derechos/ModalRenovarSesionSitti';
+import { useAuth } from '../lib/auth';
 
 const PAGE_SIZE = 50;
 
@@ -150,18 +153,27 @@ async function abrirSoporte(soporteId: string): Promise<void> {
  * Pestaña Drive · Medellín (HU #11010 / Épica #15156).
  *
  * Origen: OneDrive/SharePoint de SITTI (consolidados diarios). Misma UX: listar + Procesar a
- * demanda; el resultado se ve en las pestañas de al lado. Si la sesión ops expiró, el API
- * responde 503 con un aviso para que operaciones la renueve (sin detalle técnico).
+ * demanda; el resultado se ve en las pestañas de al lado. Si la sesión caducó
+ * (`code === 'SessionExpiredError'`), CTA «Renovar acceso» + modal noVNC; en
+ * `SittiConfigError` no se ofrece renovar (config incompleta ≠ cookies).
  *
  * Es bajo demanda: se elige el día. Nada se sube desde la máquina de quien opera.
  */
 function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void }) {
+  const { hasFuncion } = useAuth();
+  // Misma guarda que POST /drive/sesion/* (`derechos.drive.procesar`, admin-only; AC6).
+  const puedeRenovarSesion = hasFuncion('derechos.drive.procesar');
   const [archivos, setArchivos] = useState<ArchivoDrive[] | null>(null);
   const [registro, setRegistro] = useState<RegistroRow[] | null>(null);
   const [verRegistro, setVerRegistro] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [procesando, setProcesando] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const [modalRenovar, setModalRenovar] = useState(false);
+  const renovarBtnRef = useRef<HTMLButtonElement>(null);
+  const sesionCaducada = errorCode === 'SessionExpiredError';
+  const mostrarCtaRenovar = sesionCaducada && puedeRenovarSesion;
 
   useEffect(() => {
     api.get<RegistroRow[]>('/flito/derechos/drive/registro')
@@ -170,14 +182,18 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
   }, [nonce]);
 
   useEffect(() => {
-    setArchivos(null); setError(null);
+    setArchivos(null); setError(null); setErrorCode(null);
     api.get<ArchivoDrive[]>('/flito/derechos/drive/archivos')
       .then(setArchivos)
-      .catch((e) => { setError(errorMessage(e)); setArchivos([]); });
+      .catch((e) => {
+        setError(errorMessage(e));
+        setErrorCode(codigoDeError(e));
+        setArchivos([]);
+      });
   }, [nonce]);
 
   async function procesar(a: ArchivoDrive) {
-    setProcesando(a.fileId); setError(null);
+    setProcesando(a.fileId); setError(null); setErrorCode(null);
     try {
       const r = await api.post<ResultadoProcesoDrive>('/flito/derechos/drive/procesar', { fileId: a.fileId });
       toast.success(
@@ -190,10 +206,13 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
     } catch (e) {
       toast.error(errorMessage(e));
       setError(errorMessage(e));
+      setErrorCode(codigoDeError(e));
     } finally {
       setProcesando(null);
     }
   }
+
+  const reintentarListado = () => setNonce((n) => n + 1);
 
   const colsRegistro: ColumnaTabla<RegistroRow>[] = [
     {
@@ -318,24 +337,91 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
         </FlitCard>
       )}
 
-      {error && (archivos ?? []).length > 0 && <InlineAlert tono="danger">{error}</InlineAlert>}
+      {error && (archivos ?? []).length > 0 && (
+        <InlineAlert
+          tono="danger"
+          titulo={sesionCaducada ? 'La sesión de OneDrive SITTI caducó.' : undefined}
+          accion={mostrarCtaRenovar ? (
+            <GradientButton
+              ref={renovarBtnRef}
+              type="button"
+              size="sm"
+              onClick={() => setModalRenovar(true)}
+            >
+              Renovar acceso
+            </GradientButton>
+          ) : undefined}
+        >
+          {sesionCaducada ? (
+            <>
+              <p className="m-0 mt-1">Renueva el acceso e inténtalo de nuevo.</p>
+              <p className="m-0 mt-1 text-[color:var(--color-text-secondary)]">
+                Inicia sesión con la cuenta de contabilidad. Si no puedes renovar ahora, carga los
+                recibos a mano desde «Cargar recibos» arriba.
+              </p>
+            </>
+          ) : error}
+        </InlineAlert>
+      )}
 
       <FlitCard>
-        <EstadoVista
-          status={estadoArchivos}
-          cargando="Consultando OneDrive SITTI…"
-          errorMessage={error ?? undefined}
-          onRetry={() => setNonce((n) => n + 1)}
-          emptyMessage="No hay PDF en las carpetas mensuales de OneDrive SITTI."
-        >
-          <DataTable ariaLabel="Consolidados OneDrive SITTI" columnas={colsArchivos} filas={archivos ?? []} getKey={(a) => a.fileId} />
-        </EstadoVista>
+        {estadoArchivos === 'error' && sesionCaducada ? (
+          <div className="kit-vacio" role="alert" data-kit="error" data-testid="ui-error">
+            <span className="kit-disco h-[72px] w-[72px] !text-[color:var(--kit-naranja)]">
+              <Icono nombre="nube-alerta" size={36} />
+            </span>
+            <p className="!text-[color:var(--color-text-primary)] font-semibold">
+              La sesión de OneDrive SITTI caducó.
+            </p>
+            <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
+              Renueva el acceso e inténtalo de nuevo.
+            </p>
+            <p className="m-0 max-w-md text-sm text-[color:var(--color-text-tertiary)]">
+              Inicia sesión con la cuenta de contabilidad. Si no puedes renovar ahora, carga los
+              recibos a mano desde «Cargar recibos» arriba.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {mostrarCtaRenovar ? (
+                <GradientButton
+                  ref={renovarBtnRef}
+                  type="button"
+                  size="sm"
+                  onClick={() => setModalRenovar(true)}
+                >
+                  Renovar acceso
+                </GradientButton>
+              ) : null}
+              <GradientButton type="button" variant="secondary" size="sm" onClick={reintentarListado}>
+                <Icono nombre="reintento" size={16} />
+                Reintentar
+              </GradientButton>
+            </div>
+          </div>
+        ) : (
+          <EstadoVista
+            status={estadoArchivos}
+            cargando="Consultando OneDrive SITTI…"
+            errorMessage={error ?? undefined}
+            onRetry={reintentarListado}
+            emptyMessage="No hay PDF en las carpetas mensuales de OneDrive SITTI."
+          >
+            <DataTable ariaLabel="Consolidados OneDrive SITTI" columnas={colsArchivos} filas={archivos ?? []} getKey={(a) => a.fileId} />
+          </EstadoVista>
+        )}
         {procesando && (
           <p className="mt-2 text-sm text-[color:var(--color-text-tertiary)]">
             Se lee cada página con OCR, así que un consolidado grande tarda. No cierres la pestaña.
           </p>
         )}
       </FlitCard>
+
+      {modalRenovar && puedeRenovarSesion && (
+        <ModalRenovarSesionSitti
+          restoreFocusRef={renovarBtnRef}
+          onClose={() => setModalRenovar(false)}
+          onRenovado={reintentarListado}
+        />
+      )}
     </>
   );
 }

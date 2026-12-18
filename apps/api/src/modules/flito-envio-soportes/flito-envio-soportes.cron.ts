@@ -5,8 +5,8 @@
 // y, apagado, NO encola (ni slot ni incremental, y la marca incremental no avanza) pero SÍ drena: la toma excluye las
 // `automatico`, así que solo sale lo manual y los reenvíos que quedaron en cola (reintentos incluidos). Período `ENVIO_SOPORTES_TICK_MS` (60 s). Cada latido:
 //   1. Encolado (bajo `withLock`), por cada config abierta activa|en_prueba:
-//      · si la hora Bogotá en curso está en sus `horas` y la corrida (UNIQUE compañía+día+hora) no estaba reclamada:
-//        barrido COMPLETO de la compañía (recuperación de lo que el incremental no vio);
+//      · si la hora Bogotá en curso está en sus `horas` y la corrida (UNIQUE config_id+día+hora) no estaba reclamada:
+//        barrido COMPLETO de esa programación (recuperación de lo que el incremental no vio);
 //      · si no: INCREMENTAL (Q2, disparo al asociar) — solo los trámites con un soporte cuyo vínculo cambió desde la
 //        pasada anterior (menos un margen). Latencia ≤ 1 latido. Misma idempotencia por firma que el slot.
 //   2. Drenaje (sin candado: la toma es FOR UPDATE SKIP LOCKED): envía lo vencido, incluido lo recién encolado y los
