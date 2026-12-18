@@ -6,10 +6,11 @@ import type { Request } from 'express';
 
 const h = vi.hoisted(() => {
   const colas = { select: [] as unknown[], update: [] as unknown[], insert: [] as unknown[] };
-  const llamadas = { set: [] as Record<string, unknown>[], values: [] as Record<string, unknown>[] };
+  const llamadas = { set: [] as Record<string, unknown>[], values: [] as Record<string, unknown>[], where: [] as unknown[] };
   const cadena = (resultado: unknown) => {
     const t: Record<string, unknown> = {};
-    for (const m of ['from', 'where', 'orderBy', 'limit', 'offset', 'returning', 'onConflictDoNothing']) t[m] = () => t;
+    for (const m of ['from', 'orderBy', 'limit', 'offset', 'returning', 'onConflictDoNothing']) t[m] = () => t;
+    t.where = (v: unknown) => { llamadas.where.push(v); return t; };
     t.set = (v: Record<string, unknown>) => { llamadas.set.push(v); return t; };
     t.values = (v: Record<string, unknown>) => { llamadas.values.push(v); return t; };
     t.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => {
@@ -63,7 +64,7 @@ const archivo = (extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   h.colas.select.length = 0; h.colas.update.length = 0; h.colas.insert.length = 0;
-  h.llamadas.set.length = 0; h.llamadas.values.length = 0;
+  h.llamadas.set.length = 0; h.llamadas.values.length = 0; h.llamadas.where.length = 0;
   h.audit.mockReset(); h.pii.mockReset();
   h.db.select.mockClear(); h.db.update.mockClear(); h.db.insert.mockClear();
   env.DRIVES_ENC_KEY = LLAVE;
@@ -83,6 +84,17 @@ describe('DTO y listado: nunca credenciales', () => {
     expect(r.conexiones).toHaveLength(2);
     expect(JSON.stringify(r)).not.toContain('blob-cifrado');
     expect(r.conexiones.map((c) => c.tieneCredenciales)).toEqual([true, false]);
+  });
+  it('por defecto filtra `desactivada` con un where que nombra el estado; con incluirDesactivadas no hay where', async () => {
+    h.colas.select.push([fila()]);
+    await listarConexiones(false);
+    expect(h.llamadas.where).toHaveLength(1);
+    expect(JSON.stringify(h.llamadas.where[0], (_k, v) => (typeof v === 'bigint' ? String(v) : v)))
+      .toContain('desactivada');
+    h.llamadas.where.length = 0;
+    h.colas.select.push([fila()]);
+    await listarConexiones(true);
+    expect(h.llamadas.where).toHaveLength(0);
   });
   it('GET con incluirDesactivadas: el listado llega (filtro en SQL; mock devuelve lo encolado)', async () => {
     h.colas.select.push([fila({ estado: 'desactivada' })]);
@@ -112,6 +124,18 @@ describe('desactivar / reactivar', () => {
   it('reactivar: si no está desactivada → DriveDatosInvalidosError', async () => {
     h.colas.select.push([fila({ estado: 'activa' })]);
     await expect(reactivarConexion(ID, 7, req)).rejects.toBeInstanceOf(DriveDatosInvalidosError);
+  });
+});
+
+describe('reactivar: colisión de carpeta', () => {
+  it.each([
+    ['err.code', Object.assign(new Error('dup'), { code: '23505' })],
+    ['err.cause.code', Object.assign(new Error('dup'), { cause: { code: '23505' } })],
+  ])('23505 en %s → DriveConexionDuplicadaError y no audita', async (_n, error) => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    h.colas.update.push(error);
+    await expect(reactivarConexion(ID, 7, req)).rejects.toBeInstanceOf(DriveConexionDuplicadaError);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });
 

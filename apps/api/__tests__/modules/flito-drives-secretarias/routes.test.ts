@@ -165,6 +165,11 @@ describe('catálogo', () => {
 });
 
 describe('errores de dominio', () => {
+  it('POST /conexiones/:id/reactivar → 409 CONEXION_DUPLICADA si la carpeta ya está en otra conexión', async () => {
+    svc.reactivar.mockRejectedValueOnce(new E.DriveConexionDuplicadaError());
+    const r = await llamar(todo, 'post', `/conexiones/${ID}/reactivar`, {});
+    expect([r.status, r.body.motivo]).toEqual([409, 'CONEXION_DUPLICADA']);
+  });
   it('404 conexión / archivo, 409 duplicada, 400 campos, 503 sin llave', async () => {
     svc.editar.mockRejectedValueOnce(new E.DriveConexionNoEncontradaError());
     expect((await llamar(todo, 'patch', `/conexiones/${ID}`, { etiqueta: 'N' })).body.motivo).toBe('CONEXION_NO_ENCONTRADA');
