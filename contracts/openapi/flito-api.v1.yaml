@@ -29612,11 +29612,11 @@ paths:
       tags:
         - flito-derechos
       summary: POST /api/flito/derechos/drive/sesion/cancelar
-      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - derechos.drive.listar
+        - derechos.drive.procesar
       requestBody:
         content:
           application/json:
@@ -29736,11 +29736,11 @@ paths:
       tags:
         - flito-derechos
       summary: GET /api/flito/derechos/drive/sesion/estado
-      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - derechos.drive.listar
+        - derechos.drive.procesar
       responses:
         "200":
           description: Respuesta exitosa.
@@ -29848,11 +29848,11 @@ paths:
       tags:
         - flito-derechos
       summary: POST /api/flito/derechos/drive/sesion/iniciar
-      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - derechos.drive.listar
+        - derechos.drive.procesar
       responses:
         "202":
           description: Respuesta exitosa.
@@ -29965,11 +29965,11 @@ paths:
       tags:
         - flito-derechos
       summary: GET /api/flito/derechos/drive/sesion/vnc
-      description: "Proxy noVNC (HTTP). Ticket en cookie HttpOnly (preferido) o query `ticket`. Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      description: "Proxy noVNC (HTTP). Ticket en cookie HttpOnly (preferido) o query `ticket`. Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - derechos.drive.listar
+        - derechos.drive.procesar
       parameters:
         - name: ticket
           in: query
@@ -30080,11 +30080,11 @@ paths:
       tags:
         - flito-derechos
       summary: "GET /api/flito/derechos/drive/sesion/vnc/*"
-      description: "Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path). Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.listar."
+      description: "Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path). Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - derechos.drive.listar
+        - derechos.drive.procesar
       parameters:
         - name: ticket
           in: query
@@ -31382,7 +31382,7 @@ paths:
       tags:
         - flito-drives-secretarias
       summary: GET /api/flito/drives-secretarias/conexiones
-      description: "`RespuestaConexionesDrive`: el catálogo, sin secretos. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.ver."
+      description: "`RespuestaConexionesDrive`: el catálogo, sin secretos. Query `incluirDesactivadas=1` opcional. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -32526,6 +32526,185 @@ paths:
                 required:
                   - error
                   - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/desactivar":
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones-id-desactivar
+      tags:
+        - flito-drives-secretarias
+      summary: "POST /api/flito/drives-secretarias/conexiones/:id/desactivar"
+      description: "Soft-delete: saca la conexión del catálogo; historial se conserva. `audit()`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-552521be9b"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   "/api/flito/drives-secretarias/conexiones/{id}/historial":
     get:
       operationId: get-api-flito-drives-secretarias-conexiones-id-historial
@@ -33340,6 +33519,185 @@ paths:
                   - estado
                   - clasificacion
                   - numTramites
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "413":
+          description: Cuerpo demasiado grande.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/drives-secretarias/conexiones/{id}/reactivar":
+    post:
+      operationId: post-api-flito-drives-secretarias-conexiones-id-reactivar
+      tags:
+        - flito-drives-secretarias
+      summary: "POST /api/flito/drives-secretarias/conexiones/:id/reactivar"
+      description: "Reactiva una conexión `desactivada`. `audit()`. 409 si la carpeta ya está activa en otra fila. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - drives_secretarias.conexion.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-552521be9b"
         "400":
           description: Petición inválida.
           content:
