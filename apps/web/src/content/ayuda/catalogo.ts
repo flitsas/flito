@@ -29,6 +29,7 @@ export type ClaveAyuda =
   | 'soat'
   | 'flito_impuestos'
   | 'flito_derechos'
+  | 'flito_drives_secretarias'
   | 'flito_revisiones'
   | 'flito_tablero'
   | 'flito_bitacora'
@@ -106,6 +107,8 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'flito_informes', grupo: 'gestion', etiqueta: 'Informes', to: '/flito/informes', permiso: 'flito_informes' },
   { clave: 'flito_informes_modelos', grupo: 'gestion', etiqueta: 'Modelos de informe', to: '/flito/informes/modelos', permiso: 'flito_informes_modelos' },
   { clave: 'flito_derechos', grupo: 'gestion', etiqueta: 'Derechos', to: '/flito/derechos', permiso: 'flito_derechos' },
+  // Épica #15149 (ADR-0067): carpetas compartidas de las secretarías; orden del menú (tras Derechos).
+  { clave: 'flito_drives_secretarias', grupo: 'gestion', etiqueta: 'Drives y secretarías', to: '/flito/drives-secretarias', permiso: 'flito_drives_secretarias' },
   { clave: 'flito_revisiones', grupo: 'gestion', etiqueta: 'Revisiones OCR', to: '/flito/revisiones', permiso: 'flito_revisiones' },
   { clave: 'flito_bitacora', grupo: 'gestion', etiqueta: 'Bitácora', to: '/flito/bitacora', permiso: 'flito_bitacora' },
   { clave: 'flito_comparendos', grupo: 'gestion', etiqueta: 'Comparendos', to: '/flito/comparendos', permiso: 'flito_comparendos' },
