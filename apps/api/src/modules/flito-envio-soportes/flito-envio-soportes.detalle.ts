@@ -107,9 +107,10 @@ export async function enviosDelTramite(tramiteId: string): Promise<EnviosTramite
 }
 
 /**
- * Reenvío manual de UN trámite (decisión cerrada: Para/CC ACTUALES de la config, vuelve a pasar por el motor). Exige
- * config abierta no pausada (422 `config_pausada`) y todos los soportes que pide (422 `soportes_incompletos`); con
- * una fila ya pendiente es 409 `ya_en_cola` (el índice único parcial del outbox lo garantiza).
+ * Reenvío manual de UN trámite (vuelve a pasar por el motor). Tipos y Para/CC pueden venir del body
+ * (mismo contrato libre que `/enviar`); si no hay override, usa la config abierta. Config pausada → 422
+ * `config_pausada`; sin tipos resolubles → 422 `soportes_incompletos`; sin config y sin Para → 422
+ * `sin_destinatarios`; fila ya pendiente → 409 `ya_en_cola`.
  */
 export async function reenviarSoportes(entrada: {
   tramiteId: string; userId: number; tiposSoporte?: TipoSoporteEnvio[]; para?: string[]; cc?: string[];

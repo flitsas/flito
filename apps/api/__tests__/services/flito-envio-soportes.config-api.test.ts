@@ -373,7 +373,7 @@ describe('reenvío (bloque 5)', () => {
     expect(e.firmaSoportes).toMatch(/^[0-9a-f]{64}$/);
     expect(Object.keys(e)).not.toContain('destinatarios');
   });
-  it('config pausada → 422; soportes incompletos → 422; ya en cola → 409; sin config → 404', async () => {
+  it('config pausada → 422; soportes incompletos → 422; ya en cola → 409; sin config ni tipos → 422', async () => {
     const tramite = () => selectQueue.push([{ id: TRAMITE, placa: 'ZZA101', companiaId: 7 }]);
     tramite(); configAbiertaMock.mockResolvedValueOnce(version({ estado: 'pausada' }));
     await expect(detalle.reenviarSoportes({ tramiteId: TRAMITE, userId: 9 })).rejects.toMatchObject({ code: 'config_pausada', status: 422 });
@@ -382,8 +382,11 @@ describe('reenvío (bloque 5)', () => {
     tramite(); configAbiertaMock.mockResolvedValueOnce(version({ estado: 'en_prueba' })); soportesDeTramiteMock.mockResolvedValueOnce(conSoportes());
     encolarMock.mockResolvedValueOnce({ insertado: false, id: null });
     await expect(detalle.reenviarSoportes({ tramiteId: TRAMITE, userId: 9 })).rejects.toMatchObject({ code: 'ya_en_cola', status: 409 });
+    // Sin config abierta: hace falta tipos (y Para) en el body; no es 404.
     tramite(); configAbiertaMock.mockResolvedValueOnce(null);
-    await expect(detalle.reenviarSoportes({ tramiteId: TRAMITE, userId: 9 })).rejects.toMatchObject({ status: 404 });
+    await expect(detalle.reenviarSoportes({ tramiteId: TRAMITE, userId: 9 })).rejects.toMatchObject({
+      code: 'soportes_incompletos', status: 422,
+    });
     expect(encolarMock).toHaveBeenCalledTimes(1);
   });
 });

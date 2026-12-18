@@ -7,7 +7,7 @@
 //   PUT  /ajustes                       envio_soportes.ajustes.gestionar (exclusiva admin) → guarda ambos (audit; 400 por campo)
 //   POST /probar                        envio_soportes.config.probar     → al usuario de prueba GUARDADO en la config (anti-relé)
 //   POST /enviar                        envio_soportes.envios.enviar     → encola manual (config activa|en_prueba); 202
-//   POST /reenviar                      envio_soportes.envios.reenviar   → un trámite a los Para/CC ACTUALES; 202
+//   POST /reenviar                      envio_soportes.envios.reenviar   → un trámite (tipos/Para/CC opcionales); 202
 //   (/probar, /enviar y /reenviar comparten `envioSoportesLimiter`, 10/min/usuario: correo saliente, regla 18)
 //   GET  /avisos                        envio_soportes.avisos.ver        → avisos derivados del outbox + globales
 //   POST /avisos/:id/reconocer          envio_soportes.avisos.reconocer  → idempotente
