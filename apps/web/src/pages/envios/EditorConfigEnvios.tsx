@@ -227,7 +227,7 @@ export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEsta
               </label>
             ))}
           </div>
-          <p className={`m-0 text-sm ${secundario}`}>En el envío automático se exigen todos; en el manual puedes elegir solo los presentes.</p>
+          <p className={`m-0 text-sm ${secundario}`}>Solo el envío automático exige estos. En la bandeja manual ves y eliges cualquier soporte que el trámite ya tenga, aunque no esté aquí.</p>
           {errores.soportes && <ErrorCampo id="error-soportes">{errores.soportes}</ErrorCampo>}
         </fieldset>
 

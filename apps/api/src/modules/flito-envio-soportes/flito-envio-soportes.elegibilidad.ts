@@ -164,6 +164,37 @@ export function firmaSegunConfigSql(columnaTipos: string): SQL {
   return sql.raw(`encode(sha256(convert_to(concat_ws('|', ${partes.join(', ')}), 'UTF8')), 'hex')`);
 }
 
+// ── Variante «catálogo completo» (bandeja manual, Bug #15151): los tres tipos siempre, sin mirar
+// `c.tipos_soporte`. La config solo manda el automático; el manual elige entre los presentes.
+const listoTipo = (m: MapeoTipoSoporteEnvio): string =>
+  `(${m.alias}.id IS NOT NULL AND ${formatoAdmitido(m.alias)})`;
+
+/** LATERAL de los tres tipos siempre encendidos (bandeja de envío manual). */
+export function lateralesSoportesCatalogo(): SQL {
+  return sql.join(MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => lateralSoporte(m, sql`true`)), sql``);
+}
+
+/** Estado de cada tipo del catálogo: tiene | falta | formato_no_admitido (nunca NULL). */
+export function estadosSoporteCatalogoSql(): Array<{ tipo: TipoSoporteEnvio; sql: SQL }> {
+  return MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => ({
+    tipo: m.tipo,
+    sql: sql.raw(`CASE WHEN ${m.alias}.id IS NULL THEN 'falta' `
+      + `WHEN ${formatoAdmitido(m.alias)} THEN 'tiene' ELSE 'formato_no_admitido' END`),
+  }));
+}
+
+/** Listo para envío manual: al menos un tipo del catálogo con soporte adjuntable. */
+export function listoManualSql(): SQL {
+  return sql.raw(`(${MAPEO_TIPOS_SOPORTE_ENVIO.map(listoTipo).join(' OR ')})`);
+}
+
+/** Firma de los tipos presentes (listos); los ausentes no entran (concat_ws salta NULL). */
+export function firmaPresentesSql(): SQL {
+  const partes = [...MAPEO_TIPOS_SOPORTE_ENVIO].sort((a, b) => a.tipo.localeCompare(b.tipo))
+    .map((m) => `CASE WHEN ${listoTipo(m)} THEN '${m.tipo}:' || ${m.alias}.hash END`);
+  return sql.raw(`encode(sha256(convert_to(concat_ws('|', ${partes.join(', ')}), 'UTF8')), 'hex')`);
+}
+
 /**
  * Decisión A: «quedó listo en o después de la referencia» = el más reciente `listo_en` de los soportes elegidos (los
  * tipos pedidos) ≥ `elegibleDesde`. Un trámite ya listo antes de estrenar la config no entra al automático; si después
