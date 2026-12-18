@@ -237,7 +237,11 @@ export interface EditarConexionDriveBody {
   credenciales?: DriveCredencialesOnedriveBody;
 }
 
-export interface ResolverEnlaceDriveBody { url: string }
+export interface ResolverEnlaceDriveBody {
+  url: string;
+  /** Opcional: app-only de la secretaría para resolver ANTES de guardar. Si falta → identidad FLITO global. */
+  credenciales?: DriveCredencialesOnedriveBody;
+}
 
 export interface AutomaticoDriveBody {
   automatico: boolean;

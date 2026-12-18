@@ -43,6 +43,17 @@ describe('cifrado de credenciales propias', () => {
       expect(() => cifrarCredenciales(PLANO, ID, 'onedrive')).toThrow(DrivesEncKeyError);
     }
   });
+  it('mensaje de DrivesEncKeyError orienta al operador sin nombrar la variable de entorno', () => {
+    env.DRIVES_ENC_KEY = undefined;
+    try {
+      cifrarCredenciales(PLANO, ID, 'onedrive');
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(DrivesEncKeyError);
+      expect((e as Error).message).toBe('Este ambiente aún no permite guardar credenciales propias de Drive. Pide al administrador que lo configure.');
+      expect((e as Error).message).not.toContain('DRIVES_ENC_KEY');
+    }
+  });
   it('llave propia: no reutiliza la de Outlook', () => {
     env.DRIVES_ENC_KEY = undefined;
     env.OUTLOOK_ENC_KEY = LLAVE;

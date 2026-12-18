@@ -174,11 +174,18 @@ export function formDesdeConexion(c: DriveConexionDto): FormConexion {
   };
 }
 
-/** Acepta el ID suelto o un enlace de Drive (`/folders/<id>`, `?id=<id>`); devuelve `null` si no encuentra un ID válido. */
+/**
+ * Acepta el ID suelto o enlaces comunes de carpeta:
+ * `/drive/folders/<id>`, `/drive/u/0/folders/<id>`, `open?id=<id>`, `?id=<id>`.
+ * Devuelve `null` si no encuentra un ID válido. No hace falta Graph Explorer ni sacar IDs a mano.
+ */
 export function extraerGoogleFolderId(texto: string): string | null {
   const t = texto.trim();
   if (t === '') return null;
-  const m = /\/folders\/([A-Za-z0-9_-]+)/.exec(t) ?? /[?&]id=([A-Za-z0-9_-]+)/.exec(t);
+  const m =
+    /\/(?:drive\/(?:u\/\d+\/)?)?folders\/([A-Za-z0-9_-]+)/.exec(t)
+    ?? /(?:\/open\?|[?&])id=([A-Za-z0-9_-]+)/.exec(t)
+    ?? /\/folders\/([A-Za-z0-9_-]+)/.exec(t);
   const id = m ? m[1] : t;
   return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null;
 }

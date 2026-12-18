@@ -164,6 +164,7 @@ describe('errores de dominio', () => {
     svc.crear.mockRejectedValueOnce(new DrivesEncKeyError());
     const k = await llamar(todo, 'post', '/conexiones', ALTA);
     expect([k.status, k.body.motivo]).toEqual([503, 'no_disponible']);
+    expect(k.body.error).toBe('Este ambiente aún no permite guardar credenciales propias de Drive. Pide al administrador que lo configure.');
     expect(JSON.stringify(k.body)).not.toContain('DRIVES_ENC_KEY');
   });
 });
@@ -177,10 +178,16 @@ describe('operaciones del bloque 2', () => {
   it('resolver-enlace de colección usa la URL validada (identidad global) y el de conexión usa el id', async () => {
     const a = await llamar(todo, 'post', '/conexiones/resolver-enlace', { url: 'https://1drv.ms/f/s!abc' });
     expect([a.status, a.body]).toEqual([200, { driveId: 'D1' }]);
-    expect(svc.enlaceLibre).toHaveBeenCalledWith('https://1drv.ms/f/s!abc');
+    expect(svc.enlaceLibre).toHaveBeenCalledWith('https://1drv.ms/f/s!abc', undefined);
     const b = await llamar(todo, 'post', `/conexiones/${ID}/resolver-enlace`, { url: 'https://1drv.ms/f/s!abc' });
     expect([b.status, b.body]).toEqual([200, { driveId: 'D2' }]);
     expect(svc.enlaceConexion).toHaveBeenCalledWith(ID, 'https://1drv.ms/f/s!abc');
+  });
+  it('resolver-enlace libre con credenciales propias las pasa al servicio (sin loguearlas)', async () => {
+    const credenciales = { tenantId: 't.contoso', clientId: '11111111-1111-1111-1111-111111111111', clientSecret: 'secreto-app' };
+    const r = await llamar(todo, 'post', '/conexiones/resolver-enlace', { url: 'https://1drv.ms/f/s!abc', credenciales });
+    expect(r.status).toBe(200);
+    expect(svc.enlaceLibre).toHaveBeenCalledWith('https://1drv.ms/f/s!abc', credenciales);
   });
   it('archivos → 200 con paginación validada (defaults) y la petición para el registro PII', async () => {
     const r = await llamar(todo, 'get', `/conexiones/${ID}/archivos?limite=10&desde=5`);

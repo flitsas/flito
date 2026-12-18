@@ -290,9 +290,19 @@ export async function listarArchivosConexion(id: string, q: { limite: number; de
   return { archivos, total: todos.length };
 }
 
-/** `POST /conexiones/resolver-enlace` (sin conexión aún): con la identidad global de FLITO. Sin app Entra configurada → 503. */
-export async function resolverEnlaceLibre(url: string): Promise<DriveResolverEnlaceResultadoDto> {
-  return resolverEnlaceOnedrive(url, credencialesGlobalesOnedrive());
+/**
+ * `POST /conexiones/resolver-enlace` (sin conexión aún).
+ * Con `credenciales` → app de la secretaría (alta con propias, ANTES de guardar).
+ * Sin ellas → identidad global de FLITO. Sin app Entra configurada → 503.
+ */
+export async function resolverEnlaceLibre(
+  url: string,
+  credenciales?: { tenantId: string; clientId: string; clientSecret: string },
+): Promise<DriveResolverEnlaceResultadoDto> {
+  const cred = credenciales
+    ? { tenantId: credenciales.tenantId, clientId: credenciales.clientId, clientSecret: credenciales.clientSecret }
+    : credencialesGlobalesOnedrive();
+  return resolverEnlaceOnedrive(url, cred);
 }
 
 /** `POST /conexiones/:id/resolver-enlace`: con la identidad de ESA conexión (propias o global). Solo OneDrive. */

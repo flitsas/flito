@@ -1,7 +1,8 @@
 import type {
-  AutomaticoDriveBody, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveConexionDto, DriveProbarResultadoDto,
-  DriveProcesarResultadoDto, DriveResolverEnlaceResultadoDto, EditarConexionDriveBody, ProcesarArchivoDriveBody,
-  RespuestaArchivosDrive, RespuestaConexionesDrive, RespuestaHistorialDrive, ResolverEnlaceDriveBody,
+  AutomaticoDriveBody, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveConexionDto, DriveCredencialesOnedriveBody,
+  DriveProbarResultadoDto, DriveProcesarResultadoDto, DriveResolverEnlaceResultadoDto, EditarConexionDriveBody,
+  ProcesarArchivoDriveBody, RespuestaArchivosDrive, RespuestaConexionesDrive, RespuestaHistorialDrive,
+  ResolverEnlaceDriveBody,
 } from '@operaciones/shared-types';
 import { api } from './api';
 
@@ -15,9 +16,15 @@ export const drivesSecretariasApi = {
   conexiones: () => api.get<RespuestaConexionesDrive>(`${BASE}/conexiones`),
   crear: (body: CrearConexionDriveBody) => api.post<DriveConexionDto>(`${BASE}/conexiones`, body),
   editar: (conexionId: string, body: EditarConexionDriveBody) => api.patch<DriveConexionDto>(id(conexionId), body),
-  /** OneDrive, antes de guardar (identidad de FLITO): URL → site/drive/item. */
-  resolverEnlace: (url: string) =>
-    api.post<DriveResolverEnlaceResultadoDto>(`${BASE}/conexiones/resolver-enlace`, { url } satisfies ResolverEnlaceDriveBody),
+  /**
+   * OneDrive, antes de guardar: URL → site/drive/item.
+   * Con `credenciales` (alta propias) el backend resuelve con esa app; sin ellas, identidad FLITO.
+   * Las claves van en el CUERPO, nunca en query/URL.
+   */
+  resolverEnlace: (url: string, credenciales?: DriveCredencialesOnedriveBody) => {
+    const body: ResolverEnlaceDriveBody = credenciales ? { url, credenciales } : { url };
+    return api.post<DriveResolverEnlaceResultadoDto>(`${BASE}/conexiones/resolver-enlace`, body);
+  },
   /** OneDrive sobre una conexión existente (usa SU identidad, también si son credenciales propias). */
   resolverEnlaceDe: (conexionId: string, url: string) =>
     api.post<DriveResolverEnlaceResultadoDto>(`${id(conexionId)}/resolver-enlace`, { url } satisfies ResolverEnlaceDriveBody),

@@ -153,6 +153,12 @@ describe('resolver enlace', () => {
     expect(e).toBeInstanceOf(DriveDatosInvalidosError);
     expect(e.campos[0].campo).toBe('url');
   });
+  it('sin conexión con credenciales propias → esas credenciales (no las globales)', async () => {
+    h.resolver.mockResolvedValue({ siteId: null, driveId: 'D', itemId: 'I', nombre: 'c', webUrl: 'https://x.sharepoint.com/a' });
+    const propias = { tenantId: 't-sec', clientId: 'c-sec', clientSecret: 's-sec' };
+    await resolverEnlaceLibre('https://x.sharepoint.com/a', propias);
+    expect(h.resolver).toHaveBeenLastCalledWith('https://x.sharepoint.com/a', propias);
+  });
 });
 
 describe('procesarArchivoManual', () => {

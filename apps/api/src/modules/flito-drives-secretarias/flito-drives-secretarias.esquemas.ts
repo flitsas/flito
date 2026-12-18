@@ -93,6 +93,8 @@ export const resolverEnlaceBodySchema = z.object({
   url: z.string({ error: 'El enlace es obligatorio.' }).trim().url('El enlace no es válido.').max(2000, 'El enlace es demasiado largo.')
     .refine((u) => { try { const x = new URL(u); return x.protocol === 'https:' && esHostOnedrive(x.hostname); } catch { return false; } },
       'El enlace debe ser https de OneDrive o SharePoint.'),
+  /** App-only de la secretaría para resolver ANTES de guardar; si falta → identidad FLITO global. */
+  credenciales: credencialesOnedriveSchema.optional(),
 }).strict();
 
 /** `PATCH /conexiones/:id/automatico`: switch + modo `hora_fija` (hora Bogotá) o `intervalo` (minutos). */

@@ -90,13 +90,17 @@ router.post('/conexiones', exigirFuncion('drives_secretarias.conexion.gestionar'
   }
 });
 
-/** OneDrive: URL → site/drive/item ANTES de guardar (sin conexión; con la identidad global de FLITO) → `DriveResolverEnlaceResultadoDto`. */
+/**
+ * OneDrive: URL → site/drive/item ANTES de guardar (sin conexión).
+ * Sin `credenciales` → identidad global FLITO; con ellas → app de la secretaría (nunca se loguean).
+ * → `DriveResolverEnlaceResultadoDto`.
+ */
 router.post('/conexiones/resolver-enlace', exigirFuncion('drives_secretarias.conexion.gestionar'), drivesProbarLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     const body = validar(resolverEnlaceBodySchema, req.body, res);
     if (!body) return;
     try {
-      res.json(await resolverEnlaceLibre(body.url));
+      res.json(await resolverEnlaceLibre(body.url, body.credenciales));
     } catch (err) {
       responderError(err, res, next);
     }

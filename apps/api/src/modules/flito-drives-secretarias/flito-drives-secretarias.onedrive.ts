@@ -222,18 +222,93 @@ export function tokenDeEnlace(url: string): string {
   return `u!${Buffer.from(url, 'utf8').toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-')}`;
 }
 
+const SELECT_RESOLVER = 'id,name,webUrl,folder,file,parentReference';
+/** Bibliotecas de documentos por defecto (EN/ES) bajo `/sites/X` o `/teams/X`. */
+const RE_BIBLIOTECA = /^(Shared Documents|Documentos compartidos)(?:\/|$)/i;
+const RE_ALL_ITEMS = /(?:^|\/)(?:Forms\/)?AllItems\.aspx$/i;
+const RE_SITIO = /^\/((?:sites|teams)\/[^/]+)\/(.+)$/i;
+
+/** Destino Graph tras normalizar la URL del operador (compartir vs navegación AllItems). */
+export type DestinoResolverOnedrive =
+  | { tipo: 'shares'; url: string }
+  | { tipo: 'ruta'; hostname: string; sitePath: string; pathRelativo: string };
+
+/** Codifica segmentos de una ruta Graph sin romper los `/`. */
+function encodeRutaGraph(path: string): string {
+  return path.split('/').filter((s) => s.length > 0).map(enc).join('/');
+}
+
 /**
- * URL de OneDrive/SharePoint → ids de Graph (`GET /shares/{token}/driveItem`). El host de la URL ya lo validó la ruta (solo se
- * codifica; Graph la resuelve). Debe apuntar a una CARPETA. No se guarda nada aquí: la UI confirma y recién entonces se da de alta.
+ * Clasifica la URL: enlace de compartir (`/:f:/`, 1drv, sharing) → `/shares/{token}`;
+ * navegación SharePoint `AllItems.aspx?id=…` → path server-relative → `/sites/{host}:/{site}:/drive/root:/…`.
+ * Puro y testeable; no llama a red.
  */
-export async function resolverEnlaceOnedrive(url: string, cred: CredencialesOnedrive): Promise<DriveResolverEnlaceResultadoDto> {
-  const item = await graphJson<ItemGraph>(cred, `${BASE_GRAPH}/shares/${tokenDeEnlace(url)}/driveItem?$select=id,name,webUrl,folder,file,parentReference`);
+export function normalizarUrlOnedriveParaResolver(url: string): DestinoResolverOnedrive {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'El enlace no es válido.' }]);
+  }
+  if (RE_ALL_ITEMS.test(u.pathname)) {
+    const idRaw = u.searchParams.get('id');
+    if (!idRaw || !idRaw.trim()) {
+      throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'El enlace de SharePoint no trae la carpeta (parámetro id).' }]);
+    }
+    let serverRel: string;
+    try {
+      serverRel = decodeURIComponent(idRaw.replace(/\+/g, ' ')).trim();
+    } catch {
+      throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'El enlace de SharePoint no trae una ruta válida.' }]);
+    }
+    if (!serverRel.startsWith('/')) serverRel = `/${serverRel}`;
+    const m = RE_SITIO.exec(serverRel);
+    if (!m) {
+      throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'El enlace de SharePoint no apunta a un sitio o equipo reconocible.' }]);
+    }
+    const sitePath = m[1]!;
+    const resto = m[2]!;
+    if (!RE_BIBLIOTECA.test(resto)) {
+      throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'El enlace de SharePoint no apunta a la biblioteca de documentos.' }]);
+    }
+    const pathRelativo = resto.replace(RE_BIBLIOTECA, '').replace(/^\/+|\/+$/g, '');
+    return { tipo: 'ruta', hostname: u.hostname, sitePath, pathRelativo };
+  }
+  return { tipo: 'shares', url };
+}
+
+function urlGraphResolver(destino: DestinoResolverOnedrive): string {
+  if (destino.tipo === 'shares') {
+    return `${BASE_GRAPH}/shares/${tokenDeEnlace(destino.url)}/driveItem?$select=${SELECT_RESOLVER}`;
+  }
+  const baseSitio = `${BASE_GRAPH}/sites/${enc(destino.hostname)}:/${encodeRutaGraph(destino.sitePath)}:`;
+  if (!destino.pathRelativo) {
+    return `${baseSitio}/drive/root?$select=${SELECT_RESOLVER}`;
+  }
+  return `${baseSitio}/drive/root:/${encodeRutaGraph(destino.pathRelativo)}?$select=${SELECT_RESOLVER}`;
+}
+
+function resultadoDeItem(item: ItemGraph, urlOriginal: string): DriveResolverEnlaceResultadoDto {
   if (item.file && !item.folder) {
     throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'El enlace apunta a un archivo, no a una carpeta.' }]);
   }
   const driveId = item.parentReference?.driveId;
   if (!item.id || !driveId) throw new DriveAccesoDenegadoError('respuesta_invalida');
   return {
-    siteId: item.parentReference?.siteId ?? null, driveId, itemId: item.id, nombre: item.name ?? null, webUrl: item.webUrl ?? url,
+    siteId: item.parentReference?.siteId ?? null,
+    driveId,
+    itemId: item.id,
+    nombre: item.name ?? null,
+    webUrl: item.webUrl ?? urlOriginal,
   };
+}
+
+/**
+ * URL de OneDrive/SharePoint → ids de Graph. Acepta enlaces de compartir (`/shares/{token}/driveItem`) y URLs de
+ * navegación `AllItems.aspx?id=…` (path bajo el site). Debe apuntar a una CARPETA. No se guarda nada aquí.
+ */
+export async function resolverEnlaceOnedrive(url: string, cred: CredencialesOnedrive): Promise<DriveResolverEnlaceResultadoDto> {
+  const destino = normalizarUrlOnedriveParaResolver(url);
+  const item = await graphJson<ItemGraph>(cred, urlGraphResolver(destino));
+  return resultadoDeItem(item, url);
 }
