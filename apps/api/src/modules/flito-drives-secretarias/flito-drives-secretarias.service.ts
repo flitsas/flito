@@ -34,7 +34,7 @@ import { logPiiAccess } from '../../shared/pii-audit.js';
 import { crearAdaptador } from './flito-drives-secretarias.adapters.js';
 import { cifrarCredenciales } from './flito-drives-secretarias.cifrado.js';
 import {
-  DriveAccesoDenegadoError, DriveArchivoNoEncontradoError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError,
+  DriveAccesoDenegadoError, DriveArchivoNoEncontradoError, DriveConexionDuplicadaError, DriveConexionDesactivadaError, DriveConexionNoEncontradaError,
   DriveDatosInvalidosError,
 } from './flito-drives-secretarias.errors.js';
 import {
@@ -69,6 +69,13 @@ export function aDto(f: FilaConexion): DriveConexionDto {
 export async function cargarFila(id: string): Promise<FilaConexion> {
   const [fila] = await db.select().from(flitoDriveConexiones).where(eq(flitoDriveConexiones.id, id)).limit(1);
   if (!fila) throw new DriveConexionNoEncontradaError();
+  return fila;
+}
+
+/** Como `cargarFila`, pero rechaza (409) una conexión `desactivada`: solo puede reactivarse o consultarse su historial. */
+export async function cargarFilaActiva(id: string): Promise<FilaConexion> {
+  const fila = await cargarFila(id);
+  if (fila.estado === 'desactivada') throw new DriveConexionDesactivadaError();
   return fila;
 }
 
@@ -171,7 +178,7 @@ function validarCoherencia(fila: FilaConexion, body: EditarConexionDriveBody): v
 
 /** `PATCH /conexiones/:id` → `DriveConexionDto`. `audit()`. Ver RN-DRV-3 y RN-DRV-4. */
 export async function editarConexion(id: string, body: EditarConexionDriveBody, userId: number, req: Request): Promise<DriveConexionDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   validarCoherencia(fila, body);
   const cambios: Partial<typeof flitoDriveConexiones.$inferInsert> = { actualizadoPorId: userId, actualizadoEn: new Date() };
   if (body.etiqueta !== undefined) cambios.etiqueta = body.etiqueta;
@@ -205,7 +212,7 @@ export async function editarConexion(id: string, body: EditarConexionDriveBody, 
 
 /** `PATCH /conexiones/:id/automatico` → `DriveConexionDto`. `audit()`. Ver RN-DRV-5. */
 export async function configurarAutomatico(id: string, body: AutomaticoDriveBody, userId: number, req: Request): Promise<DriveConexionDto> {
-  await cargarFila(id);
+  await cargarFilaActiva(id);
   const cambios: Partial<typeof flitoDriveConexiones.$inferInsert> = { automatico: body.automatico, actualizadoPorId: userId, actualizadoEn: new Date() };
   if (body.automatico) {
     cambios.autoModo = body.modo!;
@@ -283,7 +290,7 @@ const detalleDe = (codigo: string): string => DETALLE_POR_CODIGO[codigo] ?? 'No 
  * (el defecto es del ambiente, no de la carpeta).
  */
 export async function probarConexion(id: string): Promise<DriveProbarResultadoDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   let r: { ok: boolean; archivosPdf: number; muestra: string[]; errorCodigo: string | null };
   try {
     r = await (await crearAdaptador(fila)).probar(DRIVE_PROBAR_MAX_ARCHIVOS);
@@ -305,7 +312,7 @@ export async function probarConexion(id: string): Promise<DriveProbarResultadoDt
  * `total` es lo visto en la carpeta (con tope del adaptador). Deja registro PII (nombre de archivo y autor).
  */
 export async function listarArchivosConexion(id: string, q: { limite: number; desde: number }, req: Request): Promise<RespuestaArchivosDrive> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   const todos = await (await crearAdaptador(fila)).listarPdfs(Math.min(q.desde + q.limite, 1000));
   const pagina = todos.slice(q.desde, q.desde + q.limite);
   const marcas = pagina.length === 0 ? [] : await db.select({ fileId: flitoDriveArchivosProcesados.proveedorFileId, estado: flitoDriveArchivosProcesados.estado, id: flitoDriveArchivosProcesados.id })
@@ -344,7 +351,7 @@ export async function resolverEnlaceLibre(
 
 /** `POST /conexiones/:id/resolver-enlace`: con la identidad de ESA conexión (propias o global). Solo OneDrive. */
 export async function resolverEnlaceDeConexion(id: string, url: string): Promise<DriveResolverEnlaceResultadoDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   if (fila.proveedor !== 'onedrive') throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'Esta conexión no es de OneDrive.' }]);
   return resolverEnlaceOnedrive(url, credencialesDeConexionOnedrive(fila));
 }

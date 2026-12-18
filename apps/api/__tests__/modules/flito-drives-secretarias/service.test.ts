@@ -33,13 +33,14 @@ vi.mock('../../../src/shared/pii-audit.js', () => ({ logPiiAccess: h.pii }));
 
 import { env } from '../../../src/config/env.js';
 import {
-  DriveArchivoNoEncontradoError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
+  DriveArchivoNoEncontradoError, DriveConexionDesactivadaError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import { DrivesEncKeyError, descifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
 import {
   aDto, configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarConexiones, listarHistorial,
-  obtenerDetalleArchivo, reactivarConexion,
+  listarArchivosConexion, obtenerDetalleArchivo, probarConexion, reactivarConexion, resolverEnlaceDeConexion,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
+import { procesarArchivoManual } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js';
 
 const LLAVE = '4d7a1c9e2b5f8031a6c4e7b0d3f6a9c2e5b8d1f4a7c0e3b6d9f2a5c8e1b4d7a0';
 const req = {} as Request;
@@ -111,6 +112,43 @@ describe('desactivar / reactivar', () => {
   it('reactivar: si no está desactivada → DriveDatosInvalidosError', async () => {
     h.colas.select.push([fila({ estado: 'activa' })]);
     await expect(reactivarConexion(ID, 7, req)).rejects.toBeInstanceOf(DriveDatosInvalidosError);
+  });
+});
+
+describe('conexión desactivada: solo reactivar e historial (409 en el resto)', () => {
+  const desactivada = () => h.colas.select.push([fila({ estado: 'desactivada' })]);
+  it('editar (incluido `estado`) → DriveConexionDesactivadaError y no escribe', async () => {
+    desactivada();
+    await expect(editarConexion(ID, { estado: 'activa' }, 7, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    expect(h.db.update).not.toHaveBeenCalled();
+  });
+  it('probar → 409 y NO cambia el estado (no pasa a error_acceso)', async () => {
+    desactivada();
+    await expect(probarConexion(ID)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    expect(h.db.update).not.toHaveBeenCalled();
+    expect(h.llamadas.set).toHaveLength(0);
+  });
+  it('automático, archivos, resolver-enlace y procesar manual → DriveConexionDesactivadaError', async () => {
+    desactivada();
+    await expect(configurarAutomatico(ID, { automatico: false }, 7, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    desactivada();
+    await expect(listarArchivosConexion(ID, { limite: 10, desde: 0 }, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    desactivada();
+    await expect(resolverEnlaceDeConexion(ID, 'https://1drv.ms/f/s!abc')).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    desactivada();
+    await expect(procesarArchivoManual(ID, { fileId: 'F1' } as never, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    expect(h.db.update).not.toHaveBeenCalled();
+  });
+  it('desactivar es idempotente y reactivar sigue funcionando; el historial se consulta', async () => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    h.colas.update.push([fila({ estado: 'desactivada', automatico: false })]);
+    expect((await desactivarConexion(ID, 7, req)).estado).toBe('desactivada');
+    desactivada();
+    h.colas.update.push([fila({ estado: 'activa' })]);
+    expect((await reactivarConexion(ID, 7, req)).estado).toBe('activa');
+    desactivada();
+    h.colas.select.push([]);
+    await expect(listarHistorial(ID, { limite: 10, desde: 0 } as never, req)).resolves.toBeDefined();
   });
 });
 

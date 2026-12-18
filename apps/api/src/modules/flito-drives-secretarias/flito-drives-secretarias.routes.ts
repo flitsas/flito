@@ -20,7 +20,7 @@ import { drivesProbarLimiter, drivesProcesarLimiter } from '../../shared/middlew
 import { DrivesEncKeyError } from './flito-drives-secretarias.cifrado.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveArchivoNoEncontradoError, DriveArchivoNoPdfError,
-  DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
+  DriveConexionDesactivadaError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
   DriveProcesandoError, DriveSecretariasNoConfiguradoError,
 } from './flito-drives-secretarias.errors.js';
 import {
@@ -48,6 +48,7 @@ function responderError(err: unknown, res: Response, next: NextFunction): void {
   if (res.headersSent) { next(err); return; }
   if (err instanceof DriveConexionNoEncontradaError) { res.status(404).json({ error: err.message, motivo: 'CONEXION_NO_ENCONTRADA' }); return; }
   if (err instanceof DriveArchivoNoEncontradoError) { res.status(404).json({ error: err.message, motivo: 'ARCHIVO_NO_ENCONTRADO' }); return; }
+  if (err instanceof DriveConexionDesactivadaError) { res.status(409).json({ error: err.message, motivo: 'CONEXION_DESACTIVADA' }); return; }
   if (err instanceof DriveConexionDuplicadaError) { res.status(409).json({ error: err.message, motivo: 'CONEXION_DUPLICADA' }); return; }
   if (err instanceof DriveDatosInvalidosError) { res.status(400).json({ error: err.message, campos: err.campos }); return; }
   if (err instanceof DriveArchivoNoPdfError) { res.status(400).json({ error: err.message, motivo: 'ARCHIVO_NO_PDF' }); return; }

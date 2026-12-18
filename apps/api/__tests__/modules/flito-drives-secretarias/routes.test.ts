@@ -174,6 +174,9 @@ describe('errores de dominio', () => {
     svc.crear.mockRejectedValueOnce(new E.DriveConexionDuplicadaError());
     const d = await llamar(todo, 'post', '/conexiones', ALTA);
     expect([d.status, d.body.motivo]).toEqual([409, 'CONEXION_DUPLICADA']);
+    svc.editar.mockRejectedValueOnce(new E.DriveConexionDesactivadaError());
+    const x = await llamar(todo, 'patch', `/conexiones/${ID}`, { etiqueta: 'N' });
+    expect([x.status, x.body.motivo, x.body.error]).toEqual([409, 'CONEXION_DESACTIVADA', 'La conexión está desactivada. Reactívala primero.']);
     svc.editar.mockRejectedValueOnce(new E.DriveDatosInvalidosError([{ campo: 'onedriveItemId', mensaje: 'No aplica.' }]));
     const c = await llamar(todo, 'patch', `/conexiones/${ID}`, { etiqueta: 'N' });
     expect([c.status, c.body.campos]).toEqual([400, [{ campo: 'onedriveItemId', mensaje: 'No aplica.' }]]);

@@ -74,3 +74,11 @@ export class DriveDatosInvalidosError extends Error {
     this.campos = campos;
   }
 }
+
+/** La conexión está `desactivada`: solo admite reactivarse y consultar su historial. 409. */
+export class DriveConexionDesactivadaError extends Error {
+  constructor() {
+    super('La conexión está desactivada. Reactívala primero.');
+    this.name = 'DriveConexionDesactivadaError';
+  }
+}
