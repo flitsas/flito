@@ -412,6 +412,12 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/derechos/drive/archivos',                                   'soloSinEnlace'],
   ['GET /api/flito/derechos/drive/registro',                                   'soloSinEnlace'],
   ['POST /api/flito/derechos/drive/procesar',                                  'soloSinEnlace'],
+  // Épica #15156: renovar sesión SITTI (misma frontera que Drive · Medellín).
+  ['POST /api/flito/derechos/drive/sesion/iniciar',                            'soloSinEnlace'],
+  ['GET /api/flito/derechos/drive/sesion/estado',                              'soloSinEnlace'],
+  ['GET /api/flito/derechos/drive/sesion/vnc',                                 'soloSinEnlace'],
+  ['GET /api/flito/derechos/drive/sesion/vnc/*',                               'soloSinEnlace'],
+  ['POST /api/flito/derechos/drive/sesion/cancelar',                           'soloSinEnlace'],
   ['GET /api/flito/derechos/candidatos/:placa',                                'soloSinEnlace'],
   ['GET /api/flito/derechos/soporte/:id',                                      'filtra'],
   ...RUTAS_SOPORTES_CAMBIO('tramites').map((r): [string, Decision] => [r, 'soloSinEnlace']), // Épica #14783 (ADR-0052)

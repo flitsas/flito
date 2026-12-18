@@ -1,0 +1,214 @@
+/**
+ * Renovación sesión SITTI (Épica #15156) — sidecar mockeado; sin cookies reales ni Chromium.
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const envMock = {
+  SITTI_BASE_SITE_URL: 'https://sitticol-my.sharepoint.com/personal/demo_sitti_com_co',
+  SITTI_STORAGE_STATE_PATH: '/data/sitti_storage_state.json',
+  SITTI_SESSION_URL: 'http://sitti-session.test:8080',
+  SITTI_SESSION_INTERNAL_TOKEN: 'test-internal-token-32chars!!',
+  SITTI_SESSION_TICKET_SECRET: 'test-ticket-secret-32chars!!!!!',
+};
+
+vi.mock('../../src/config/env.js', () => ({ env: envMock }));
+
+const withLockMock = vi.fn(async (_n: string, _t: number, fn: () => Promise<unknown>) => fn());
+vi.mock('../../src/shared/utils/lock.js', () => ({
+  withLock: (...args: unknown[]) => withLockMock(...args as [string, number, () => Promise<unknown>]),
+}));
+
+vi.mock('../../src/shared/logger.js', () => ({
+  loggerFor: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
+}));
+
+const fetchMock = vi.fn();
+vi.stubGlobal('fetch', fetchMock);
+
+const {
+  mintTicket,
+  verifyTicket,
+  iniciarSesion,
+  estadoSesion,
+  cancelarSesion,
+  ticketFromRequest,
+  assertTicketForVnc,
+  SittiSesionError,
+  PUBLIC_MSG,
+  _resetSittiSesionStateForTests,
+  LOCK_SITTI_SESSION,
+} = await import('../../src/modules/flito-derechos/flito-derechos-sitti-sesion.service.js');
+
+beforeEach(() => {
+  _resetSittiSesionStateForTests();
+  fetchMock.mockReset();
+  withLockMock.mockReset();
+  withLockMock.mockImplementation(async (_n: string, _t: number, fn: () => Promise<unknown>) => fn());
+  envMock.SITTI_SESSION_URL = 'http://sitti-session.test:8080';
+  envMock.SITTI_SESSION_INTERNAL_TOKEN = 'test-internal-token-32chars!!';
+  envMock.SITTI_SESSION_TICKET_SECRET = 'test-ticket-secret-32chars!!!!!';
+  envMock.SITTI_BASE_SITE_URL = 'https://sitticol-my.sharepoint.com/personal/demo_sitti_com_co';
+  envMock.SITTI_STORAGE_STATE_PATH = '/data/sitti_storage_state.json';
+});
+
+afterEach(() => {
+  _resetSittiSesionStateForTests();
+});
+
+function jsonResponse(status: number, body: unknown) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    json: async () => body,
+  };
+}
+
+describe('flito-derechos-sitti-sesion — tickets HMAC', () => {
+  it('mint + verify redondo; expira si exp pasó', () => {
+    const secret = envMock.SITTI_SESSION_TICKET_SECRET;
+    const token = mintTicket(
+      { jobId: '11111111-1111-1111-1111-111111111111', sub: 7, exp: Math.floor(Date.now() / 1000) + 60, nonce: 'abc' },
+      secret,
+    );
+    expect(verifyTicket(token, secret)?.sub).toBe(7);
+    expect(verifyTicket(token, 'otra-clave-distinta-32ch!!!!')).toBeNull();
+    const expired = mintTicket(
+      { jobId: '11111111-1111-1111-1111-111111111111', sub: 7, exp: Math.floor(Date.now() / 1000) - 10, nonce: 'x' },
+      secret,
+    );
+    expect(verifyTicket(expired, secret)).toBeNull();
+  });
+});
+
+describe('flito-derechos-sitti-sesion — iniciar / estado / cancelar', () => {
+  it('iniciar → 202 shape + cookie HttpOnly; llama sidecar con Bearer; withLock', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, {
+      jobId: '22222222-2222-2222-2222-222222222222',
+      status: 'starting',
+    }));
+
+    const r = await iniciarSesion(42);
+
+    expect(r.jobId).toBe('22222222-2222-2222-2222-222222222222');
+    expect(r.status).toBe('starting');
+    expect(r.novncPath).toContain('/drive/sesion/vnc');
+    expect(r.cookieHeader).toMatch(/HttpOnly/);
+    expect(r.cookieHeader).toMatch(/SameSite=Strict/);
+    expect(r.cookieHeader).not.toMatch(/FedAuth|rtFa|storage_state/i);
+    expect(withLockMock).toHaveBeenCalledWith(LOCK_SITTI_SESSION, expect.any(Number), expect.any(Function));
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://sitti-session.test:8080/v1/jobs');
+    expect((init.headers as Record<string, string>).authorization).toBe(
+      `Bearer ${envMock.SITTI_SESSION_INTERNAL_TOKEN}`,
+    );
+    const body = JSON.parse(String(init.body));
+    expect(body.loginUrl).toContain('sharepoint.com');
+    expect(body.storageStatePath).toBe('/data/sitti_storage_state.json');
+  });
+
+  it('sidecar 409 → SittiSesionBusy sin filtrar paths', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: 'busy', code: 'BUSY' }));
+    await expect(iniciarSesion(1)).rejects.toMatchObject({
+      status: 409,
+      message: PUBLIC_MSG.MSG_BUSY,
+    });
+    expect(PUBLIC_MSG.MSG_BUSY).not.toMatch(/SITTI_|FedAuth|storage_state|\.json/);
+  });
+
+  it('sidecar caído → 503 genérico', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await expect(iniciarSesion(1)).rejects.toMatchObject({
+      status: 503,
+      message: PUBLIC_MSG.MSG_SIDECAR,
+    });
+    expect(PUBLIC_MSG.MSG_SIDECAR).not.toMatch(/SITTI_|FedAuth|storage_state|8080/);
+  });
+
+  it('lock ocupado → 409', async () => {
+    withLockMock.mockResolvedValueOnce(null);
+    await expect(iniciarSesion(1)).rejects.toMatchObject({ status: 409 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sin config de sidecar → 503 config genérico', async () => {
+    envMock.SITTI_SESSION_URL = '';
+    await expect(iniciarSesion(1)).rejects.toMatchObject({
+      status: 503,
+      message: PUBLIC_MSG.MSG_CONFIG,
+    });
+    expect(PUBLIC_MSG.MSG_CONFIG).not.toMatch(/SITTI_/);
+  });
+
+  it('estado idle sin job; tras iniciar refleja awaiting_login del sidecar', async () => {
+    expect(await estadoSesion()).toEqual({ status: 'idle' });
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(201, { jobId: '33333333-3333-3333-3333-333333333333', status: 'starting' }))
+      .mockResolvedValueOnce(jsonResponse(200, { jobId: '33333333-3333-3333-3333-333333333333', status: 'awaiting_login' }));
+
+    await iniciarSesion(9);
+    const st = await estadoSesion();
+    expect(st.status).toBe('awaiting_login');
+    expect(st.jobId).toBe('33333333-3333-3333-3333-333333333333');
+    expect(st.message).toBeTruthy();
+    expect(st.message!).not.toMatch(/FedAuth|storage_state|SITTI_/);
+  });
+
+  it('cancelar llama sidecar y limpia job', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(201, { jobId: '44444444-4444-4444-4444-444444444444', status: 'starting' }))
+      .mockResolvedValueOnce(jsonResponse(200, { status: 'cancelled' }));
+
+    await iniciarSesion(3);
+    await expect(cancelarSesion()).resolves.toEqual({ status: 'cancelled' });
+    expect(fetchMock.mock.calls[1][0]).toContain('/v1/jobs/44444444-4444-4444-4444-444444444444/cancel');
+    expect(await estadoSesion()).toEqual({ status: 'idle' });
+  });
+
+  it('cancelar sin job → 404', async () => {
+    await expect(cancelarSesion()).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('flito-derechos-sitti-sesion — ticket en request', () => {
+  it('lee cookie HttpOnly o query ticket', () => {
+    expect(ticketFromRequest({
+      query: {},
+      headers: { cookie: `sitti_novnc_ticket=abc.def; other=1` },
+    } as never)).toBe('abc.def');
+
+    expect(ticketFromRequest({
+      query: { ticket: 'from-query' },
+      headers: {},
+    } as never)).toBe('from-query');
+  });
+
+  it('assertTicketForVnc exige ticket válido del job activo', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, {
+      jobId: '55555555-5555-5555-5555-555555555555',
+      status: 'starting',
+    }));
+    const started = await iniciarSesion(11);
+
+    expect(() => assertTicketForVnc({
+      query: {},
+      headers: { cookie: `sitti_novnc_ticket=${started.ticket}` },
+      user: { sub: 11 },
+    } as never)).not.toThrow();
+
+    expect(() => assertTicketForVnc({
+      query: {},
+      headers: {},
+      user: { sub: 11 },
+    } as never)).toThrow(SittiSesionError);
+  });
+});
+
+describe('mensajes públicos — sin fugas ops', () => {
+  it('constantes públicas no mencionan secretos ni paths', () => {
+    const joined = Object.values(PUBLIC_MSG).join(' ');
+    expect(joined).not.toMatch(/FedAuth|rtFa|storage_state|SITTI_|\/data\/|\.json|Bearer/i);
+  });
+});

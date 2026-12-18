@@ -128,6 +128,11 @@ const envSchema = z.object({
   SITTI_STORAGE_STATE_PATH: z.string().min(1).optional(),
   // Cuántas carpetas mensuales aplanar al listar (más recientes primero). Default 3.
   SITTI_MESES_LISTADO: z.coerce.number().int().min(1).max(24).default(3),
+  // Sidecar renovación sesión UI (Épica #15156, ADR-0067). Opcionales: sin ellas el Drive
+  // sigue listando; POST …/sesion/iniciar responde 503 genérico. Solo DEV en este incremento.
+  SITTI_SESSION_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  SITTI_SESSION_INTERNAL_TOKEN: z.preprocess(vacioComoAusente, z.string().min(16).optional()),
+  SITTI_SESSION_TICKET_SECRET: z.preprocess(vacioComoAusente, z.string().min(16).optional()),
   // RNDC (Sprint 4 Fase 4.2): clave maestra AES-256-GCM (32 bytes hex = 64 chars).
   // En desarrollo se genera al boot si falta; en producción es obligatoria.
   RNDC_ENC_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'RNDC_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),

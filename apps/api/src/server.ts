@@ -95,6 +95,13 @@ registrarPasosAnalisisImpuestos();
 
 const server = app.listen(env.PORT, () => {
   log.info({ port: env.PORT, env: env.NODE_ENV }, 'Operaciones API running');
+  // Épica #15156 / ADR-0067: proxy WS del noVNC del sidecar SITTI (mismo path que el GET HTTP).
+  void import('./modules/flito-derechos/flito-derechos-sitti-sesion.service.js')
+    .then(({ attachSittiSesionWsProxy }) => {
+      attachSittiSesionWsProxy(server);
+      log.info('proxy WS sitti-sesion registrado');
+    })
+    .catch((e: Error) => log.warn({ err: e.message }, 'no se pudo registrar proxy WS sitti-sesion'));
   if (env.NODE_ENV === 'production') {
     startReconciler();
     startPurger();
