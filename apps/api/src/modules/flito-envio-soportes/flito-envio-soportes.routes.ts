@@ -61,7 +61,6 @@ const log = loggerFor('flito-envio-soportes.routes');
 const router = Router();
 router.use(authMiddleware);
 
-const companiaId = z.number().int().positive();
 const uuid = z.string().uuid();
 
 const queryAvisos = z.object({
