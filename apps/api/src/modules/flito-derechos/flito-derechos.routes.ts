@@ -21,6 +21,9 @@ import {
 import {
   archivosDelDrive, procesarArchivoDrive, registroProcesados, ProcesadorError,
 } from './flito-derechos-drive.service.js';
+import {
+  InvalidPdfDownloadError, SessionExpiredError, SittiConfigError,
+} from '../../services/sittiDrive.js';
 import type { ArchivoPlano } from '../../shared/archivos/expandir-zip.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { drFlitGestionLimiter } from '../../shared/middleware/rateLimiter.js';
@@ -157,9 +160,12 @@ router.get('/drive/archivos', soloSinEnlace(), exigirFuncion('derechos.drive.lis
   try {
     res.json(await archivosDelDrive());
   } catch (e) {
-    // El Drive puede estar caído o sin credencial: se informa sin tumbar la pantalla, que tiene
-    // otras dos pestañas que sí funcionan.
-    res.status(503).json({ error: e instanceof Error ? e.message : 'El Drive no está disponible' });
+    // OneDrive SITTI caído, sin config o sesión expirada: se informa sin tumbar la pantalla.
+    if (e instanceof SessionExpiredError || e instanceof SittiConfigError) {
+      res.status(503).json({ error: e.message, code: e.name });
+      return;
+    }
+    res.status(503).json({ error: e instanceof Error ? e.message : 'OneDrive SITTI no está disponible' });
   }
 });
 
@@ -193,6 +199,14 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
     res.json(r);
   } catch (e) {
     if (e instanceof ProcesadorError) { res.status(e.status).json({ error: e.message }); return; }
+    if (e instanceof SessionExpiredError || e instanceof SittiConfigError) {
+      res.status(503).json({ error: e.message, code: e.name });
+      return;
+    }
+    if (e instanceof InvalidPdfDownloadError) {
+      res.status(422).json({ error: e.message, code: e.name });
+      return;
+    }
     handleError(res, e);
   } finally {
     procesando.delete(fileId);

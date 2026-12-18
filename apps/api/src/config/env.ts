@@ -119,6 +119,15 @@ const envSchema = z.object({
   // siguiente; en producción no hay razón para moverlo de las 9.
   DRIVE_DERECHOS_CRON_HORA: z.coerce.number().int().min(0).max(23).default(9),
   GOOGLE_DRIVE_FOLDER_ID: z.string().default('1cWFfPFpesQbHS6lLikumbDKYHO88G8DC'),
+  // OneDrive/SharePoint SITTI — pestaña Drive · Medellín de derechos (Épica #15156).
+  // Sustituye GOOGLE_DRIVE_FOLDER_ID en ese flujo. Sesión = cookies en storage_state (ops);
+  // la API solo hace fetch REST v2.0, sin Chromium en el pod.
+  SITTI_BASE_SITE_URL: z.string().url().optional(),
+  SITTI_DRIVE_ID: z.string().min(1).optional(),
+  SITTI_FLIT_FOLDER_ITEM_ID: z.string().min(1).optional(),
+  SITTI_STORAGE_STATE_PATH: z.string().min(1).optional(),
+  // Cuántas carpetas mensuales aplanar al listar (más recientes primero). Default 3.
+  SITTI_MESES_LISTADO: z.coerce.number().int().min(1).max(24).default(3),
   // RNDC (Sprint 4 Fase 4.2): clave maestra AES-256-GCM (32 bytes hex = 64 chars).
   // En desarrollo se genera al boot si falta; en producción es obligatoria.
   RNDC_ENC_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'RNDC_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),

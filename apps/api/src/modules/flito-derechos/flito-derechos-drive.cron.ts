@@ -11,6 +11,7 @@
 
 import os from 'os';
 import { env } from '../../config/env.js';
+import { sittiDriveConfigured } from '../../services/sittiDrive.js';
 import { loggerFor } from '../../shared/logger.js';
 import { barrerDrive } from './flito-derechos-drive.service.js';
 
@@ -68,8 +69,8 @@ export function startDerechosDriveCron(): void {
     log.info({ host: HOST_ID }, 'barrido del Drive DESHABILITADO (DRIVE_DERECHOS_CRON_ENABLED!=1)');
     return;
   }
-  if (!env.GOOGLE_DRIVE_KEY_PATH || !env.GOOGLE_DRIVE_FOLDER_ID) {
-    log.warn({ host: HOST_ID }, 'barrido del Drive encendido pero sin credencial o carpeta: no arranca');
+  if (!sittiDriveConfigured()) {
+    log.warn({ host: HOST_ID }, 'barrido del Drive encendido pero sin config SITTI (BASE_SITE/DRIVE_ID/FOLDER/STATE): no arranca');
     return;
   }
 
