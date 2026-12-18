@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   destinatarioUsuarioPrueba,
+  destinatariosDesdeManual,
   resolverDestinatarios,
 } from '../../src/modules/flito-envio-soportes/flito-envio-soportes.destinatarios.js';
 
@@ -57,6 +58,15 @@ describe('resolverDestinatarios (Épica #14712)', () => {
       correoComprador: null, correosCompania: [],
     });
     expect(r.para).toEqual(['ok@x.co']);
+  });
+});
+
+describe('destinatariosDesdeManual', () => {
+  it('Para y CC del body con origen libre', () => {
+    const r = destinatariosDesdeManual({ para: ['A@x.co', 'A@x.co'], cc: ['b@x.co'] });
+    expect(r.para).toEqual(['a@x.co']);
+    expect(r.cc).toEqual(['b@x.co']);
+    expect(r.destinatarios.every((d) => d.origen === 'libre')).toBe(true);
   });
 });
 
