@@ -1,24 +1,29 @@
-// Épica #14712, bloque 4 — modales de la bandeja (UX §2.4): «Enviar soportes» (POST /enviar, uno por compañía porque
-// el contrato pide `companiaId`) y «Probar envío» (POST /probar, siempre al usuario de prueba GUARDADO en la config).
-// Para/CC salen de la configuración vigente (`GET /config/:id`, lectura de PII registrada) y solo si el usuario puede
-// ver la configuración; sin ese permiso el modal dice de dónde salen sin pintar correos.
-import { useEffect, useState } from 'react';
+// Épica #14712, bloque 4 — modales de la bandeja. Bug #15151: tipos presentes, Para/CC editables y empaquetado manual.
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type {
-  ConfigCompaniaEnvioSoportesRespuesta, FilaBandejaEnvioSoportes, OrigenDestinatarioEnvio,
+  ConfigCompaniaEnvioSoportesRespuesta, EmpaquetadoEnvioSoportes, FilaBandejaEnvioSoportes, TipoSoporteEnvio,
 } from '@operaciones/shared-types';
 import FlitModal from '../../components/flit/FlitModal';
 import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
 import InlineAlert from '../../components/flit/InlineAlert';
 import { toastError, toastOk } from '../../components/flit/ToastFlito';
 import { ApiError, envioSoportesApi } from '../../lib/api';
-import { copyErrorEnvios, motivoLargo } from '../../components/flito/envios/enviosUi';
+import FormularioOpcionesEnvio, { correosPrecargaDesdeConfig, validarOpcionesManual } from '../../components/flito/envios/FormularioOpcionesEnvio';
+import { copyErrorEnvios, destinatariosBodyEnvio, motivoLargo, tiposPresentes, tiposPresentesEnFilas } from '../../components/flito/envios/enviosUi';
 import { nombreFila } from './TablaBandeja';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
 const caja = 'rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm';
 
 type Configs = Map<number, ConfigCompaniaEnvioSoportesRespuesta | 'error'>;
+
+type OpcionesCompania = {
+  tipos: TipoSoporteEnvio[];
+  paraTexto: string;
+  ccTexto: string;
+  notaComprador: boolean;
+};
 
 function useConfigs(ids: number[], puede: boolean): Configs | null {
   const clave = ids.join(',');
@@ -34,40 +39,97 @@ function useConfigs(ids: number[], puede: boolean): Configs | null {
   return configs;
 }
 
-function destinos(cfg: ConfigCompaniaEnvioSoportesRespuesta, tipo: 'para' | 'cc'): string {
-  const v = cfg.vigente!;
-  const origenes: OrigenDestinatarioEnvio[] = tipo === 'para' ? v.paraOrigenes : v.ccOrigenes;
-  const partes: string[] = [];
-  if (origenes.includes('comprador')) partes.push('correo del trámite');
-  if (origenes.includes('compania')) partes.push(...cfg.correosCompania);
-  if (origenes.includes('libre')) partes.push(...(tipo === 'para' ? v.paraLibres : v.ccLibres));
-  return partes.join(', ');
+function opcionesInicialesPorCompania(
+  grupos: Map<number, FilaBandejaEnvioSoportes[]>,
+  configs: Configs | null,
+): Map<number, OpcionesCompania> {
+  const m = new Map<number, OpcionesCompania>();
+  for (const [id, filas] of grupos) {
+    const tipos = tiposPresentesEnFilas(filas);
+    const cfg = configs?.get(id);
+    const precarga = cfg && cfg !== 'error' && cfg.vigente ? correosPrecargaDesdeConfig(cfg) : { para: '', cc: '', notaComprador: false };
+    m.set(id, { tipos, paraTexto: precarga.para, ccTexto: precarga.cc, notaComprador: precarga.notaComprador });
+  }
+  return m;
 }
 
 export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
   marcadas: FilaBandejaEnvioSoportes[];
   puedeVerConfig: boolean;
   onClose: () => void;
-  /** Tras encolar (total o parcial): la página limpia la selección y refresca. */
   onHecho: () => void;
 }) {
-  const grupos = new Map<number, FilaBandejaEnvioSoportes[]>();
-  marcadas.forEach((f) => grupos.set(f.companiaId, [...(grupos.get(f.companiaId) ?? []), f]));
+  const grupos = useMemo(() => {
+    const g = new Map<number, FilaBandejaEnvioSoportes[]>();
+    marcadas.forEach((f) => g.set(f.companiaId, [...(g.get(f.companiaId) ?? []), f]));
+    return g;
+  }, [marcadas]);
   const configs = useConfigs([...grupos.keys()], puedeVerConfig);
+  const [porCompania, setPorCompania] = useState<Map<number, OpcionesCompania>>(() => opcionesInicialesPorCompania(grupos, null));
+  const [empaquetado, setEmpaquetado] = useState<EmpaquetadoEnvioSoportes>('un_correo_por_tramite');
   const [enviando, setEnviando] = useState(false);
+  const [errorVal, setErrorVal] = useState<string | null>(null);
   const yaEnviados = marcadas.filter((f) => f.ultimoEnvio?.resultado === 'enviado' && f.ultimoEnvio.modo === 'real').length;
   const k = marcadas.length;
+  const algunaPrueba = marcadas.some((f) => f.estadoConfig === 'en_prueba');
+  const multiCompania = grupos.size > 1;
+  const muestraEmpaquetado = k > 1 && !multiCompania;
+
+  useEffect(() => {
+    if (!configs) return;
+    setPorCompania(opcionesInicialesPorCompania(grupos, configs));
+    const primero = [...grupos.keys()][0];
+    const cfg0 = primero !== undefined ? configs.get(primero) : null;
+    if (cfg0 && cfg0 !== 'error' && cfg0.vigente) setEmpaquetado(cfg0.vigente.empaquetadoManualDefecto);
+  }, [configs, grupos]);
+
+  const resumenCorreos = empaquetado === 'un_correo_varios_tramites' && k > 1
+    ? <strong className="tabular-nums">1 correo</strong>
+    : <strong className="tabular-nums">{k === 1 ? '1 correo' : `${k} correos`}</strong>;
+
+  const patchCompania = (id: number, parcial: Partial<OpcionesCompania>) => {
+    setPorCompania((prev) => {
+      const next = new Map(prev);
+      const cur = next.get(id);
+      if (cur) next.set(id, { ...cur, ...parcial });
+      return next;
+    });
+  };
 
   const enviar = async () => {
+    setErrorVal(null);
+    for (const [id, filas] of grupos) {
+      const op = porCompania.get(id);
+      if (!op) continue;
+      const prueba = filas[0].estadoConfig === 'en_prueba';
+      const cfg = configs?.get(id);
+      const vigente = !!(cfg && cfg !== 'error' && cfg.vigente);
+      const err = validarOpcionesManual({
+        tiposSeleccionados: op.tipos,
+        paraTexto: op.paraTexto,
+        ccTexto: op.ccTexto,
+        exigeDestinatarios: !prueba && puedeVerConfig && !vigente,
+      });
+      if (err) { setErrorVal(`${filas[0].companiaNombre}: ${err}`); return; }
+    }
     setEnviando(true);
     let encolados = 0;
     let omitidos = 0;
     const fallos: string[] = [];
     for (const [companiaId, filas] of grupos) {
+      const op = porCompania.get(companiaId)!;
       const ids = filas.map((f) => f.tramiteId);
+      const prueba = filas[0].estadoConfig === 'en_prueba';
+      const dest = prueba ? {} : destinatariosBodyEnvio(op.paraTexto, op.ccTexto);
+      const base = {
+        companiaId,
+        tiposSoporte: op.tipos,
+        ...dest,
+        empaquetado: muestraEmpaquetado ? empaquetado : ('un_correo_por_tramite' as const),
+      };
       for (let i = 0; i < ids.length; i += 100) {
         try {
-          const r = await envioSoportesApi.enviar(companiaId, ids.slice(i, i + 100));
+          const r = await envioSoportesApi.enviar({ ...base, tramiteIds: ids.slice(i, i + 100) });
           encolados += r.encolados;
           omitidos += r.omitidos.length;
         } catch (e) {
@@ -89,44 +151,86 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
     <FlitModal title="Enviar soportes" icono="correo" onClose={onClose} cierreBloqueado={enviando}>
       <div className="space-y-4">
         <p className="m-0 text-base">
-          Salen <strong className="tabular-nums">{k === 1 ? '1 correo' : `${k} correos`}</strong>, uno por trámite, con sus soportes adjuntos.
+          Salen {resumenCorreos}{empaquetado === 'un_correo_por_tramite' || k === 1 ? ', uno por trámite,' : ','} con los soportes que elijas.
         </p>
-        <ul className="m-0 list-none space-y-2 p-0" aria-label="Destinatarios por compañía">
+        <ul className="m-0 list-none space-y-3 p-0" aria-label="Opciones por compañía">
           {[...grupos.entries()].map(([id, filas]) => {
             const cfg = configs?.get(id);
             const prueba = filas[0].estadoConfig === 'en_prueba';
+            const op = porCompania.get(id);
             const usuario = cfg && cfg !== 'error' ? cfg.vigente?.usuarioPrueba ?? null : null;
+            const tiposDisp = tiposPresentesEnFilas(filas);
+            if (!op) return null;
             return (
               <li key={id} className={caja}>
                 <p className="m-0 font-semibold">
                   {filas[0].companiaNombre} · {filas.length === 1 ? '1 trámite' : `${filas.length} trámites`}{prueba && ' · En prueba'}
                 </p>
-                {prueba ? (
+                {prueba && (
                   <p className={`m-0 mt-1 ${secundario}`}>
                     Solo a {usuario ? <>{usuario.nombre} (<span className="break-all">{usuario.correo}</span>)</> : 'su usuario de prueba'}, con «[PRUEBA]» en el asunto.
                   </p>
-                ) : !puedeVerConfig || cfg === 'error' || (cfg && !cfg.vigente) ? (
+                )}
+                {!puedeVerConfig && !prueba && (
                   <p className={`m-0 mt-1 ${secundario}`}>Para y CC salen de la configuración vigente de la compañía.</p>
-                ) : !cfg ? (
+                )}
+                {puedeVerConfig && cfg === 'error' && !prueba && (
+                  <p className={`m-0 mt-1 ${secundario}`}>No se pudo cargar la configuración: revisa Para y CC antes de enviar.</p>
+                )}
+                {puedeVerConfig && !cfg && !prueba && (
                   <p className={`m-0 mt-1 ${secundario}`} role="status">Cargando destinatarios…</p>
-                ) : (
-                  <>
-                    <p className={`m-0 mt-1 break-all ${secundario}`}>Para: {destinos(cfg, 'para') || 'nadie'}</p>
-                    {destinos(cfg, 'cc') && <p className={`m-0 break-all ${secundario}`}>CC: {destinos(cfg, 'cc')}</p>}
-                  </>
+                )}
+                {tiposDisp.length > 0 && (
+                  <div className="mt-3">
+                    <FormularioOpcionesEnvio
+                      tiposDisponibles={tiposDisp}
+                      tiposSeleccionados={op.tipos}
+                      onTipos={(tipos) => patchCompania(id, { tipos })}
+                      paraTexto={op.paraTexto}
+                      onPara={(paraTexto) => patchCompania(id, { paraTexto })}
+                      ccTexto={op.ccTexto}
+                      onCc={(ccTexto) => patchCompania(id, { ccTexto })}
+                      muestraEmpaquetado={false}
+                      empaquetado={empaquetado}
+                      onEmpaquetado={setEmpaquetado}
+                      notaComprador={op.notaComprador}
+                      ocultarDestinatarios={prueba || !puedeVerConfig}
+                    />
+                  </div>
                 )}
               </li>
             );
           })}
         </ul>
+        {muestraEmpaquetado && (
+          <fieldset className="m-0 space-y-2 border-0 p-0">
+            <legend className={`text-sm font-semibold ${secundario}`}>Empaquetado del correo</legend>
+            <div className="space-y-2" role="radiogroup" aria-label="Empaquetado del correo">
+              <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <input type="radio" name="empaquetado-envio" checked={empaquetado === 'un_correo_por_tramite'} onChange={() => setEmpaquetado('un_correo_por_tramite')} className="mt-1" />
+                <span>Un correo por trámite (cada uno con sus soportes)</span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <input type="radio" name="empaquetado-envio" checked={empaquetado === 'un_correo_varios_tramites'} onChange={() => setEmpaquetado('un_correo_varios_tramites')} className="mt-1" />
+                <span>Un correo con varios trámites</span>
+              </label>
+            </div>
+          </fieldset>
+        )}
         {yaEnviados > 0 && (
           <p className={`m-0 text-sm ${secundario}`}>
             {yaEnviados === 1 ? '1 de ellos ya se había enviado: se envía otra vez.' : `${yaEnviados} de ellos ya se habían enviado: se envían otra vez.`}
           </p>
         )}
+        {algunaPrueba && (
+          <p className={`m-0 text-sm ${secundario}`}>Las compañías en prueba ignoran Para y CC del formulario.</p>
+        )}
+        {errorVal && <InlineAlert tono="danger"><p className="m-0">{errorVal}</p></InlineAlert>}
         <div className="flex flex-wrap justify-end gap-2">
           <GradientButton variant="secondary" onClick={onClose} disabled={enviando}>Cancelar</GradientButton>
-          <GradientButton onClick={enviar} disabled={enviando}>{enviando ? 'Enviando…' : `Enviar (${k})`}</GradientButton>
+          <GradientButton onClick={enviar} disabled={enviando || (puedeVerConfig && !configs && !algunaPrueba)}>
+            {enviando ? 'Enviando…' : `Enviar (${k})`}
+          </GradientButton>
         </div>
       </div>
     </FlitModal>
@@ -140,15 +244,22 @@ export function ModalProbar({ fila, puedeVerConfig, onClose }: {
   const cfg = configs?.get(fila.companiaId);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorVal, setErrorVal] = useState<string | null>(null);
+  const tiposDisp = tiposPresentes(fila.soportes);
+  const [tiposSel, setTiposSel] = useState<TipoSoporteEnvio[]>(tiposDisp);
+  useEffect(() => { setTiposSel(tiposPresentes(fila.soportes)); }, [fila]);
   const usuario = cfg && cfg !== 'error' ? cfg.vigente?.usuarioPrueba ?? null : null;
   const sinUsuario = !!cfg && cfg !== 'error' && !usuario;
   const nombre = nombreFila(fila);
 
   const probar = async () => {
+    const err = validarOpcionesManual({ tiposSeleccionados: tiposSel, paraTexto: '', ccTexto: '', exigeDestinatarios: false });
+    if (err) { setErrorVal(err); return; }
     setEnviando(true);
     setError(null);
+    setErrorVal(null);
     try {
-      await envioSoportesApi.probar(fila.companiaId, fila.tramiteId);
+      await envioSoportesApi.probar({ companiaId: fila.companiaId, tramiteId: fila.tramiteId, tiposSoporte: tiposSel });
       toastOk(`Correo de prueba enviado${usuario ? ` a ${usuario.nombre}` : ' al usuario de prueba'}.`);
       onClose();
     } catch (e) {
@@ -166,20 +277,33 @@ export function ModalProbar({ fila, puedeVerConfig, onClose }: {
         ) : (
           <>
             <p className="m-0 text-base">
-              Se arma el correo real de <strong className="tabular-nums">{nombre}</strong>{fila.placa ? ` (${fila.placa})` : ''} con sus soportes,
-              pero sale solo a {usuario ? <>{usuario.nombre} (<span className="break-all">{usuario.correo}</span>)</> : 'el usuario de prueba'}
+              Se arma el correo de <strong className="tabular-nums">{nombre}</strong>{fila.placa ? ` (${fila.placa})` : ''}{' '}
+              con los soportes que elijas, pero sale solo a {usuario ? <>{usuario.nombre} (<span className="break-all">{usuario.correo}</span>)</> : 'el usuario de prueba'}
               {' '}de {fila.companiaNombre}, con «[PRUEBA]» en el asunto.
             </p>
+            <FormularioOpcionesEnvio
+              tiposDisponibles={tiposDisp}
+              tiposSeleccionados={tiposSel}
+              onTipos={setTiposSel}
+              paraTexto=""
+              onPara={() => {}}
+              ccTexto=""
+              onCc={() => {}}
+              muestraEmpaquetado={false}
+              empaquetado="un_correo_por_tramite"
+              onEmpaquetado={() => {}}
+              ocultarDestinatarios
+            />
             <p className={`m-0 text-sm ${secundario}`}>No le llega a nadie más y no cuenta como enviado.</p>
           </>
         )}
-        {error && <InlineAlert tono="danger"><p className="m-0">{error}</p></InlineAlert>}
+        {(error || errorVal) && <InlineAlert tono="danger"><p className="m-0">{error ?? errorVal}</p></InlineAlert>}
         <div className="flex flex-wrap justify-end gap-2">
           <GradientButton variant="secondary" onClick={onClose} disabled={enviando}>Cancelar</GradientButton>
           {sinUsuario ? (
             <Link to={`/flito/envios/config/${fila.companiaId}`} className={claseBoton('secondary')}>Ir a la configuración</Link>
           ) : (
-            <GradientButton onClick={probar} disabled={enviando || (puedeVerConfig && !cfg)}>
+            <GradientButton onClick={probar} disabled={enviando || tiposDisp.length === 0 || (puedeVerConfig && !cfg)}>
               {enviando ? 'Enviando…' : 'Enviar prueba'}
             </GradientButton>
           )}

@@ -12,7 +12,8 @@ import { Fichas } from '../../components/flit/Bloques';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitBtnSecondary } from '../../components/flit/flitPageKit';
 import { envioSoportesApi } from '../../lib/api';
 import {
-  ESTADO_CONFIG, ETIQUETA_CAMPO_CONFIG, copyErrorEnvios, cuandoRelativo, etiquetaTipo, fechaCorta, fechaLarga, horaLarga,
+  ESTADO_CONFIG, ETIQUETA_CAMPO_CONFIG, ETIQUETA_EMPAQUETADO_ENVIO, copyErrorEnvios, cuandoRelativo, etiquetaTipo, fechaCorta,
+  fechaLarga, horaLarga,
 } from '../../components/flito/envios/enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -78,11 +79,12 @@ export function LecturaConfigEnvios({ datos, tituloRef, puedeEditar, puedeHistor
           { etiqueta: 'Para', valor: <span className="break-all">{textoOrigen(v, datos.correosCompania, 'para')}</span> },
           { etiqueta: 'CC', valor: <span className="break-all">{textoOrigen(v, datos.correosCompania, 'cc')}</span> },
           { etiqueta: 'Asunto', valor: <span className="break-words">{v.asuntoPlantilla}</span> },
+          { etiqueta: 'Envío manual', valor: ETIQUETA_EMPAQUETADO_ENVIO[v.empaquetadoManualDefecto] },
           { etiqueta: 'Horas', valor: `${v.horas.map(horaLarga).join(' · ')} (${v.horas.length} al día, hora Colombia)` },
           { etiqueta: 'Usuario de prueba', valor: usuario?.nombre ?? 'Sin usuario de prueba' },
           { etiqueta: 'Correos de la compañía', valor: datos.correosCompania.length ? <span className="break-all">{datos.correosCompania.join(', ')}</span> : 'Ninguno' },
         ]} />
-        <p className={`m-0 text-sm ${secundario}`}>Un correo por trámite con todos sus soportes adjuntos.</p>
+        <p className={`m-0 text-sm ${secundario}`}>{ETIQUETA_EMPAQUETADO_ENVIO[v.empaquetadoManualDefecto]} con los soportes elegidos en cada envío manual.</p>
         {datos.proximoEnvio && v.estado === 'activa' && (
           <p className="m-0 text-sm text-[color:var(--color-text-primary)]">Próximo envío automático: {cuandoRelativo(datos.proximoEnvio)}</p>
         )}

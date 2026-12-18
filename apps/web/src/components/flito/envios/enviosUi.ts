@@ -4,7 +4,8 @@
 // cada código conocido tiene su frase y lo demás cae al copy genérico de quien llama.
 import {
   ETIQUETA_TIPO_SOPORTE_ENVIO, LIMITES_ENVIO_SOPORTES,
-  type CampoConfigEnvioSoportes, type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja, type TipoSoporteEnvio,
+  type CampoConfigEnvioSoportes, type EmpaquetadoEnvioSoportes, type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja,
+  type TipoSoporteEnvio,
 } from '@operaciones/shared-types';
 import type { ChipTone } from '../../flit/StatusChip';
 import { ApiError } from '../../../lib/api';
@@ -32,6 +33,11 @@ export const ESTADO_CONFIG: Record<EstadoConfigEnvioSoportes, { texto: string; t
 };
 
 export const etiquetaTipo = (t: TipoSoporteEnvio) => ETIQUETA_TIPO_SOPORTE_ENVIO[t];
+
+export const ETIQUETA_EMPAQUETADO_ENVIO: Record<EmpaquetadoEnvioSoportes, string> = {
+  un_correo_por_tramite: 'Un correo por trámite',
+  un_correo_varios_tramites: 'Un correo con varios trámites',
+};
 const minuscula = (s: string) => (s === 'SOAT' ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 /** Chip de un soporte en la bandeja: el texto dice el estado, nunca solo el color. */
@@ -42,11 +48,38 @@ export function chipSoporte(tipo: TipoSoporteEnvio, estado: EstadoSoporteBandeja
   return { texto: `${e}: formato no admitido`, tone: 'warning' };
 }
 
-/** «Falta el SOAT y el impuesto vehicular» — motivo de la casilla deshabilitada. */
+/** «Falta el SOAT y el impuesto vehicular» — copy informativo (p. ej. segmento automático), no bloqueo manual. */
 export function textoFaltan(soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }>): string | null {
   const faltan = soportes.filter((s) => s.estado !== 'tiene').map((s) => minuscula(etiquetaTipo(s.tipo)));
   if (faltan.length === 0) return null;
   return `Falta ${listaY(faltan)}`;
+}
+
+/** Tipos con soporte vigente adjuntable (estado `tiene`). */
+export function tiposPresentes(soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }>): TipoSoporteEnvio[] {
+  return soportes.filter((s) => s.estado === 'tiene').map((s) => s.tipo);
+}
+
+/** Unión de tipos presentes en varias filas (orden canónico `TIPOS_SOPORTE_ENVIO`). */
+export function tiposPresentesEnFilas(
+  filas: Array<{ soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }> }>,
+): TipoSoporteEnvio[] {
+  const hay = new Set<TipoSoporteEnvio>();
+  filas.forEach((f) => tiposPresentes(f.soportes).forEach((t) => hay.add(t)));
+  return (['soat', 'impuesto', 'derecho_transito'] as const).filter((t) => hay.has(t));
+}
+
+/** Bloqueo de selección/envío manual: cola, config pausada o sin ningún soporte presente (Bug #15151). */
+export function bloqueoEnvioManualFila(f: {
+  segmento: string;
+  estadoConfig: EstadoConfigEnvioSoportes;
+  companiaNombre: string;
+  soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }>;
+}): string | null {
+  if (f.segmento === 'en_cola') return 'Ya está en cola';
+  if (f.estadoConfig === 'pausada') return `La configuración de ${f.companiaNombre} está pausada`;
+  if (tiposPresentes(f.soportes).length === 0) return 'No hay soportes para enviar';
+  return null;
 }
 
 export function listaY(xs: string[]): string {
@@ -129,7 +162,7 @@ export function chipResultado(resultado: 'enviado' | 'error' | 'omitido', modo: 
 
 export const ETIQUETA_CAMPO_CONFIG: Record<CampoConfigEnvioSoportes, string> = {
   estado: 'Estado', tiposSoporte: 'Soportes', horas: 'Horas', para: 'Para', cc: 'CC', asuntoPlantilla: 'Asunto',
-  usuarioPrueba: 'Usuario de prueba',
+  empaquetadoManualDefecto: 'Envío manual', usuarioPrueba: 'Usuario de prueba',
 };
 
 // ── Errores del API → copy pulido ──────────────────────────────────────────────────────────────────────
@@ -199,6 +232,13 @@ export const conPunto = (t: string) => (/[.!?…]$/.test(t.trim()) ? t.trim() : 
 /** «a@x.co, b@y.co» o uno por línea → lista limpia (minúsculas, sin vacíos ni repetidos). */
 export function partirCorreos(texto: string): string[] {
   return [...new Set(texto.split(/[\n,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+}
+
+/** Omite claves vacías: `para: []` en el body anula la config abierta en el motor (override). */
+export function destinatariosBodyEnvio(paraTexto: string, ccTexto: string): { para?: string[]; cc?: string[] } {
+  const para = partirCorreos(paraTexto);
+  const cc = partirCorreos(ccTexto);
+  return { ...(para.length > 0 ? { para } : {}), ...(cc.length > 0 ? { cc } : {}) };
 }
 
 /**
