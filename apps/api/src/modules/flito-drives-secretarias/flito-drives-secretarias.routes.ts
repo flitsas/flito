@@ -9,6 +9,7 @@
 //
 // RN-DRV-D · (D14) Subcarpetas: el cliente navega con el uuid del registro (`carpetaId`), nunca con ids del proveedor. La búsqueda
 //   por nombre va en el CUERPO de `POST …/archivos/buscar` (puede llevar placa o cédula: AGENTS §14). Sin funciones nuevas.
+//   El listado viejo `GET /conexiones/:id/archivos` (solo la raíz) se retiró en el PR-b de la Épica #15149: lo sustituye `…/buscar`.
 //
 // Errores: 400 (cuerpo/params/query; con `campos` cuando se sabe cuáles; `ARCHIVO_NO_PDF`; `CARPETA_RAIZ`) · 403 (sin la operación) ·
 // 404 `CONEXION_NO_ENCONTRADA` / `ARCHIVO_NO_ENCONTRADO` / `CARPETA_NO_ENCONTRADA` · 409 `CONEXION_DUPLICADA` / `ARCHIVO_PROCESANDO` · 413 `ARCHIVO_DEMASIADO_GRANDE` · 429 (probar/procesar/archivos-buscar) ·
@@ -28,13 +29,13 @@ import {
 } from './flito-drives-secretarias.errors.js';
 import {
   automaticoBodySchema, buscarArchivosBodySchema, crearConexionBodySchema, editarConexionBodySchema, exclusionBodySchema,
-  paramsArchivoSchema, paramsCarpetaSchema, paramsConexionSchema, procesarBodySchema, queryArchivosSchema, queryConexionesSchema,
+  paramsArchivoSchema, paramsCarpetaSchema, paramsConexionSchema, procesarBodySchema, queryConexionesSchema,
   queryHistorialSchema, resolverEnlaceBodySchema,
 } from './flito-drives-secretarias.esquemas.js';
 import { buscarArchivos, fijarExclusion, listarExcluidas } from './flito-drives-secretarias.carpetas.js';
 import { procesarArchivoManual } from './flito-drives-secretarias.manual.js';
 import {
-  configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarArchivosConexion, listarConexiones,
+  configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarConexiones,
   listarHistorial, obtenerDetalleArchivo, probarConexion, reactivarConexion, resolverEnlaceDeConexion, resolverEnlaceLibre,
 } from './flito-drives-secretarias.service.js';
 
@@ -154,22 +155,6 @@ router.post('/conexiones/:id/resolver-enlace', exigirFuncion('drives_secretarias
       responderError(err, res, next);
     }
   });
-
-/**
- * PDF de la RAÍZ con sus marcas procesado/omitido (`RespuestaArchivosDrive`), paginado. Deja registro PII. Se retira con la UI de
- * subcarpetas (PR-b de la Épica #15149): sustituto `POST /conexiones/:id/archivos/buscar`.
- */
-router.get('/conexiones/:id/archivos', exigirFuncion('drives_secretarias.conexion.listar_archivos'), async (req: Request, res: Response, next: NextFunction) => {
-  const p = validar(paramsConexionSchema, req.params, res);
-  if (!p) return;
-  const q = validar(queryArchivosSchema, req.query, res);
-  if (!q) return;
-  try {
-    res.json(await listarArchivosConexion(p.id, q, req));
-  } catch (err) {
-    responderError(err, res, next);
-  }
-});
 
 /**
  * `BuscarArchivosDriveBody` → `RespuestaBuscarArchivosDrive` (D14): una carpeta (raíz si falta `carpetaId`), sus subcarpetas y una

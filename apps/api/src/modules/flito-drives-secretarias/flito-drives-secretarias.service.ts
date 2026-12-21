@@ -1,6 +1,8 @@
 /**
  * Épica #15149 (ADR-0067, bloque 1: contract-first) — Catálogo de Drives de secretarías: CRUD de conexiones, automático e
  * historial (lectura del ledger). Los adapters Google/OneDrive, probar, listar PDF, procesar y el cron son del bloque 2.
+ * El listado de PDF de la raíz (`GET /conexiones/:id/archivos`) se retiró en el PR-b de la Épica #15149: los PDF se listan por
+ * carpeta con `buscarArchivos` (`flito-drives-secretarias.carpetas.ts`, `POST …/archivos/buscar`).
  *
  * RN-DRV-1 · Una fila por carpeta (organismo + proveedor + carpeta, único). Sin selector de conceptos (D10: el OCR clasifica).
  * RN-DRV-2 · `identidad_flito` no guarda secreto. `credenciales_propias` guarda el secreto de la secretaría CIFRADO
@@ -22,9 +24,9 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { DRIVE_PROBAR_MAX_ARCHIVOS } from '@operaciones/shared-types';
-import { and, count, desc, eq, asc, inArray, ne } from 'drizzle-orm';
+import { and, count, desc, eq, asc, ne } from 'drizzle-orm';
 import type {
-  AutomaticoDriveBody, DriveArchivoDto, DriveProbarResultadoDto, DriveResolverEnlaceResultadoDto, RespuestaArchivosDrive, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveAutoModo, DriveConcepto, DriveConexionDto,
+  AutomaticoDriveBody, DriveProbarResultadoDto, DriveResolverEnlaceResultadoDto, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveAutoModo, DriveConcepto, DriveConexionDto,
   DriveClasificacion, DriveEstadoConexion, DriveHistorialItemDto, DriveModoAcceso, DriveProveedor, EditarConexionDriveBody,
   RespuestaConexionesDrive, RespuestaHistorialDrive, DriveArchivoEstado,
 } from '@operaciones/shared-types';
@@ -312,35 +314,6 @@ export async function probarConexion(id: string): Promise<DriveProbarResultadoDt
   await db.update(flitoDriveConexiones).set(cambios).where(eq(flitoDriveConexiones.id, id));
   log.info({ conexionId: id, proveedor: fila.proveedor, ok: r.ok, codigo: r.errorCodigo, pdf: r.archivosPdf }, 'prueba de acceso a Drive');
   return { ...r, detalle: r.ok ? null : detalleDe(r.errorCodigo ?? '') };
-}
-
-/**
- * `GET /conexiones/:id/archivos` (solo la RAÍZ; se retira con la UI de subcarpetas, que usa `POST …/archivos/buscar` de
- * `flito-drives-secretarias.carpetas.ts`): los PDF de la carpeta (más recientes primero) cruzados con el ledger → `procesado` (completado),
- * `omitido` y `estado`. Un fallo del proveedor se propaga (`DriveAccesoDenegadoError` → 502, identidad sin configurar → 503).
- * `total` es lo visto en la carpeta (con tope del adaptador). Deja registro PII (nombre de archivo y autor).
- */
-export async function listarArchivosConexion(id: string, q: { limite: number; desde: number }, req: Request): Promise<RespuestaArchivosDrive> {
-  const fila = await cargarFilaActiva(id);
-  const todos = await (await crearAdaptador(fila)).listarPdfs(Math.min(q.desde + q.limite, 1000));
-  const pagina = todos.slice(q.desde, q.desde + q.limite);
-  const marcas = pagina.length === 0 ? [] : await db.select({ fileId: flitoDriveArchivosProcesados.proveedorFileId, estado: flitoDriveArchivosProcesados.estado, id: flitoDriveArchivosProcesados.id })
-    .from(flitoDriveArchivosProcesados)
-    .where(and(eq(flitoDriveArchivosProcesados.conexionId, id), inArray(flitoDriveArchivosProcesados.proveedorFileId, pagina.map((a) => a.fileId))));
-  const marcaDe = new Map(marcas.map((m) => [m.fileId, m]));
-  await logPiiAccess(req, {
-    resourceTipo: 'drive_secretaria_archivos', accion: 'read', camposAccedidos: ['nombre_archivo', 'modificado_por'],
-    motivo: `listado de Drive de secretaría (${pagina.length})`,
-  });
-  const archivos: DriveArchivoDto[] = pagina.map((a) => {
-    const marca = marcaDe.get(a.fileId);
-    const estado = (marca?.estado as DriveArchivoEstado | undefined) ?? null;
-    return {
-      fileId: a.fileId, archivoId: marca?.id ?? null, nombre: a.nombre, tamanoBytes: a.tamanoBytes, modificadoEn: a.modificadoEn, modificadoPor: a.modificadoPor,
-      procesado: estado === 'completado', omitido: estado === 'omitido', estado,
-    };
-  });
-  return { archivos, total: todos.length };
 }
 
 /**

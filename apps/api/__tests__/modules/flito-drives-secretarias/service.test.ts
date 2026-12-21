@@ -42,7 +42,7 @@ import {
 import { DrivesEncKeyError, descifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
 import {
   aDto, configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarConexiones, listarHistorial,
-  listarArchivosConexion, obtenerDetalleArchivo, probarConexion, reactivarConexion, resolverEnlaceDeConexion,
+  obtenerDetalleArchivo, probarConexion, reactivarConexion, resolverEnlaceDeConexion,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
 import { procesarArchivoManual } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js';
 
@@ -166,11 +166,9 @@ describe('conexión desactivada: solo reactivar e historial (409 en el resto)', 
     expect(h.db.update).not.toHaveBeenCalled();
     expect(h.llamadas.set).toHaveLength(0);
   });
-  it('automático, archivos, resolver-enlace y procesar manual → DriveConexionDesactivadaError', async () => {
+  it('automático, resolver-enlace y procesar manual → DriveConexionDesactivadaError', async () => {
     desactivada();
     await expect(configurarAutomatico(ID, { automatico: false }, 7, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
-    desactivada();
-    await expect(listarArchivosConexion(ID, { limite: 10, desde: 0 }, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
     desactivada();
     await expect(resolverEnlaceDeConexion(ID, 'https://1drv.ms/f/s!abc')).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
     desactivada();

@@ -542,7 +542,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_drives_secretarias",
     "etiqueta": "Drives y secretarías",
     "resumen": "Conecte las carpetas compartidas de las secretarías (Google Drive u OneDrive), vea sus PDF y procéselos a mano o en automático.",
-    "version": "1.1",
+    "version": "1.2",
     "fecha": "2026-12-21",
     "palabrasClave": [
       "drives y secretarías",
@@ -551,13 +551,19 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       "carpeta compartida",
       "organismo",
       "procesar pdf",
-      "automático"
+      "automático",
+      "subcarpetas",
+      "excluir carpeta",
+      "buscar pdf"
     ],
     "consultas": [
       "cómo conecto la carpeta de una secretaría",
       "por qué FLITO no puede leer la carpeta",
       "cómo proceso los PDF de una secretaría",
-      "cómo enciendo el procesamiento automático"
+      "cómo enciendo el procesamiento automático",
+      "cómo entro en una subcarpeta",
+      "qué carpetas lee el automático",
+      "cómo excluyo una carpeta del automático"
     ],
     "secciones": [
       {
@@ -591,14 +597,24 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
         "texto": "Elija la conexión en la lista Conexiones. Pulse Probar acceso. Si todo va bien verá «Acceso correcto» con el número de archivos. Si ve FLITO no pudo leer esta carpeta, revise que la carpeta esté compartida y que los IDs sean correctos. Corrija con Editar y pruebe de nuevo."
       },
       {
+        "ancla": "navegar-por-las-subcarpetas",
+        "titulo": "Navegar por las subcarpetas",
+        "texto": "Elija la conexión y abra Archivos. Arriba verá la ruta, que empieza en Carpeta raíz. En Subcarpetas, pulse una carpeta para entrar. Dentro verá sus subcarpetas y sus PDF. Puede bajar tantos niveles como tenga la carpeta. Si hay muchas, pulse Ver las N subcarpetas. Para volver, pulse cualquier tramo de la ruta (por ejemplo Carpeta raíz o 2026). En el teléfono, el … de la ruta muestra los tramos del medio. El botón Atrás del navegador no cambia de carpeta. Para encontrar un PDF, escriba parte del nombre en Buscar PDF por nombre o elija un Estado (Nuevos, Procesados, Con error, Vistos). La búsqueda y el filtro actúan solo sobre la carpeta en la que está. Quitar filtros vuelve a mostrar todo. La lista muestra 25 PDF por página; use las flechas de abajo para pasar de página."
+      },
+      {
         "ancla": "procesar-pdf-a-mano",
         "titulo": "Procesar PDF a mano",
-        "texto": "Elija la conexión y abra Archivos. Use Actualizar listado si hace falta. Marque los PDF que quiere procesar y pulse Procesar seleccionados. Sin marcas, el botón es Procesar nuevos. Al terminar verá cuántos PDF se procesaron. El resultado queda en Historial. En un archivo ya procesado, Ver detalle abre una ventana con su clasificación y los trámites asociados. Cada trámite con placa tiene Ver trámite, que abre Gestión Trámites en otra pestaña."
+        "texto": "Entre en la carpeta que quiere procesar. Use Actualizar listado si hace falta. Marque los PDF y pulse Procesar seleccionados. Sin marcas, Procesar nuevos procesa los PDF nuevos de la página que está viendo. Procesar no entra en las subcarpetas: entre en cada una. Al terminar verá cuántos PDF se procesaron y de qué carpeta. El resultado queda en Historial; bajo el nombre de cada archivo verá la carpeta donde estaba. En un archivo ya procesado, Ver detalle abre una ventana con su carpeta, su clasificación y los trámites asociados. Cada trámite con placa tiene Ver trámite, que abre Gestión Trámites en otra pestaña."
       },
       {
         "ancla": "procesar-en-automatico",
         "titulo": "Procesar en automático",
-        "texto": "En la conexión, encienda Procesar en automático. Elija Hora fija (hora de Colombia) o Intervalo (entre 15 y 1440 minutos) y pulse Guardar automático. Para apagarlo, vuelva a pulsar el interruptor. La primera vez que lo enciende, lo que ya estaba en la carpeta se marca como visto y no se procesa; solo se procesará lo que llegue después."
+        "texto": "En la conexión, encienda Procesar en automático. Elija Hora fija (hora de Colombia) o Intervalo (entre 15 y 1440 minutos) y pulse Guardar automático. Para apagarlo, vuelva a pulsar el interruptor. El automático lee la carpeta raíz y hasta 2 niveles de subcarpetas (por ejemplo, *2026 › Diciembre*), salvo las que usted excluya. Las carpetas más profundas no las lee: sus PDF se procesan a mano. Bajo el interruptor, No lee: indica las subcarpetas excluidas. La primera vez que lo enciende, lo que ya estaba en la carpeta y en esas subcarpetas se marca como visto y no se procesa; solo se procesará lo que llegue después."
+      },
+      {
+        "ancla": "excluir-una-subcarpeta-del-automatico",
+        "titulo": "Excluir una subcarpeta del automático",
+        "texto": "Entre en la subcarpeta. Apague Leer en automático. La carpeta queda marcada como Excluida en la lista de subcarpetas, y también dejan de leerse sus subcarpetas. Puede seguir entrando en ella y procesando sus PDF a mano. Para que el automático vuelva a leerla, encienda de nuevo Leer en automático. Lo que ya estaba en la carpeta se marca como visto; solo se procesará lo que llegue después. La carpeta raíz no se puede excluir: para dejar de procesar en automático, apague el automático de la conexión. Si una carpeta está dentro de otra excluida, el interruptor aparece bloqueado y le dice cuál es la carpeta excluida."
       },
       {
         "ancla": "editar-o-pausar",
@@ -618,7 +634,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "que-no-hace",
         "titulo": "Qué no hace",
-        "texto": "No pide ni usa la contraseña personal de nadie de la secretaría. No procesa imágenes (JPG/PNG): solo PDF. No muestra una vista previa del PDF. No cambia el tipo de documento: lo decide FLITO al leer el PDF. No mueve ni borra archivos en el Drive de la secretaría."
+        "texto": "No pide ni usa la contraseña personal de nadie de la secretaría. No procesa imágenes (JPG/PNG): solo PDF. No muestra una vista previa del PDF. No cambia el tipo de documento: lo decide FLITO al leer el PDF. No mueve ni borra archivos en el Drive de la secretaría. El automático no lee carpetas a más de 2 niveles de la carpeta raíz. Procesar no recorre las subcarpetas: procesa la carpeta en la que está. La búsqueda no busca dentro de las subcarpetas: solo en la carpeta en la que está."
       }
     ]
   },

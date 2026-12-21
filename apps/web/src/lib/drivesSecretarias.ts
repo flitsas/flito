@@ -1,7 +1,7 @@
 import {
   DRIVE_AUTO_INTERVALO_MAX, DRIVE_AUTO_INTERVALO_MIN, DRIVE_ETIQUETA_MAX, getOrganismoByCodigo,
-  type CrearConexionDriveBody, type DriveArchivoDto, type DriveAutoModo, type DriveClasificacion, type DriveConcepto,
-  type DriveConexionDto, type DriveEstadoConexion, type DriveHistorialItemDto, type DriveModoAcceso, type DriveProveedor,
+  type CrearConexionDriveBody, type DriveArchivoDto, type DriveArchivoFiltroEstado, type DriveAutoModo, type DriveCarpetaDto,
+  type DriveCarpetaExcluidaDto, type DriveClasificacion, type DriveConcepto, type DriveConexionDto, type DriveEstadoConexion, type DriveHistorialItemDto, type DriveModoAcceso, type DriveProveedor,
   type DriveTramiteResultado, type EditarConexionDriveBody,
 } from '@operaciones/shared-types';
 import { ApiError } from './api';
@@ -102,6 +102,84 @@ export function estadoVistaArchivo(a: Pick<DriveArchivoDto, 'procesado' | 'omiti
   if (a.procesado || a.estado === 'completado') return 'procesado';
   if (a.omitido || a.estado === 'omitido') return 'visto';
   return 'nuevo';
+}
+
+// ── Carpetas (subcarpetas, Épica #15149 PR-b) ────────────────────────────────────────────────────────────────────
+export const NOMBRE_RAIZ = 'Carpeta raíz';
+/** El automático lee la raíz y hasta 2 niveles de subcarpetas (RN-DRVC-8). */
+export const NIVELES_AUTOMATICO = 2;
+const SEP = ' › ';
+
+export type FiltroEstadoPdf = 'todos' | DriveArchivoFiltroEstado;
+/** «omitido» se rotula «Vistos»: es el nombre que ya muestra el chip de la fila (decisión 9). */
+export const OPCIONES_ESTADO_PDF: ReadonlyArray<{ valor: FiltroEstadoPdf; etiqueta: string }> = [
+  { valor: 'todos', etiqueta: 'Todos' }, { valor: 'nuevo', etiqueta: 'Nuevos' }, { valor: 'procesado', etiqueta: 'Procesados' },
+  { valor: 'error', etiqueta: 'Con error' }, { valor: 'omitido', etiqueta: 'Vistos' },
+];
+const PLURAL_ESTADO: Record<DriveArchivoFiltroEstado, string> = { nuevo: 'nuevos', procesado: 'procesados', error: 'con error', omitido: 'vistos' };
+
+/** Nombre visible de una carpeta: la raíz siempre es «Carpeta raíz» (su nombre en el proveedor no aporta). */
+export const nombreCarpeta = (c: Pick<DriveCarpetaDto, 'profundidad' | 'nombre'>): string => (c.profundidad === 0 ? NOMBRE_RAIZ : c.nombre);
+
+/** Copy del vacío por búsqueda o filtro. El término lo escribió el usuario: se muestra, nunca se loguea ni va a la URL. */
+export function textoSinResultados(q: string, estado: FiltroEstadoPdf): string {
+  const etiqueta = OPCIONES_ESTADO_PDF.find((o) => o.valor === estado)?.etiqueta ?? '';
+  if (q !== '' && estado !== 'todos') return `Ningún PDF coincide con «${q}» en ${etiqueta}.`;
+  if (q !== '') return `Ningún PDF coincide con «${q}».`;
+  return estado === 'todos' ? 'No hay PDF en esta carpeta.' : `No hay PDF ${PLURAL_ESTADO[estado]} en esta carpeta.`;
+}
+
+const cuenta = (n: number, uno: string, varios: string): string => (n === 1 ? `1 ${uno}` : `${n} ${varios}`);
+
+/** Anuncio polite al cargar una carpeta: «Diciembre: 2 subcarpetas y 61 PDF.» */
+export function anuncioCarpeta(nombre: string, subcarpetas: number, pdf: number): string {
+  if (subcarpetas === 0 && pdf === 0) return `${nombre} está vacía.`;
+  if (subcarpetas === 0) return `${nombre}: ${pdf} PDF.`;
+  if (pdf === 0) return `${nombre}: ${cuenta(subcarpetas, 'subcarpeta', 'subcarpetas')}.`;
+  return `${nombre}: ${cuenta(subcarpetas, 'subcarpeta', 'subcarpetas')} y ${pdf} PDF.`;
+}
+
+/** «Raíz › 2026 › Diciembre» (o ya cortada por la izquierda, «… › Diciembre › Semana 1») → tramos bajo la raíz. */
+function tramosBajoRaiz(ruta: string): { tramos: string[]; cortada: boolean } {
+  const partes = ruta.split('›').map((p) => p.trim()).filter((p) => p !== '');
+  if (partes[0] === '…') return { tramos: partes.slice(1), cortada: true };
+  return { tramos: partes.slice(1), cortada: false };
+}
+
+/**
+ * Ruta corta de una carpeta (historial, resumen de excluidas): los 2 últimos tramos bajo la raíz, con «… › » si hay más.
+ * `null` = raíz: el ledger deja NULL para la raíz, que es también donde estaba todo lo procesado antes de las subcarpetas.
+ */
+export function rutaCortaCarpeta(ruta: string | null): string {
+  if (!ruta) return NOMBRE_RAIZ;
+  const { tramos, cortada } = tramosBajoRaiz(ruta);
+  if (tramos.length === 0) return NOMBRE_RAIZ;
+  return `${cortada || tramos.length > 2 ? `…${SEP}` : ''}${tramos.slice(-2).join(SEP)}`;
+}
+
+/** Ruta completa para el lector de pantalla y la modal de detalle: «Carpeta raíz › 2026 › Diciembre». */
+export function rutaCompletaCarpeta(ruta: string | null): string {
+  if (!ruta) return NOMBRE_RAIZ;
+  const { tramos, cortada } = tramosBajoRaiz(ruta);
+  return [cortada ? '…' : NOMBRE_RAIZ, ...tramos].join(SEP);
+}
+
+/** Resumen del bloque Automático: hasta 3 rutas cortas («2025 · 2026 › Marzo») o la cifra. `null` = no hay excluidas. */
+export function resumenExcluidas(carpetas: ReadonlyArray<Pick<DriveCarpetaExcluidaDto, 'ruta'>>, total: number):
+  { tipo: 'rutas'; texto: string } | { tipo: 'cifra'; texto: string } | null {
+  if (total === 0) return null;
+  if (total > 3 || carpetas.length < total) return { tipo: 'cifra', texto: `No lee ${cuenta(total, 'subcarpeta', 'subcarpetas')}.` };
+  return { tipo: 'rutas', texto: carpetas.map((c) => rutaCortaCarpeta(c.ruta)).join(' · ') };
+}
+
+/** Subcarpetas con la modificación más reciente primero (el mes en curso arriba); sin fecha, al final y por nombre. */
+export function ordenarSubcarpetas<T extends Pick<DriveCarpetaDto, 'nombre' | 'modificadoEn'>>(lista: readonly T[]): T[] {
+  return [...lista].sort((a, b) => {
+    const ta = a.modificadoEn ? Date.parse(a.modificadoEn) : Number.NEGATIVE_INFINITY;
+    const tb = b.modificadoEn ? Date.parse(b.modificadoEn) : Number.NEGATIVE_INFINITY;
+    if (ta !== tb) return tb - ta;
+    return a.nombre.localeCompare(b.nombre, 'es');
+  });
 }
 
 /** Resultado (OK / Error / …) de una fila del historial. */

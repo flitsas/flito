@@ -1,7 +1,8 @@
 import type {
-  AutomaticoDriveBody, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveConexionDto, DriveCredencialesOnedriveBody,
-  DriveProbarResultadoDto, DriveProcesarResultadoDto, DriveResolverEnlaceResultadoDto, EditarConexionDriveBody,
-  ProcesarArchivoDriveBody, RespuestaArchivosDrive, RespuestaConexionesDrive, RespuestaHistorialDrive,
+  AutomaticoDriveBody, BuscarArchivosDriveBody, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveConexionDto,
+  DriveCredencialesOnedriveBody, DriveProbarResultadoDto, DriveProcesarResultadoDto, DriveResolverEnlaceResultadoDto,
+  EditarConexionDriveBody, ExclusionCarpetaDriveBody, ProcesarArchivoDriveBody, RespuestaBuscarArchivosDrive,
+  RespuestaCarpetasExcluidasDrive, RespuestaConexionesDrive, RespuestaExclusionCarpetaDrive, RespuestaHistorialDrive,
   ResolverEnlaceDriveBody,
 } from '@operaciones/shared-types';
 import { api } from './api';
@@ -32,8 +33,20 @@ export const drivesSecretariasApi = {
   resolverEnlaceDe: (conexionId: string, url: string) =>
     api.post<DriveResolverEnlaceResultadoDto>(`${id(conexionId)}/resolver-enlace`, { url } satisfies ResolverEnlaceDriveBody),
   probar: (conexionId: string) => api.post<DriveProbarResultadoDto>(`${id(conexionId)}/probar`, {}),
-  archivos: (conexionId: string, limite: number, desde: number) =>
-    api.get<RespuestaArchivosDrive>(`${id(conexionId)}/archivos?limite=${limite}&desde=${desde}`),
+  /**
+   * Una carpeta (sin `carpetaId` = raíz): migas, subcarpetas y una página de sus PDF. El término de búsqueda puede llevar
+   * placa o cédula: viaja en el CUERPO, nunca en la URL (AGENTS §14).
+   */
+  buscarArchivos: (conexionId: string, body: BuscarArchivosDriveBody) =>
+    api.post<RespuestaBuscarArchivosDrive>(`${id(conexionId)}/archivos/buscar`, body),
+  /** Subcarpetas que el automático no lee (para el resumen «No lee: …» del bloque Automático). */
+  carpetasExcluidas: (conexionId: string) =>
+    api.get<RespuestaCarpetasExcluidasDrive>(`${id(conexionId)}/carpetas/excluidas`),
+  /** Excluye o vuelve a incluir una subcarpeta en el automático (la raíz no: 400 `CARPETA_RAIZ`). */
+  exclusionCarpeta: (conexionId: string, carpetaId: string, excluida: boolean) =>
+    api.put<RespuestaExclusionCarpetaDrive>(
+      `${id(conexionId)}/carpetas/${encodeURIComponent(carpetaId)}/exclusion`, { excluida } satisfies ExclusionCarpetaDriveBody,
+    ),
   historial: (conexionId: string, limite: number, desde: number) =>
     api.get<RespuestaHistorialDrive>(`${id(conexionId)}/historial?limite=${limite}&desde=${desde}`),
   detalleArchivo: (conexionId: string, archivoId: string) =>

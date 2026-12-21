@@ -1,5 +1,6 @@
-// Épica #15149 (ADR-0067, bloque 2) — servicio: probar (transiciones de estado sin PII), listar archivos (PDF del proveedor cruzados
-// con el ledger → procesado/omitido/estado, paginado, con registro PII), resolver enlace y procesar a mano. Base y adaptadores simulados.
+// Épica #15149 (ADR-0067, bloque 2) — servicio: probar (transiciones de estado sin PII), resolver enlace y procesar a mano. Base y
+// adaptadores simulados. El listado de la raíz (`listarArchivosConexion`) se retiró en el PR-b: el cruce con el ledger por carpeta lo
+// prueba `carpetas.test.ts` (`buscarArchivos`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from 'express';
 
@@ -41,7 +42,7 @@ import {
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import { procesarArchivoManual } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js';
 import {
-  listarArchivosConexion, probarConexion, resolverEnlaceDeConexion, resolverEnlaceLibre,
+  probarConexion, resolverEnlaceDeConexion, resolverEnlaceLibre,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
 
 const ID = '0b9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e11';
@@ -53,7 +54,6 @@ const fila = (extra: Record<string, unknown> = {}) => ({
   automatico: false, autoModo: null, autoHora: null, autoIntervaloMinutos: null, autoArrancadoEn: null, lastPollAt: null,
   lastErrorCode: null, creadoPorId: 7, actualizadoPorId: 7, creadoEn: AHORA, actualizadoEn: AHORA, ...extra,
 });
-const meta = (id: string, nombre = `${id}.pdf`) => ({ fileId: id, nombre, tamanoBytes: 10, modificadoEn: AHORA.toISOString(), modificadoPor: 'Ana' });
 const adaptador = (extra: Record<string, unknown> = {}) => ({ listarPdfs: vi.fn(), descargar: vi.fn(), probar: vi.fn(), ...extra });
 
 beforeEach(() => {
@@ -109,39 +109,6 @@ describe('probarConexion — transiciones de estado', () => {
   });
   it('conexión inexistente → DriveConexionNoEncontradaError', async () => {
     await expect(probarConexion(ID)).rejects.toMatchObject({ name: 'DriveConexionNoEncontradaError' });
-  });
-});
-
-describe('listarArchivosConexion', () => {
-  it('cruza con el ledger: procesado = completado, omitido, estado; página pedida; total = lo visto; deja registro PII', async () => {
-    h.colas.select.push([fila()], [
-      { id: 'L-b', fileId: 'b', estado: 'completado' }, { id: 'L-c', fileId: 'c', estado: 'omitido' }, { id: 'L-d', fileId: 'd', estado: 'error' },
-    ]);
-    const ad = adaptador({ listarPdfs: vi.fn().mockResolvedValue(['a', 'b', 'c', 'd', 'e'].map((i) => meta(i))) });
-    h.crear.mockResolvedValue(ad);
-    const r = await listarArchivosConexion(ID, { limite: 3, desde: 1 }, req);
-    expect(ad.listarPdfs).toHaveBeenCalledWith(4);
-    expect(r.total).toBe(5);
-    expect(r.archivos.map((a) => [a.fileId, a.procesado, a.omitido, a.estado, a.archivoId])).toEqual([
-      ['b', true, false, 'completado', 'L-b'], ['c', false, true, 'omitido', 'L-c'], ['d', false, false, 'error', 'L-d'],
-    ]);
-    expect(h.pii).toHaveBeenCalledWith(req, expect.objectContaining({ camposAccedidos: ['nombre_archivo', 'modificado_por'] }));
-  });
-  it('un archivo nuevo (sin fila en el ledger) sale sin marcas; carpeta vacía no consulta el ledger', async () => {
-    h.colas.select.push([fila()], []);
-    h.crear.mockResolvedValue(adaptador({ listarPdfs: vi.fn().mockResolvedValue([meta('a')]) }));
-    expect((await listarArchivosConexion(ID, { limite: 100, desde: 0 }, req)).archivos[0]).toMatchObject({ procesado: false, omitido: false, estado: null, archivoId: null });
-    h.colas.select.push([fila()]);
-    h.crear.mockResolvedValue(adaptador({ listarPdfs: vi.fn().mockResolvedValue([]) }));
-    const selectsAntes = h.db.select.mock.calls.length;
-    expect(await listarArchivosConexion(ID, { limite: 100, desde: 0 }, req)).toEqual({ archivos: [], total: 0 });
-    expect(h.db.select.mock.calls.length - selectsAntes).toBe(1);
-  });
-  it('un fallo del proveedor se propaga (la ruta responde 502) y no se registra acceso PII', async () => {
-    h.colas.select.push([fila()]);
-    h.crear.mockResolvedValue(adaptador({ listarPdfs: vi.fn().mockRejectedValue(new DriveAccesoDenegadoError('acceso_denegado')) }));
-    await expect(listarArchivosConexion(ID, { limite: 10, desde: 0 }, req)).rejects.toBeInstanceOf(DriveAccesoDenegadoError);
-    expect(h.pii).not.toHaveBeenCalled();
   });
 });
 

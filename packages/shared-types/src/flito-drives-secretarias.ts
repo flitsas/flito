@@ -15,8 +15,8 @@ export const FUNCION_DRIVES_SECRETARIAS_VER = 'drives_secretarias.conexion.ver';
  */
 export const FUNCION_DRIVES_SECRETARIAS_GESTIONAR = 'drives_secretarias.conexion.gestionar';
 /**
- * `GET /conexiones/:id/archivos` (raíz; se retira con la UI de subcarpetas), `POST /conexiones/:id/archivos/buscar` y
- * `GET /conexiones/:id/carpetas/excluidas`.
+ * `POST /conexiones/:id/archivos/buscar` y `GET /conexiones/:id/carpetas/excluidas` (el listado viejo `GET /conexiones/:id/archivos`
+ * se retiró en el PR-b de la Épica #15149).
  */
 export const FUNCION_DRIVES_SECRETARIAS_LISTAR_ARCHIVOS = 'drives_secretarias.conexion.listar_archivos';
 /** `GET /conexiones/:id/historial` y `GET /conexiones/:id/historial/:archivoId`. */
@@ -132,9 +132,6 @@ export interface DriveArchivoDto {
   omitido: boolean;
   estado: DriveArchivoEstado | null;
 }
-
-/** `GET /conexiones/:id/archivos` (solo raíz). Se retira con la UI de subcarpetas: usar `RespuestaBuscarArchivosDrive`. */
-export interface RespuestaArchivosDrive { archivos: DriveArchivoDto[]; total: number }
 
 /** Una carpeta del registro (D14). `id` es el uuid del registro: el id del proveedor NUNCA sale del API. */
 export interface DriveCarpetaDto {

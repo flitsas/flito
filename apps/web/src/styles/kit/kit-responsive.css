@@ -283,6 +283,14 @@
     order: 99; display: flex !important; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--space-8);
     padding-top: var(--space-8) !important;
   }
+  /* Celda título (opt-in de la página con `data-celda-titulo`, Épica #15149): el dato que nombra la fila (el nombre de
+     un archivo) es el título de la tarjeta, a todo el ancho y alineado a la izquierda, sin rótulo. En la rejilla
+     «rótulo | valor» le quedaba ~60 % del ancho y un nombre largo se partía a mitad de palabra. Conserva el relleno
+     de la celda que sigue a la casilla (queda al lado del cuadro de selección). En tabla (≥1024) no cambia nada. */
+  .kit-tabla-flit[data-modo-kit="tarjetas-auto"] tbody > tr > td[data-celda-titulo]:not(.hidden):not([class*=":hidden"]) {
+    display: block !important; text-align: left !important;
+  }
+  .kit-tabla-flit[data-modo-kit="tarjetas-auto"] tbody > tr > td[data-celda-titulo][data-etiqueta]::before { content: none; }
 }
 @media (max-width: 639.98px) {
   .kit-tabla-flit[data-modo-kit="tarjetas-auto"] tbody { grid-template-columns: minmax(0, 1fr); }
