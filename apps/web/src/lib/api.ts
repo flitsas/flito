@@ -23,7 +23,8 @@ import type {
 import type {
   AvisosEnvioSoportesRespuesta, BandejaEnvioSoportesRespuesta, BuscarBandejaEnvioSoportesBody,
   CambiarEstadoConfigEnvioSoportesBody, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
-  CorreosCompaniaEnvioSoportesRespuesta, CrearProgramacionEnvioSoportesBody, EnviarSoportesBody, EnviarSoportesRespuesta,
+  CorreosCompaniaEnvioSoportesRespuesta, CrearProgramacionEnvioSoportesBody, EliminarProgramacionEnvioSoportesBody,
+  EliminarProgramacionEnvioSoportesRespuesta, EnviarSoportesBody, EnviarSoportesRespuesta,
   EnviosTramiteEnvioSoportesRespuesta, GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta,
   ProbarEnvioSoportesBody, ProbarEnvioSoportesRespuesta, ReenviarSoportesBody, ReenviarSoportesRespuesta,
   UsuariosPruebaEnvioSoportesRespuesta,
@@ -977,6 +978,12 @@ export const envioSoportesApi = {
   guardarProgramacion: (companiaId: number, configId: string, body: GuardarConfigEnvioSoportesBody) =>
     api.put<ConfigCompaniaEnvioSoportesRespuesta>(
       `${ENVIOS}/config/${companiaId}/programaciones/${encodeURIComponent(configId)}`,
+      body,
+    ),
+  /** Bug #15200: cierra la programación sin sucesora y cancela su cola. 404 `no_encontrado` · 409 `conflicto`. */
+  eliminarProgramacion: (companiaId: number, configId: string, body: EliminarProgramacionEnvioSoportesBody) =>
+    api.post<EliminarProgramacionEnvioSoportesRespuesta>(
+      `${ENVIOS}/config/${companiaId}/programaciones/${encodeURIComponent(configId)}/eliminar`,
       body,
     ),
   cambiarEstado: (companiaId: number, body: CambiarEstadoConfigEnvioSoportesBody) =>
