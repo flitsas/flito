@@ -28,6 +28,8 @@ env:
   # (dev/qa/pdn), no por nombre de repo.
   API_IMAGE: ghcr.io/flitsas/flito/api
   WEB_IMAGE: ghcr.io/flitsas/flito/web
+  # Sidecar renovación SITTI (Épica #15156, ADR-0067). Solo se construye/escribe en develop→DEV.
+  SITTI_SESSION_IMAGE: ghcr.io/flitsas/flito/sitti-session
 
 # runs-on: vars.RUNNER (p. ej. flit-ci) mueve build/deploy a runners propios; sin ella sigue en GitHub.
 # Detalle y beneficios: .github/RUNNERS.md
@@ -231,6 +233,65 @@ jobs:
           cache-from: ${{ vars.RUNNER == '' && 'type=gha,scope=web' || '' }}
           cache-to: ${{ vars.RUNNER == '' && 'type=gha,mode=max,scope=web' || '' }}
 
+  # Sidecar flito-sitti-session (Épica #15156): solo develop→DEV. En staging/release el job
+  # se salta (no hay manifests en flito-qa/pdn todavía).
+  build-sitti-session:
+    name: Build & push sitti-session image
+    needs: setup
+    if: needs.setup.outputs.env_name == 'dev'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pre-pull BuildKit (reintentos ante timeouts de Docker Hub)
+        if: vars.RUNNER == ''
+        run: |
+          for i in 1 2 3 4 5; do
+            docker pull moby/buildkit:buildx-stable-1 && exit 0
+            echo "Intento $i fallo; reintentando en 15s..."
+            sleep 15
+          done
+          echo "No se pudo descargar moby/buildkit tras 5 intentos"; exit 1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ vars.RUNNER == '' && 'docker-container' || 'docker' }}
+          driver-opts: ${{ vars.RUNNER == '' && 'image=moby/buildkit:buildx-stable-1' || '' }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata — sitti-session
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.SITTI_SESSION_IMAGE }}
+          tags: |
+            type=sha,prefix=sha-,format=long
+            type=raw,value=${{ needs.setup.outputs.image_tag }}
+
+      - name: Build and push sitti-session
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/sitti-session
+          file: ./apps/sitti-session/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: ${{ vars.RUNNER == '' && 'type=gha,scope=sitti-session' || '' }}
+          cache-to: ${{ vars.RUNNER == '' && 'type=gha,mode=max,scope=sitti-session' || '' }}
+
   # Desde el 2026-10-23 los TRES ambientes se despliegan por GitOps (no hay mas deploy por SSH):
   # DEV/QA en el k3s de la 177 (desde el 2026-10-18) y PDN en el k3s de la 145. Si volviera un
   # deploy por SSH a docker compose, levantaria el stack viejo con los crons de SIIGO, RNDC y la
@@ -245,8 +306,14 @@ jobs:
   # flit-gitops/services/flito-<env>/ (configmaps.yaml + sealed-secrets.yaml).
   deploy-gitops:
     name: Deploy ${{ needs.setup.outputs.env_name }} (GitOps)
-    if: github.ref_name == 'develop' || github.ref_name == 'staging' || github.ref_name == 'release'
-    needs: [setup, build-api, build-web]
+    if: |
+      !cancelled() &&
+      (github.ref_name == 'develop' || github.ref_name == 'staging' || github.ref_name == 'release') &&
+      needs.setup.result == 'success' &&
+      needs.build-api.result == 'success' &&
+      needs.build-web.result == 'success' &&
+      (needs.build-sitti-session.result == 'success' || needs.build-sitti-session.result == 'skipped')
+    needs: [setup, build-api, build-web, build-sitti-session]
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     environment:
@@ -255,6 +322,7 @@ jobs:
     env:
       API_DIGEST: ${{ needs.build-api.outputs.digest }}
       WEB_DIGEST: ${{ needs.build-web.outputs.digest }}
+      SITTI_DIGEST: ${{ needs.build-sitti-session.outputs.digest }}
       NS: flito-${{ needs.setup.outputs.env_name }}
     steps:
       - name: Actualizar digests en flit-gitops
@@ -273,14 +341,28 @@ jobs:
             yq -e "(.images[] | select(.name == \"$1\"))" "$K" > /dev/null
             yq -i "(.images[] | select(.name == \"$1\")).digest = \"$2\"" "$K"
           }
+          upsert_digest() {
+            # Crea la entrada images[] si aún no existe (primer deploy del sidecar SITTI).
+            if yq -e "(.images[] | select(.name == \"$1\"))" "$K" > /dev/null 2>&1; then
+              yq -i "(.images[] | select(.name == \"$1\")).digest = \"$2\"" "$K"
+            else
+              yq -i ".images += [{\"name\": \"$1\", \"digest\": \"$2\"}]" "$K"
+            fi
+          }
           set_digest "${{ env.API_IMAGE }}" "$API_DIGEST"
           set_digest "${{ env.WEB_IMAGE }}" "$WEB_DIGEST"
+          COMMIT_EXTRA=()
+          if [ "$NS" = "flito-dev" ] && [ -n "${SITTI_DIGEST:-}" ]; then
+            [[ "$SITTI_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::SITTI_DIGEST invalido: '${SITTI_DIGEST}'"; exit 1; }
+            upsert_digest "${{ env.SITTI_SESSION_IMAGE }}" "$SITTI_DIGEST"
+            COMMIT_EXTRA+=(-m "sitti-session ${SITTI_DIGEST}")
+          fi
           git config user.name "flit-ci"
           git config user.email "ci@flitsas.com"
           git add "$K"
           if git diff --cached --quiet; then echo "Los digests ya eran estos: nada que desplegar."; exit 0; fi
           git commit -m "${NS}: despliegue ${GITHUB_SHA::7} (${{ github.repository }} ${{ github.ref_name }})" \
-                     -m "api ${API_DIGEST}" -m "web ${WEB_DIGEST}"
+                     -m "api ${API_DIGEST}" -m "web ${WEB_DIGEST}" "${COMMIT_EXTRA[@]+"${COMMIT_EXTRA[@]}"}"
           for i in 1 2 3; do
             git push && exit 0
             echo "Push rechazado (intento $i); rebase y reintento..."

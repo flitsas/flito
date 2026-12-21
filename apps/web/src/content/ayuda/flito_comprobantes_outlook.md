@@ -8,14 +8,17 @@ palabras_clave:
   - remitentes
   - configuración global
   - ID de aplicación
+  - historial
+  - correos procesados
 consultas:
   - cómo conecto mi Outlook a comprobantes
   - por qué no entran PDF por correo
   - cómo autorizo remitentes
   - por qué no puedo pulsar Conectar Outlook
   - dónde configuro la aplicación de Outlook
-version: 1.1
-fecha: 2026-12-17
+  - dónde veo los correos que ya se procesaron
+version: 1.2
+fecha: 2026-12-18
 ---
 ## Qué es
 
@@ -67,9 +70,10 @@ Solo la ve quien tenga la función **Configurar Outlook para toda la instalació
 
 ### Ver lo que entró por correo
 
-1. Vaya a **Comprobantes** (Financiera) o use **Ver cola de comprobantes**.
-2. Filtre por origen **Correo** si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip **Correo**.
-3. Asocie o aplique igual que un comprobante cargado a mano.
+1. En **Desde Outlook**, el bloque **Correos procesados** lista fecha, remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).
+2. Para trabajar los documentos, vaya a **Comprobantes** (Financiera) o use **Ver cola de comprobantes**.
+3. Filtre por origen **Correo** si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip **Correo**.
+4. Asocie o aplique igual que un comprobante cargado a mano.
 
 ### Si la conexión se pausa
 

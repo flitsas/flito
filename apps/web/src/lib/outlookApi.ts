@@ -1,6 +1,7 @@
 import type {
-  ConexionOutlookDto, ConfigGlobalOutlookDto, GuardarConfigOutlookBody, EditarConexionOutlookBody, GuardarRemitentesOutlookBody, RespuestaAdminConexionesOutlook,
-  RespuestaConexionOutlook, RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
+  ConexionOutlookDto, ConfigGlobalOutlookDto, GuardarConfigOutlookBody, EditarConexionOutlookBody, GuardarRemitentesOutlookBody,
+  RespuestaAdminConexionesOutlook, RespuestaConexionOutlook, RespuestaHistorialOutlook, RespuestaIniciarOauthOutlook,
+  RespuestaRemitentesOutlook,
 } from '@operaciones/shared-types';
 import { api } from './api';
 
@@ -18,6 +19,9 @@ export const outlookApi = {
   remitentes: () => api.get<RespuestaRemitentesOutlook>(`${BASE}/remitentes`),
   guardarRemitentes: (patrones: string[]) =>
     api.put<RespuestaRemitentesOutlook>(`${BASE}/remitentes`, { patrones } satisfies GuardarRemitentesOutlookBody),
+  /** Historial propio de correos procesados (paginado; PII solo en pantalla). */
+  historial: (limite: number, desde: number) =>
+    api.get<RespuestaHistorialOutlook>(`${BASE}/historial?limite=${limite}&desde=${desde}`),
   // Solo con `configurar`: configuración global de la ingesta (nunca lleva secreto, llave ni redirect).
   config: () => api.get<ConfigGlobalOutlookDto>(`${BASE}/config`),
   guardarConfig: (body: GuardarConfigOutlookBody) => api.put<ConfigGlobalOutlookDto>(`${BASE}/config`, body),
