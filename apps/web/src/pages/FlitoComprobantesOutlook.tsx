@@ -31,6 +31,7 @@ import { toastError, toastOk } from '../components/flit/ToastFlito';
 import { FlitCard, FlitEmpty, flitInp } from '../components/flit/flitPageKit';
 import AvisoOutlook from '../components/flito/outlook/AvisoOutlook';
 import ConfigGlobalOutlook from '../components/flito/outlook/ConfigGlobalOutlook';
+import HistorialOutlook from '../components/flito/outlook/HistorialOutlook';
 import ModalDesconectarOutlook from '../components/flito/outlook/ModalDesconectarOutlook';
 import OtrasConexiones from '../components/flito/outlook/OtrasConexiones';
 import RemitentesEditor from '../components/flito/outlook/RemitentesEditor';
@@ -257,6 +258,8 @@ export default function FlitoComprobantesOutlook() {
           pausada={carga.conexion.estado === 'pausada_auth'}
         />
       )}
+
+      {carga.fase === 'lista' && puedeVer && <HistorialOutlook />}
 
       {carga.fase === 'lista' && puedeAjena && <OtrasConexiones />}
 

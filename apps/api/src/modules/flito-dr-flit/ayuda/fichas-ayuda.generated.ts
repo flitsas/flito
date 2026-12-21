@@ -1396,8 +1396,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_comprobantes_outlook",
     "etiqueta": "Desde Outlook",
     "resumen": "Conecte su Outlook para que los PDF de remitentes permitidos entren solos a la cola de comprobantes.",
-    "version": "1.1",
-    "fecha": "2026-12-17",
+    "version": "1.2",
+    "fecha": "2026-12-18",
     "palabrasClave": [
       "outlook",
       "correo",
@@ -1405,14 +1405,17 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       "conectar buzón",
       "remitentes",
       "configuración global",
-      "ID de aplicación"
+      "ID de aplicación",
+      "historial",
+      "correos procesados"
     ],
     "consultas": [
       "cómo conecto mi Outlook a comprobantes",
       "por qué no entran PDF por correo",
       "cómo autorizo remitentes",
       "por qué no puedo pulsar Conectar Outlook",
-      "dónde configuro la aplicación de Outlook"
+      "dónde configuro la aplicación de Outlook",
+      "dónde veo los correos que ya se procesaron"
     ],
     "secciones": [
       {
@@ -1453,7 +1456,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "ver-lo-que-entro-por-correo",
         "titulo": "Ver lo que entró por correo",
-        "texto": "Vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
+        "texto": "En Desde Outlook, el bloque Correos procesados lista fecha, remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable). Para trabajar los documentos, vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
       },
       {
         "ancla": "si-la-conexion-se-pausa",

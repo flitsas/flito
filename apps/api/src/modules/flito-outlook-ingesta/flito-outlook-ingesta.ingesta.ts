@@ -99,9 +99,12 @@ export const repoIngesta = {
   },
   async marcarProcesado(
     conexionId: string, mensajeId: string, adjuntoId: string, contentHash: string, loteId: string, comprobanteIds: string[],
+    meta?: { remitente: string; asunto: string },
   ): Promise<void> {
     await db.insert(flitoOutlookMensajesProcesados).values({
       conexionId, graphMessageId: mensajeId, attachmentId: adjuntoId, contentHash, loteId, comprobanteIds,
+      correoRemitente: meta?.remitente || null,
+      correoAsunto: meta?.asunto || null,
     }).onConflictDoNothing({
       target: [flitoOutlookMensajesProcesados.conexionId, flitoOutlookMensajesProcesados.graphMessageId, flitoOutlookMensajesProcesados.attachmentId],
     });
@@ -198,7 +201,10 @@ async function entregarLote(
   for (const p of pdfs) {
     const ids = persistidos.get(p.hash);
     if (!ids) continue;
-    await repoIngesta.marcarProcesado(c.id, m.id, p.adjunto.id, p.hash, loteId, ids);
+    await repoIngesta.marcarProcesado(c.id, m.id, p.adjunto.id, p.hash, loteId, ids, {
+      remitente: m.remitente ?? '',
+      asunto: m.asunto,
+    });
     marcados++;
   }
   if (fallo) throw new GraphIngestaError('TRANSITORIO', `carga_${nombreDe(fallo)}`.slice(0, 40));

@@ -59716,6 +59716,172 @@ paths:
                 required:
                   - error
                   - motivo
+  /api/flito/outlook/historial:
+    get:
+      operationId: get-api-flito-outlook-historial
+      tags:
+        - flito-outlook-ingesta
+      summary: GET /api/flito/outlook/historial
+      description: "`?limite=&desde=` → `RespuestaHistorialOutlook`. Una fila por correo; PII en cuerpo → `pii_access_log`. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - outlook_ingesta.conexion.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        mensajeId:
+                          type: string
+                        fecha:
+                          type: string
+                        remitente:
+                          type: string
+                        asunto:
+                          type: string
+                        pdfs:
+                          type: number
+                        resultado:
+                          type: string
+                          enum:
+                            - cargado
+                      required:
+                        - mensajeId
+                        - fecha
+                        - remitente
+                        - asunto
+                        - pdfs
+                        - resultado
+                  total:
+                    type: number
+                  limite:
+                    type: number
+                  desde:
+                    type: number
+                required:
+                  - items
+                  - total
+                  - limite
+                  - desde
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                      indices:
+                        type: array
+                        items:
+                          type: number
+                    required:
+                      - error
+                      - motivo
+                      - indices
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   /api/flito/outlook/oauth/callback:
     get:
       operationId: get-api-flito-outlook-oauth-callback

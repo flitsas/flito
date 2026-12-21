@@ -23,7 +23,8 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { outlookCallbackLimiter, outlookIniciarLimiter } from '../../shared/middleware/rateLimiter.js';
 import type {
-  ConfigGlobalOutlookDto, ErrorCallbackOutlook, RespuestaConexionOutlook, RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
+  ConfigGlobalOutlookDto, ErrorCallbackOutlook, RespuestaConexionOutlook, RespuestaHistorialOutlook,
+  RespuestaIniciarOauthOutlook, RespuestaRemitentesOutlook,
 } from '@operaciones/shared-types';
 import { OutlookEncKeyError } from './flito-outlook-ingesta.cifrado.js';
 import {
@@ -32,11 +33,12 @@ import {
 } from './flito-outlook-ingesta.errors.js';
 import { estadoEntorno, guardarConfigGlobal, obtenerConfigGlobal } from './flito-outlook-ingesta.config.js';
 import {
-  editarConexionBodySchema, guardarConfigBodySchema, guardarRemitentesBodySchema, paramsConexionSchema, queryAdminConexionesSchema, queryCallbackSchema,
+  editarConexionBodySchema, guardarConfigBodySchema, guardarRemitentesBodySchema, paramsConexionSchema,
+  queryAdminConexionesSchema, queryCallbackSchema, queryHistorialSchema,
 } from './flito-outlook-ingesta.esquemas.js';
 import {
   desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, iniciarConexion,
-  listarConexionesAdmin, listarRemitentesPropios, obtenerConexionPropia, procesarCallback,
+  listarConexionesAdmin, listarHistorialPropio, listarRemitentesPropios, obtenerConexionPropia, procesarCallback,
 } from './flito-outlook-ingesta.service.js';
 
 const router = Router();
@@ -147,6 +149,18 @@ router.put('/remitentes', exigirFuncion('outlook_ingesta.conexion.editar_propia'
   if (!body) return;
   try {
     const cuerpo: RespuestaRemitentesOutlook = { remitentes: await guardarRemitentesPropios(userId(req), body.patrones, req) };
+    res.json(cuerpo);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** `?limite=&desde=` → `RespuestaHistorialOutlook`. Una fila por correo; PII en cuerpo → `pii_access_log`. */
+router.get('/historial', exigirFuncion('outlook_ingesta.conexion.ver'), async (req: Request, res: Response, next: NextFunction) => {
+  const q = validar(queryHistorialSchema, req.query, res);
+  if (!q) return;
+  try {
+    const cuerpo: RespuestaHistorialOutlook = await listarHistorialPropio(userId(req), q.limite, q.desde, req);
     res.json(cuerpo);
   } catch (err) {
     responderError(err, res, next);
