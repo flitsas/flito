@@ -4,7 +4,8 @@
 // URL: `/flito/envios/config/:companiaId` (id numérico de empresa; ningún correo en la URL). No se preselecciona.
 // Una sola primaria a la vista: «Editar configuración» / «Configurar envíos» en lectura, «Guardar configuración» en
 // edición. Acciones por función de permiso; sin ella, el botón no existe.
-import { useEffect, useRef, useState } from 'react';
+// Bug #15200: «Eliminar programación» por tarjeta → confirmación (`ModalEliminarProgramacion`) → POST …/eliminar.
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type {
   CompaniaConfigEnvioSoportes, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
@@ -18,12 +19,13 @@ import { opcionesConEstado } from '../components/flit/opcionesConEstado';
 import { FlitCard, FlitEmpty, FlitPillButton, FlitPillGroup, flitBtnSecondary, flitInp } from '../components/flit/flitPageKit';
 import { toastError, toastOk } from '../components/flit/ToastFlito';
 import { useAuth } from '../lib/auth';
-import { envioSoportesApi } from '../lib/api';
+import { ApiError, envioSoportesApi } from '../lib/api';
 import {
   ESTADO_CONFIG, FN_ENVIOS, copyErrorEnvios, cuandoRelativo, esConflicto, esNoEncontrado, programacionesAbiertas,
 } from '../components/flito/envios/enviosUi';
 import AjustesMotorEnvios from './envios/AjustesMotorEnvios';
 import EditorConfigEnvios from './envios/EditorConfigEnvios';
+import ModalEliminarProgramacion from './envios/ModalEliminarProgramacion';
 import { HistorialConfigEnvios, LecturaConfigEnvios } from './envios/LecturaConfigEnvios';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -32,6 +34,15 @@ const barra = (ancho: string, i: number) => <div key={i} className={`kit-esquele
 type Filtro = 'todas' | 'configuradas' | 'sin';
 /** `null` = lectura; `'nueva'` = alta; string = configId a editar. */
 type ModoEdicion = null | 'nueva' | string;
+type Eliminacion = { id: string; nombre: string; boton: RefObject<HTMLButtonElement> };
+
+/** Toast de éxito de «Eliminar programación» (UX slim §2: variantes k > 1, k = 1, k = 0 y sin dato). */
+function toastEliminada(nombre: string, compania: string, k: number | undefined) {
+  const cola = typeof k !== 'number' ? 'Sus correos en cola se cancelaron.'
+    : k === 0 ? 'No tenía correos en cola.'
+      : k === 1 ? 'Se canceló 1 correo en cola.' : `Se cancelaron ${k} correos en cola.`;
+  toastOk(`Programación «${nombre}» de ${compania} eliminada. ${cola}`);
+}
 
 export default function FlitoEnviosConfig() {
   const { user, hasFuncion } = useAuth();
@@ -55,6 +66,9 @@ export default function FlitoEnviosConfig() {
   const [historial, setHistorial] = useState(false);
   const [pausarId, setPausarId] = useState<string | null>(null);
   const [pausando, setPausando] = useState(false);
+  const [eliminar, setEliminar] = useState<Eliminacion | null>(null);
+  const [eliminando, setEliminando] = useState(false);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
   const [anuncio, setAnuncio] = useState('');
   const sucio = useRef(false);
   const tituloRef = useRef<HTMLHeadingElement>(null);
@@ -67,7 +81,7 @@ export default function FlitoEnviosConfig() {
   }, [nonceLista]);
 
   useEffect(() => {
-    setEditando(null); setHistorial(false); setDatos(null); setErrorPanel(null); setPausarId(null);
+    setEditando(null); setHistorial(false); setDatos(null); setErrorPanel(null); setPausarId(null); setEliminar(null);
     if (companiaId === null) return;
     let vivo = true;
     envioSoportesApi.config(companiaId)
@@ -115,6 +129,39 @@ export default function FlitoEnviosConfig() {
       setNoncePanel((x) => x + 1);
     } finally {
       setPausando(false); setPausarId(null);
+    }
+  };
+
+  const abrirEliminar = (id: string, nombre: string, boton: RefObject<HTMLButtonElement>) => {
+    setErrorEliminar(null);
+    setEliminar({ id, nombre, boton });
+  };
+
+  const confirmarEliminar = async () => {
+    if (!datos || !eliminar) return;
+    const { id, nombre } = eliminar;
+    const compania = datos.compania.nombre;
+    setEliminando(true);
+    setErrorEliminar(null);
+    try {
+      const r = await envioSoportesApi.eliminarProgramacion(datos.compania.id, id, { versionBaseId: id });
+      setEliminar(null);
+      setDatos(r); actualizarEstadoLista(r);
+      if (programacionesAbiertas(r).length === 0) setNonceLista((x) => x + 1);
+      toastEliminada(nombre, compania, r.correosCancelados);
+      requestAnimationFrame(() => tituloRef.current?.focus());
+    } catch (e) {
+      if (esConflicto(e) || esNoEncontrado(e)) {
+        setEliminar(null);
+        setNoncePanel((x) => x + 1);
+        if (esConflicto(e)) toastError('Alguien cambió esta programación mientras tanto. Ya ves la vigente: revísala antes de eliminarla.');
+        else toastOk('Esa programación ya no estaba abierta: alguien la eliminó antes.');
+        return;
+      }
+      const red = !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
+      setErrorEliminar(red ? 'No cambió nada. Revisa tu conexión y vuelve a intentarlo.' : copyErrorEnvios(e, 'No cambió nada.'));
+    } finally {
+      setEliminando(false);
     }
   };
 
@@ -237,6 +284,7 @@ export default function FlitoEnviosConfig() {
         onNueva={() => { setEnfocarEstado(false); setEditando('nueva'); }}
         onReanudar={(configId) => { setEnfocarEstado(true); setEditando(configId); }}
         onPausar={(configId) => setPausarId(configId)}
+        onEliminar={abrirEliminar}
         onHistorial={() => {
           setHistorial(true);
           requestAnimationFrame(() => document.getElementById('historial-config-envios')?.scrollIntoView({ block: 'start' }));
@@ -316,6 +364,19 @@ export default function FlitoEnviosConfig() {
           )}
         </section>
       </div>
+
+      {eliminar && datos && (
+        <ModalEliminarProgramacion
+          nombre={eliminar.nombre}
+          compania={datos.compania.nombre}
+          unica={programacionesAbiertas(datos).length === 1}
+          eliminando={eliminando}
+          error={errorEliminar}
+          restoreFocusRef={eliminar.boton}
+          onCancelar={() => setEliminar(null)}
+          onConfirmar={confirmarEliminar}
+        />
+      )}
 
       {pausarId && datos && (
         <FlitModal title="Pausar programación" onClose={() => setPausarId(null)} cierreBloqueado={pausando}>

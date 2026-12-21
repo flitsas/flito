@@ -2,6 +2,7 @@
 // de Tarifas). Bug #15200: N programaciones por compañía; origen `organismo`; nombre opcional.
 // Única primaria: «Guardar configuración». Alta → POST …/programaciones; editar → PUT …/programaciones/:configId
 // (compat PUT /config/:id si el endpoint nuevo aún no existe). 409 = otro guardó antes.
+// «Organismos incluidos» vive en `SelectorOrganismos` (panel visible: chips + buscador + lista; UX slim Bug #15200).
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -19,13 +20,12 @@ import {
   ETIQUETA_EMPAQUETADO_ENVIO, ESTADO_CONFIG, conPunto, copyErrorEnvios, correoValido, erroresDeCampo, esConflicto, etiquetaTipo,
   hora12, listaHoras, partirCorreos,
 } from '../../components/flito/envios/enviosUi';
+import SelectorOrganismos, { type EstadoOrganismos, type OrganismoOpcion } from './SelectorOrganismos';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
 const rojo = 'text-[color:var(--kit-rojo-texto)]';
 type Uso = 'para' | 'cc' | 'no';
 type Campo = 'soportes' | 'para' | 'paraLibres' | 'ccLibres' | 'asunto' | 'horas' | 'usuario' | 'estado' | 'organismos' | 'nombre';
-
-type OrganismoOpcion = { codigo: string; nombre: string; alias: string | null; correoEnvioSoportes: string | null };
 
 const LISTA_VARS = VARIABLES_ASUNTO_ENVIO_SOPORTES.map((v) => `{${v}}`);
 const usoDe = (o: OrigenDestinatarioEnvio, para: OrigenDestinatarioEnvio[], cc: OrigenDestinatarioEnvio[]): Uso =>
@@ -109,7 +109,7 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
   const [usuarios, setUsuarios] = useState<UsuarioPruebaEnvioSoportes[] | null>(null);
   const [estadoUsuarios, setEstadoUsuarios] = useState<EstadoBuscable>('cargando');
   const [organismos, setOrganismos] = useState<OrganismoOpcion[] | null>(null);
-  const [estadoOrg, setEstadoOrg] = useState<'cargando' | 'lista' | 'error' | 'vacio'>('cargando');
+  const [estadoOrg, setEstadoOrg] = useState<EstadoOrganismos>('cargando');
   const [nonceOrg, setNonceOrg] = useState(0);
   const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState('');
@@ -162,14 +162,6 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
   const usuarioElegido = usuarios?.find((u) => u.id === usuarioId) ?? (v?.usuarioPrueba?.id === usuarioId ? v?.usuarioPrueba ?? null : null);
   const ejemplo = asunto.replace(/\{placa\}/g, 'ZZA101').replace(/\{compania\}/g, nombreCompania).replace(/\{tramite\}/g, 'FL2-48211')
     .replace(/\{tipoTramite\}/g, 'Traspaso');
-
-  const alternarOrganismo = (codigo: string) => {
-    cambiar(setOrganismosCodigos)(
-      organismosCodigos.includes(codigo)
-        ? organismosCodigos.filter((c) => c !== codigo)
-        : [...organismosCodigos, codigo],
-    );
-  };
 
   const guardar = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -347,47 +339,8 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
           {errores.para && <ErrorCampo id="error-para">{errores.para}</ErrorCampo>}
 
           {organismo !== 'no' && (
-            <div className="space-y-2" aria-describedby={describe('organismos', 'ayuda-org')}>
-              <p className="m-0 text-sm font-semibold text-[color:var(--color-text-primary)]">Organismos incluidos</p>
-              {estadoOrg === 'cargando' && (
-                <div role="status" aria-label="Cargando organismos" className="space-y-2">
-                  {[0, 1, 2].map((i) => <div key={i} className="kit-esqueleto h-8 w-full" />)}
-                </div>
-              )}
-              {estadoOrg === 'error' && (
-                <div role="alert" className="flex flex-wrap items-center gap-2">
-                  <p className={`m-0 text-sm font-semibold ${rojo}`}>No se pudo cargar la lista de organismos.</p>
-                  <button type="button" className={flitBtnSecondary} onClick={() => setNonceOrg((x) => x + 1)}>Reintentar</button>
-                </div>
-              )}
-              {estadoOrg === 'vacio' && (
-                <p className={`m-0 text-sm ${secundario}`}>No hay organismos configurados. Créalos en Tránsito → Organismos.</p>
-              )}
-              {estadoOrg === 'lista' && organismos && (
-                <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-[9px] border border-[color:var(--color-border)] p-2">
-                  {organismos.map((o) => {
-                    const etiqueta = o.alias?.trim() || o.nombre;
-                    const sinCorreo = !o.correoEnvioSoportes;
-                    return (
-                      <label key={o.codigo} className="flex min-h-9 cursor-pointer items-start gap-2 text-sm">
-                        <input type="checkbox" className="mt-1" checked={organismosCodigos.includes(o.codigo)}
-                          onChange={() => alternarOrganismo(o.codigo)} />
-                        <span className="min-w-0">
-                          <span className="font-medium">{etiqueta}</span>
-                          <span className={`block text-xs ${secundario}`}>
-                            {o.codigo}{sinCorreo ? ' · sin correo (no bloquea)' : ''}
-                          </span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-              <p id="ayuda-org" className={`m-0 text-xs ${secundario}`}>
-                Se fijan al guardar. Un organismo sin correo se omite al enviar; el manual permite escribir Para a mano.
-              </p>
-              {errores.organismos && <ErrorCampo id="error-organismos">{errores.organismos}</ErrorCampo>}
-            </div>
+            <SelectorOrganismos organismos={organismos} estado={estadoOrg} onReintentar={() => setNonceOrg((x) => x + 1)}
+              seleccion={organismosCodigos} onCambiar={cambiar(setOrganismosCodigos)} error={errores.organismos} />
           )}
 
           <div className="rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm">
