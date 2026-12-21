@@ -20,17 +20,17 @@ import { drivesProbarLimiter, drivesProcesarLimiter } from '../../shared/middlew
 import { DrivesEncKeyError } from './flito-drives-secretarias.cifrado.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveArchivoNoEncontradoError, DriveArchivoNoPdfError,
-  DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
+  DriveConexionDesactivadaError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
   DriveProcesandoError, DriveSecretariasNoConfiguradoError,
 } from './flito-drives-secretarias.errors.js';
 import {
   automaticoBodySchema, crearConexionBodySchema, editarConexionBodySchema, paramsArchivoSchema, paramsConexionSchema,
-  procesarBodySchema, queryArchivosSchema, queryHistorialSchema, resolverEnlaceBodySchema,
+  procesarBodySchema, queryArchivosSchema, queryConexionesSchema, queryHistorialSchema, resolverEnlaceBodySchema,
 } from './flito-drives-secretarias.esquemas.js';
 import { procesarArchivoManual } from './flito-drives-secretarias.manual.js';
 import {
-  configurarAutomatico, crearConexion, editarConexion, listarArchivosConexion, listarConexiones, listarHistorial,
-  obtenerDetalleArchivo, probarConexion, resolverEnlaceDeConexion, resolverEnlaceLibre,
+  configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarArchivosConexion, listarConexiones,
+  listarHistorial, obtenerDetalleArchivo, probarConexion, reactivarConexion, resolverEnlaceDeConexion, resolverEnlaceLibre,
 } from './flito-drives-secretarias.service.js';
 
 const router = Router();
@@ -48,6 +48,7 @@ function responderError(err: unknown, res: Response, next: NextFunction): void {
   if (res.headersSent) { next(err); return; }
   if (err instanceof DriveConexionNoEncontradaError) { res.status(404).json({ error: err.message, motivo: 'CONEXION_NO_ENCONTRADA' }); return; }
   if (err instanceof DriveArchivoNoEncontradoError) { res.status(404).json({ error: err.message, motivo: 'ARCHIVO_NO_ENCONTRADO' }); return; }
+  if (err instanceof DriveConexionDesactivadaError) { res.status(409).json({ error: err.message, motivo: 'CONEXION_DESACTIVADA' }); return; }
   if (err instanceof DriveConexionDuplicadaError) { res.status(409).json({ error: err.message, motivo: 'CONEXION_DUPLICADA' }); return; }
   if (err instanceof DriveDatosInvalidosError) { res.status(400).json({ error: err.message, campos: err.campos }); return; }
   if (err instanceof DriveArchivoNoPdfError) { res.status(400).json({ error: err.message, motivo: 'ARCHIVO_NO_PDF' }); return; }
@@ -70,10 +71,12 @@ function validar<T extends z.ZodType>(esquema: T, valor: unknown, res: Response)
   return undefined;
 }
 
-/** `RespuestaConexionesDrive`: el catálogo, sin secretos. */
-router.get('/conexiones', exigirFuncion('drives_secretarias.conexion.ver'), async (_req: Request, res: Response, next: NextFunction) => {
+/** `RespuestaConexionesDrive`: el catálogo, sin secretos. Query `incluirDesactivadas=1` opcional. */
+router.get('/conexiones', exigirFuncion('drives_secretarias.conexion.ver'), async (req: Request, res: Response, next: NextFunction) => {
+  const q = validar(queryConexionesSchema, req.query, res);
+  if (!q) return;
   try {
-    res.json(await listarConexiones());
+    res.json(await listarConexiones(q.incluirDesactivadas === true));
   } catch (err) {
     responderError(err, res, next);
   }
@@ -204,6 +207,28 @@ router.patch('/conexiones/:id/automatico', exigirFuncion('drives_secretarias.con
   if (!body) return;
   try {
     res.json(await configurarAutomatico(p.id, body, userId(req), req));
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** Soft-delete: saca la conexión del catálogo; historial se conserva. `audit()`. */
+router.post('/conexiones/:id/desactivar', exigirFuncion('drives_secretarias.conexion.gestionar'), async (req: Request, res: Response, next: NextFunction) => {
+  const p = validar(paramsConexionSchema, req.params, res);
+  if (!p) return;
+  try {
+    res.json(await desactivarConexion(p.id, userId(req), req));
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/** Reactiva una conexión `desactivada`. `audit()`. 409 si la carpeta ya está activa en otra fila. */
+router.post('/conexiones/:id/reactivar', exigirFuncion('drives_secretarias.conexion.gestionar'), async (req: Request, res: Response, next: NextFunction) => {
+  const p = validar(paramsConexionSchema, req.params, res);
+  if (!p) return;
+  try {
+    res.json(await reactivarConexion(p.id, userId(req), req));
   } catch (err) {
     responderError(err, res, next);
   }

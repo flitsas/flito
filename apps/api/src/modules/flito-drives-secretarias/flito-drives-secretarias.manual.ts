@@ -11,7 +11,7 @@ import { audit } from '../../shared/middleware/audit.js';
 import { crearAdaptador } from './flito-drives-secretarias.adapters.js';
 import { contextoDeRequest } from './flito-drives-secretarias.contexto.js';
 import { buscarMeta, esErrorDeAcceso, procesarArchivoDeConexion } from './flito-drives-secretarias.procesar.js';
-import { cargarFila } from './flito-drives-secretarias.service.js';
+import { cargarFilaActiva } from './flito-drives-secretarias.service.js';
 
 /**
  * `POST /conexiones/:id/procesar` → `DriveProcesarResultadoDto`. Manual; reproceso permitido aunque ya esté `completado` (el
@@ -20,7 +20,7 @@ import { cargarFila } from './flito-drives-secretarias.service.js';
  * `audit()` sin nombres de archivo.
  */
 export async function procesarArchivoManual(id: string, body: ProcesarArchivoDriveBody, req: Request): Promise<DriveProcesarResultadoDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   const adaptador = await crearAdaptador(fila);
   const ctx = await contextoDeRequest(req);
   try {

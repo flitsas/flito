@@ -13,9 +13,12 @@ const BASE = '/flito/drives-secretarias';
 const id = (conexionId: string) => `${BASE}/conexiones/${encodeURIComponent(conexionId)}`;
 
 export const drivesSecretariasApi = {
-  conexiones: () => api.get<RespuestaConexionesDrive>(`${BASE}/conexiones`),
+  conexiones: (incluirDesactivadas = false) =>
+    api.get<RespuestaConexionesDrive>(`${BASE}/conexiones${incluirDesactivadas ? '?incluirDesactivadas=1' : ''}`),
   crear: (body: CrearConexionDriveBody) => api.post<DriveConexionDto>(`${BASE}/conexiones`, body),
   editar: (conexionId: string, body: EditarConexionDriveBody) => api.patch<DriveConexionDto>(id(conexionId), body),
+  desactivar: (conexionId: string) => api.post<DriveConexionDto>(`${id(conexionId)}/desactivar`, {}),
+  reactivar: (conexionId: string) => api.post<DriveConexionDto>(`${id(conexionId)}/reactivar`, {}),
   /**
    * OneDrive, antes de guardar: URL → site/drive/item.
    * Con `credenciales` (alta propias) el backend resuelve con esa app; sin ellas, identidad FLITO.
