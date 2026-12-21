@@ -14,10 +14,16 @@
  *   ≤ 15 MiB, cabecera real `%PDF-`). La lista vacía ya no frena la lectura: se llama a Graph y `last_poll_at` avanza como siempre
  *   (la migración 0389 llevó a «ahora» el `last_poll_at` de las conexiones que no tenían lista, para no traer el correo acumulado).
  *   Lo que no cumple se ignora; no genera fila en la cola.
- * RN-OUT-9 · Idempotencia: `(conexion, mensaje Graph, adjunto)` es único en `flito_outlook_mensajes_procesados`; se consulta ANTES de
- *   descargar y se escribe DESPUÉS de persistir (`ON CONFLICT DO NOTHING`). Qué quedó persistido se decide mirando `flito_soportes` por
- *   hash tras `cargarLote` (no por nombres de archivo): lo que no quedó, no se marca y se reintenta. Un PDF ya cargado por cualquier
+ * RN-OUT-9 · Idempotencia de CARGADOS y RECHAZADOS: `(conexion, mensaje Graph, adjunto)` es único en `flito_outlook_mensajes_procesados`;
+ *   se consulta ANTES de descargar y se escribe DESPUÉS de entregar (`ON CONFLICT DO NOTHING`). Qué quedó persistido se decide mirando
+ *   `flito_soportes` por hash tras `cargarLote` (no por nombres de archivo) → `resultado = 'cargado'`. Un PDF ya cargado por cualquier
  *   puerta lo cubre el dedup propio de `cargarLote` (queda marcado aquí también, para no descargarlo otra vez).
+ *   El rechazo POR EL DOCUMENTO es DEFINITIVO (0392): lo que `cargarLote` devuelve en `fallidos` con un motivo del documento
+ *   ({@link RECHAZOS_DEL_DOCUMENTO}: no admitido, más de 150 páginas, dañado o cifrado, sobrepeso) y el candidato cuyos bytes no pasan
+ *   `esPdfValido` (sin `%PDF-` o sobre el tope) se marcan `resultado = 'rechazado'` con su motivo (copy fijo, sin PII ni nombre de
+ *   archivo) y no se reintentan nunca: el correo aparece en el historial y no se descarga en cada latido. Cada fallido se asocia a
+ *   su adjunto por el nombre de archivo, único dentro del envío ({@link nombresUnicos}). Lo que no se puede asociar no se marca.
+ *   Lo que NO quedó persistido por otra causa (NO_GUARDADO, excepción) no se marca y se reintenta (RN-OUT-12).
  * RN-OUT-10 · Lotes: un mensaje con más de 5 PDF nuevos se entrega en varios `loteId` (`cargarLote` topa 5 por envío).
  * RN-OUT-11 · Actor: el dueño del buzón (`users`). Si está inactivo o borrado, la conexión se pausa (`usuario_inactivo`) sin llamar a Graph.
  * RN-OUT-12 · Resultado por conexión: éxito → `last_poll_at` = INICIO de su lectura y `last_error_code` nulo (si los topes cortaron la
@@ -44,8 +50,8 @@ import {
   cifrarRefreshToken, descifrarRefreshToken, OutlookEncKeyError, type PaqueteOutlook,
 } from './flito-outlook-ingesta.cifrado.js';
 import {
-  descargarAdjunto, esAdjuntoPdfCandidato, esPdfValido, GraphIngestaError, listarAdjuntos, listarMensajes, refrescarTokens,
-  type AdjuntoGraph, type MensajeGraph,
+  descargarAdjunto, esAdjuntoPdfCandidato, esPdfValido, GraphIngestaError, listarAdjuntos, listarMensajes, MAX_BYTES_ADJUNTO,
+  refrescarTokens, type AdjuntoGraph, type MensajeGraph,
 } from './flito-outlook-ingesta.graph.js';
 import { configOutlook } from './flito-outlook-ingesta.oauth.js';
 import { OutlookNoConfiguradoError } from './flito-outlook-ingesta.errors.js';
@@ -67,6 +73,12 @@ export const PDFS_POR_LOTE = 5;
 export const MAX_CONEXIONES_POR_TICK = 100;
 /** Pasado este tiempo desde que arrancó el latido no se empieza otra conexión ni otro mensaje (el candado vive 15 min). */
 export const PRESUPUESTO_TICK_MS = 10 * 60_000;
+/** Motivo del rechazo de un candidato cuyos bytes no empiezan por `%PDF-` (RN-OUT-9). Sobre el tope, `DETALLE_FALLIDO.PESO`. */
+export const MOTIVO_NO_ES_PDF = 'No es un PDF válido';
+/** Motivos de `cargarLote` que rechazan el DOCUMENTO (definitivos, RN-OUT-9). `NO_GUARDADO` NO está: es S3/BD y se reintenta. */
+export const RECHAZOS_DEL_DOCUMENTO: ReadonlySet<string> = new Set<string>([
+  DETALLE_FALLIDO.NO_ADMITIDO, DETALLE_FALLIDO.DEMASIADAS_PAGINAS, DETALLE_FALLIDO.DANADO, DETALLE_FALLIDO.PESO,
+]);
 
 export interface ConexionDue {
   id: string;
@@ -116,6 +128,20 @@ export const repoIngesta = {
   ): Promise<void> {
     await db.insert(flitoOutlookMensajesProcesados).values({
       conexionId, graphMessageId: mensajeId, attachmentId: adjuntoId, contentHash, loteId, comprobanteIds,
+      correoRemitente: meta?.remitente || null,
+      correoAsunto: meta?.asunto || null,
+    }).onConflictDoNothing({
+      target: [flitoOutlookMensajesProcesados.conexionId, flitoOutlookMensajesProcesados.graphMessageId, flitoOutlookMensajesProcesados.attachmentId],
+    });
+  },
+  /** Rechazo DEFINITIVO por el documento (RN-OUT-9, 0392): sin comprobantes; `loteId` nulo si ni llegó a `cargarLote`. */
+  async marcarRechazado(
+    conexionId: string, mensajeId: string, adjuntoId: string, contentHash: string, loteId: string | null, motivo: string,
+    meta?: { remitente: string; asunto: string },
+  ): Promise<void> {
+    await db.insert(flitoOutlookMensajesProcesados).values({
+      conexionId, graphMessageId: mensajeId, attachmentId: adjuntoId, contentHash, loteId, comprobanteIds: null,
+      resultado: 'rechazado', motivo: motivo.slice(0, 120),
       correoRemitente: meta?.remitente || null,
       correoAsunto: meta?.asunto || null,
     }).onConflictDoNothing({
@@ -181,6 +207,23 @@ export function nombreSeguro(nombre: string, indice: number): string {
   return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
 }
 
+/**
+ * Nombres únicos dentro de un envío (sin distinguir mayúsculas), en el mismo orden: `cargarLote` informa cada fallido por su
+ * nombre de archivo, y dos adjuntos llamados igual serían ambiguos. El repetido lleva ` (n)` antes de `.pdf`, sin pasar de 120.
+ */
+export function nombresUnicos(nombres: readonly string[]): string[] {
+  const usados = new Set<string>();
+  return nombres.map((nombre) => {
+    let candidato = nombre;
+    for (let k = 2; usados.has(candidato.toLowerCase()); k++) {
+      const sufijo = ` (${k}).pdf`;
+      candidato = `${nombre.replace(/\.pdf$/i, '').slice(0, 120 - sufijo.length)}${sufijo}`;
+    }
+    usados.add(candidato.toLowerCase());
+    return candidato;
+  });
+}
+
 const sha256 = (b: Buffer): string => crypto.createHash('sha256').update(b).digest('hex');
 const trozos = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const nombreDe = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
@@ -192,55 +235,86 @@ export interface ResultadoConexion {
   desenlace: DesenlaceConexion;
   codigo: string | null;
   mensajes: number;
-  /** PDF nuevos entregados a `cargarLote` y confirmados como persistidos. */
+  /** PDF nuevos entregados a `cargarLote` y confirmados como persistidos (`cargado`). */
   adjuntos: number;
+  /** PDF rechazados por el documento y marcados `rechazado` en esta lectura (RN-OUT-9; no se reintentan). */
+  rechazados: number;
 }
 
 interface PdfPorEntregar { adjunto: AdjuntoGraph; nombre: string; buffer: Buffer; hash: string }
+interface Entregados { cargados: number; rechazados: number }
 
-/** Entrega un envío (≤5 PDF de un mensaje) y marca como procesados SOLO los que quedaron persistidos. */
+const metaDe = (m: MensajeGraph) => ({ remitente: m.remitente ?? '', asunto: m.asunto });
+
+/**
+ * Entrega un envío (≤5 PDF de un mensaje). Marca `cargado` lo que quedó persistido y `rechazado` lo que `cargarLote` rechazó por
+ * el documento (RN-OUT-9); lo demás no se marca. NO_GUARDADO o una excepción frenan el avance (RN-OUT-12) DESPUÉS de marcar.
+ */
 async function entregarLote(
   c: ConexionDue, m: MensajeGraph, pdfs: PdfPorEntregar[], ctx: ComprobanteCtx,
-): Promise<number> {
+): Promise<Entregados> {
   const loteId = crypto.randomUUID();
-  const archivos: ArchivoCargado[] = pdfs.map((p) => ({ originalname: p.nombre, mimetype: 'application/pdf', buffer: p.buffer, size: p.buffer.length }));
+  const nombres = nombresUnicos(pdfs.map((p) => p.nombre));
+  const porNombre = new Map(pdfs.map((p, i) => [nombres[i]!, p]));
+  const archivos: ArchivoCargado[] = pdfs.map((p, i) => ({ originalname: nombres[i]!, mimetype: 'application/pdf', buffer: p.buffer, size: p.buffer.length }));
   let fallo: unknown = null;
   let sinGuardar = false;
+  /** id de adjunto → motivo del rechazo por el documento. */
+  const rechazos = new Map<string, string>();
   try {
     const res = await cargarLote(archivos, loteId, ctx, { origenCarga: 'correo', correoRemitente: m.remitente ?? '', correoAsunto: m.asunto });
     sinGuardar = res.fallidos.some((f) => f.detalle === DETALLE_FALLIDO.NO_GUARDADO);
+    for (const f of res.fallidos) {
+      if (!RECHAZOS_DEL_DOCUMENTO.has(f.detalle)) continue;
+      const p = porNombre.get(f.archivo);
+      if (p) rechazos.set(p.adjunto.id, f.detalle);
+      else log.warn({ conexionId: c.id, loteId }, 'rechazo de cargarLote sin adjunto asociable: no se marca y se reintenta');
+    }
   } catch (e) {
     fallo = e;
   }
   // Se mira la BD aunque `cargarLote` haya lanzado: lo que alcanzó a persistir se marca; lo demás, no (RN-OUT-9).
   const persistidos = await repoIngesta.persistidosPorHash([...new Set(pdfs.map((p) => p.hash))]);
-  let marcados = 0;
+  const r: Entregados = { cargados: 0, rechazados: 0 };
   for (const p of pdfs) {
     const ids = persistidos.get(p.hash);
-    if (!ids) continue;
-    await repoIngesta.marcarProcesado(c.id, m.id, p.adjunto.id, p.hash, loteId, ids, {
-      remitente: m.remitente ?? '',
-      asunto: m.asunto,
-    });
-    marcados++;
+    if (ids) {
+      await repoIngesta.marcarProcesado(c.id, m.id, p.adjunto.id, p.hash, loteId, ids, metaDe(m));
+      r.cargados++;
+      continue;
+    }
+    const motivo = rechazos.get(p.adjunto.id);
+    if (!motivo) continue;
+    await repoIngesta.marcarRechazado(c.id, m.id, p.adjunto.id, p.hash, loteId, motivo, metaDe(m));
+    r.rechazados++;
   }
   if (fallo) throw new GraphIngestaError('TRANSITORIO', `carga_${nombreDe(fallo)}`.slice(0, 40));
   if (sinGuardar) throw new GraphIngestaError('TRANSITORIO', 'no_guardado');
-  return marcados;
+  return r;
 }
 
-/** Descarga y valida los PDF candidatos de un mensaje (los ya procesados ni se descargan). */
-async function pdfsNuevos(c: ConexionDue, m: MensajeGraph, token: string): Promise<PdfPorEntregar[]> {
+/**
+ * Descarga y valida los PDF candidatos de un mensaje (los ya procesados ni se descargan). Un candidato cuyos bytes no pasan
+ * `esPdfValido` se marca `rechazado` aquí mismo (RN-OUT-9) y no llega a `cargarLote`. Sin bytes (`null`) no se marca: se reintenta.
+ */
+async function pdfsNuevos(c: ConexionDue, m: MensajeGraph, token: string): Promise<{ pdfs: PdfPorEntregar[]; rechazados: number }> {
   const candidatos = (await listarAdjuntos(token, m.id)).filter(esAdjuntoPdfCandidato);
-  if (candidatos.length === 0) return [];
+  if (candidatos.length === 0) return { pdfs: [], rechazados: 0 };
   const hechos = await repoIngesta.adjuntosProcesados(c.id, m.id);
   const salida: PdfPorEntregar[] = [];
+  let rechazados = 0;
   for (const [i, adjunto] of candidatos.filter((a) => !hechos.has(a.id)).entries()) {
     const buffer = await descargarAdjunto(token, m.id, adjunto.id);
-    if (!buffer || !esPdfValido(buffer)) continue;
+    if (!buffer) continue;
+    if (!esPdfValido(buffer)) {
+      const motivo = buffer.length > MAX_BYTES_ADJUNTO ? DETALLE_FALLIDO.PESO : MOTIVO_NO_ES_PDF;
+      await repoIngesta.marcarRechazado(c.id, m.id, adjunto.id, sha256(buffer), null, motivo, metaDe(m));
+      rechazados++;
+      continue;
+    }
     salida.push({ adjunto, nombre: nombreSeguro(adjunto.nombre, i), buffer, hash: sha256(buffer) });
   }
-  return salida;
+  return { pdfs: salida, rechazados };
 }
 
 async function accessTokenDe(c: ConexionDue, userId: number): Promise<string> {
@@ -263,7 +337,7 @@ async function accessTokenDe(c: ConexionDue, userId: number): Promise<string> {
 
 /** Lee e ingiere UNA conexión. Nunca lanza: todo desenlace es un {@link ResultadoConexion}. */
 export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: number = inicio.getTime() + PRESUPUESTO_TICK_MS): Promise<ResultadoConexion> {
-  const r: ResultadoConexion = { desenlace: 'ok', codigo: null, mensajes: 0, adjuntos: 0 };
+  const r: ResultadoConexion = { desenlace: 'ok', codigo: null, mensajes: 0, adjuntos: 0, rechazados: 0 };
   try {
     const dueno = await repoIngesta.usuario(c.usuarioId);
     if (!dueno?.activo) {
@@ -290,7 +364,12 @@ export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: 
       r.mensajes++;
       if (m.tieneAdjuntos && remitentePermitido(m.remitente, patrones)) {
         const nuevos = await pdfsNuevos(c, m, token);
-        for (const grupo of trozos(nuevos, PDFS_POR_LOTE)) r.adjuntos += await entregarLote(c, m, grupo, ctx);
+        r.rechazados += nuevos.rechazados;
+        for (const grupo of trozos(nuevos.pdfs, PDFS_POR_LOTE)) {
+          const e = await entregarLote(c, m, grupo, ctx);
+          r.adjuntos += e.cargados;
+          r.rechazados += e.rechazados;
+        }
       }
       ultimoTratado = m.recibidoEn;
     }
@@ -305,6 +384,7 @@ export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: 
       avance = hasta && (!c.lastPollAt || hasta > c.lastPollAt) ? hasta : null;
     }
     await repoIngesta.marcarExito(c, avance);
+    if (r.rechazados > 0) log.info({ conexionId: c.id, rechazados: r.rechazados }, 'PDF rechazados por el documento: marcados sin reintento');
     return r;
   } catch (e) {
     if (e instanceof GraphIngestaError && e.clase === 'AUTH_REVOCADA') {

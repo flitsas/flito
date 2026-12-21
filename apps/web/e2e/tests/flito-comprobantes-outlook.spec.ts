@@ -137,6 +137,30 @@ test.describe('Épica #15147 · Comprobantes desde Outlook', () => {
     await expect(page.getByText('invalid_grant')).toHaveCount(0); // el código crudo no se muestra
   });
 
+  test('historial: chip por resultado (cargado/rechazado/parcial) y motivo visible bajo el chip (mata: tono fijo en éxito / motivo solo en tooltip)', async ({ page }) => {
+    await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
+    const fila = (mensajeId: string, resultado: string, pdfs: number, motivos: string[]) => ({
+      mensajeId, fecha: '2026-12-21T14:36:00.000Z', remitente: 'ops@demo.example', asunto: `Comprobante ${mensajeId}`, pdfs, resultado, motivos,
+    });
+    const items = [
+      fila('m1', 'cargado', 2, []),
+      fila('m2', 'rechazado', 1, ['El archivo está dañado o cifrado']),
+      fila('m3', 'parcial', 3, ['Pesa más de 15 MB', 'No es un PDF válido']),
+    ];
+    // Registrada después de mockOutlook: Playwright resuelve primero la última ruta que coincide.
+    await page.route(/\/api\/flito\/outlook\/historial(\?|$)/, (route) => route.fulfill(json({ items, total: items.length, limite: 20, desde: 0 })));
+    await page.goto(RUTA);
+    const tabla = page.getByRole('region', { name: 'Historial de correos procesados desde Outlook' });
+    const filaDe = (asunto: string) => tabla.getByRole('row').filter({ hasText: asunto });
+    await expect(filaDe('Comprobante m1').locator('[data-flit-chip]')).toHaveAttribute('data-tono', 'ok');
+    await expect(filaDe('Comprobante m2').locator('[data-flit-chip]')).toHaveAttribute('data-tono', 'danger');
+    await expect(filaDe('Comprobante m3').locator('[data-flit-chip]')).toHaveAttribute('data-tono', 'warn');
+    await expect(filaDe('Comprobante m1').getByRole('list', { name: 'Motivo del rechazo' })).toHaveCount(0);
+    await expect(filaDe('Comprobante m2').getByRole('listitem')).toHaveText(['El archivo está dañado o cifrado']);
+    await expect(filaDe('Comprobante m3').getByRole('listitem')).toHaveText(['Pesa más de 15 MB', 'No es un PDF válido']);
+    await expect(filaDe('Comprobante m3').getByText('No es un PDF válido')).toBeVisible();
+  });
+
   test('retorno ?conectado=1: toast y la query se limpia; ?error=: aviso con Conectar (mata: query que queda en la URL)', async ({ page }) => {
     await mockOutlook(page, conexion(), remitentes('ops@demo.example'));
     await page.goto(`${RUTA}?conectado=1`);

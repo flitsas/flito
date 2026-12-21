@@ -22,7 +22,7 @@ import {
   HISTORICO_OUTLOOK_DIAS,
   type ConexionAdminOutlookDto, type ConexionOutlookDto, type EditarConexionOutlookBody, type ErrorCallbackOutlook,
   type EstadoConexionOutlook, type HistorialCorreoOutlookDto, type RemitenteOutlookDto,
-  type RespuestaAdminConexionesOutlook, type RespuestaHistorialOutlook,
+  type RespuestaAdminConexionesOutlook, type RespuestaHistorialOutlook, type ResultadoCorreoOutlook,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoOutlookConexiones, flitoOutlookMensajesProcesados, flitoOutlookRemitentes, users } from '../../db/schema.js';
@@ -253,6 +253,8 @@ export async function listarHistorialPropio(userId: number, limite: number, desd
       remitente: sql<string | null>`max(${m.correoRemitente})`.as('remitente'),
       asunto: sql<string | null>`max(${m.correoAsunto})`.as('asunto'),
       pdfs: sql<number>`count(*)::int`.as('pdfs'),
+      rechazados: sql<number>`(count(*) filter (where ${m.resultado} = 'rechazado'))::int`.as('rechazados'),
+      motivos: sql<unknown>`jsonb_agg(distinct ${m.motivo} order by ${m.motivo}) filter (where ${m.motivo} is not null)`.as('motivos'),
     })
     .from(m)
     .where(eq(m.conexionId, conexion.id))
@@ -271,13 +273,46 @@ export async function listarHistorialPropio(userId: number, limite: number, desd
     });
   }
 
-  const items: HistorialCorreoOutlookDto[] = filas.map((f) => ({
+  const items = filas.map(itemHistorialOutlook);
+  return { items, total: Number(total), limite, desde };
+}
+
+/** Fila agrupada por correo tal como la devuelve la consulta del historial. */
+export interface FilaHistorialOutlook {
+  mensajeId: string;
+  fecha: Date | string;
+  remitente: string | null;
+  asunto: string | null;
+  /** Total de adjuntos registrados del correo (cargados + rechazados). */
+  pdfs: number | string;
+  rechazados: number | string;
+  /** `jsonb_agg` de los motivos distintos (array, o `null` sin rechazos). */
+  motivos: unknown;
+}
+
+/** `cargado` si no hubo rechazos, `rechazado` si todos lo fueron, `parcial` si hay de ambos. */
+export function resultadoCorreoOutlook(pdfs: number, rechazados: number): ResultadoCorreoOutlook {
+  if (rechazados <= 0) return 'cargado';
+  return rechazados >= pdfs ? 'rechazado' : 'parcial';
+}
+
+const motivosDe = (v: unknown): string[] => {
+  const lista = typeof v === 'string' ? (JSON.parse(v) as unknown) : v;
+  if (!Array.isArray(lista)) return [];
+  return [...new Set(lista.filter((x): x is string => typeof x === 'string' && x.trim() !== ''))].sort();
+};
+
+/** Fila agrupada → DTO del historial (RN-OUT-9: cargados y rechazados). */
+export function itemHistorialOutlook(f: FilaHistorialOutlook): HistorialCorreoOutlookDto {
+  const pdfs = Number(f.pdfs) || 0;
+  const rechazados = Number(f.rechazados) || 0;
+  return {
     mensajeId: f.mensajeId,
     fecha: (f.fecha instanceof Date ? f.fecha : new Date(f.fecha)).toISOString(),
     remitente: f.remitente?.trim() || '',
     asunto: f.asunto?.trim() || '',
-    pdfs: Number(f.pdfs) || 0,
-    resultado: 'cargado',
-  }));
-  return { items, total: Number(total), limite, desde };
+    pdfs,
+    resultado: resultadoCorreoOutlook(pdfs, rechazados),
+    motivos: rechazados > 0 ? motivosDe(f.motivos) : [],
+  };
 }

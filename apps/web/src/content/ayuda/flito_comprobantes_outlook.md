@@ -10,6 +10,8 @@ palabras_clave:
   - ID de aplicación
   - historial
   - correos procesados
+  - rechazado
+  - PDF cifrado
 consultas:
   - cómo conecto mi Outlook a comprobantes
   - por qué no entran PDF por correo
@@ -19,7 +21,9 @@ consultas:
   - por qué no puedo pulsar Conectar Outlook
   - dónde configuro la aplicación de Outlook
   - dónde veo los correos que ya se procesaron
-version: 1.3
+  - por qué un correo dice rechazado
+  - qué hago con un PDF cifrado o dañado
+version: 1.4
 fecha: 2026-12-21
 ---
 ## Qué es
@@ -79,9 +83,17 @@ Solo la ve quien tenga la función **Configurar Outlook para toda la instalació
 
 1. En **Desde Outlook**, el bloque **Correos procesados** lista fecha (día y hora), remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).
    Si el remitente o el asunto dicen **Sin dato**, ese correo se procesó antes de que FLITO empezara a guardar esos datos (antes del 21 de diciembre de 2026). El PDF sí entró a la cola.
+   El **Resultado** dice **Cargado** si todos los PDF del correo entraron a la cola, **Rechazado** si ninguno entró y **Parcial** si entraron unos y otros no. En **Rechazado** y **Parcial**, debajo del chip se lee el motivo (por ejemplo «El archivo está dañado o cifrado» o «Pesa más de 15 MB»).
 2. Para trabajar los documentos, vaya a **Comprobantes** (Financiera) o use **Ver cola de comprobantes**.
 3. Filtre por origen **Correo** si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip **Correo**.
 4. Asocie o aplique igual que un comprobante cargado a mano.
+
+### Si un correo sale Rechazado o Parcial
+
+1. Lea el motivo debajo del chip. Los PDF rechazados **no** entran a la cola de comprobantes.
+2. Abra el correo en Outlook y revise el PDF: que abra, que no pida contraseña y que no supere el tamaño o las páginas que dice el motivo.
+3. Si es un SOAT u otro comprobante **cifrado** o con restricciones, pida al remitente una copia sin contraseña ni restricciones, o consiga el documento por otra vía y súbalo con **Cargar comprobantes**.
+4. Si el PDF es muy pesado o muy largo, pártalo o redúzcalo y cárguelo a mano.
 
 ### Si la conexión se pausa
 
@@ -105,6 +117,9 @@ Solo la ve quien tenga la función **Configurar Outlook para toda la instalació
 | Pausada | Chip **Pausada** y aviso naranja | **Reconectar Outlook**, **Desconectar**, editar config |
 | Guardando cambios | Botón **Guardar** tras editar | Guarde o cancele |
 | Sin configurar el ambiente | Aviso y **Conectar Outlook** deshabilitado | Pida a un administrador completar la configuración |
+| Correo **Cargado** | Chip verde en **Correos procesados** | Trabaje los PDF en **Comprobantes** |
+| Correo **Rechazado** | Chip rojo y el motivo debajo | Revise el PDF; si está cifrado, pida una copia sin restricciones o cárguelo a mano |
+| Correo **Parcial** | Chip naranja y el motivo de los PDF que no entraron | Los que entraron ya están en la cola; resuelva los rechazados como en **Rechazado** |
 
 En la cola de **Comprobantes**, si su Outlook está pausado, puede ver un aviso compacto con **Reconectar**.
 
@@ -116,3 +131,4 @@ En la cola de **Comprobantes**, si su Outlook está pausado, puede ver un aviso 
 - No conecta un buzón compartido de la organización: cada usuario conecta el suyo.
 - No sustituye la carga manual: sigue pudiendo usar **Cargar comprobantes**.
 - No envía correos (el envío de soportes es otra pantalla).
+- No abre PDF cifrados ni con contraseña: un PDF rechazado no entra a la cola; cárguelo usted por otra vía.
