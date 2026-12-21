@@ -8,6 +8,7 @@
 //   · I-M3 avanzar last_poll_at ante un TRANSITORIO                   → «TRANSITORIO no pausa ni avanza».
 //   · I-M4 reintentar una conexión pausada                            → «AUTH_REVOCADA pausa» + pg «conexionesDue».
 //   · I-M5 re-cifrar la rotación con el mismo aad_nonce                → «rotación del refresh token».
+//   · I-M6 no marcar el rechazo por el documento (o marcar NO_GUARDADO) → «rechazos definitivos por el documento (0392)».
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConexionDue } from '../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.ingesta.js';
@@ -36,8 +37,13 @@ vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.graph.
 
 const carga = vi.hoisted(() => ({ cargarLote: vi.fn() }));
 vi.mock('../../../src/modules/flito-comprobantes/flito-comprobantes.carga.js', () => ({
-  cargarLote: carga.cargarLote, DETALLE_FALLIDO: { NO_GUARDADO: 'No se pudo guardar el archivo' },
+  cargarLote: carga.cargarLote,
+  DETALLE_FALLIDO: {
+    NO_ADMITIDO: 'No es PDF ni imagen admitida', DEMASIADAS_PAGINAS: 'PDF de más de 150 páginas: pártelo',
+    DANADO: 'El archivo está dañado o cifrado', PESO: 'Pesa más de 15 MB', NO_GUARDADO: 'No se pudo guardar el archivo',
+  },
 }));
+const DANADO = 'El archivo está dañado o cifrado';
 
 const { env } = await import('../../../src/config/env.js');
 const I = await import('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.ingesta.js');
@@ -61,7 +67,7 @@ interface Estado {
   conexiones: ConexionDue[];
   usuario: I.UsuarioDueno | null;
   patrones: string[];
-  procesados: Map<string, { hash: string; loteId: string; ids: string[] }>; // `${msg}|${adj}`
+  procesados: Map<string, { hash: string; loteId: string | null; ids: string[] | null; resultado: 'cargado' | 'rechazado'; motivo: string | null; remitente?: string }>; // `${msg}|${adj}`
   persistidos: Map<string, string[]>; // hash → comprobante ids (flito_soportes)
   exitos: { id: string; lastPollAt: Date | null }[];
   pausas: { id: string; codigo: string }[];
@@ -78,7 +84,11 @@ function instalarRepo(): void {
     new Set([...st.procesados.keys()].filter((k) => k.startsWith(`${m}|`)).map((k) => k.split('|')[1]!)));
   vi.spyOn(I.repoIngesta, 'marcarProcesado').mockImplementation(async (_c, m, a, hash, loteId, ids) => {
     const k = `${m}|${a}`;
-    if (!st.procesados.has(k)) st.procesados.set(k, { hash, loteId, ids });
+    if (!st.procesados.has(k)) st.procesados.set(k, { hash, loteId, ids, resultado: 'cargado', motivo: null });
+  });
+  vi.spyOn(I.repoIngesta, 'marcarRechazado').mockImplementation(async (_c, m, a, hash, loteId, motivo, meta) => {
+    const k = `${m}|${a}`;
+    if (!st.procesados.has(k)) st.procesados.set(k, { hash, loteId, ids: null, resultado: 'rechazado', motivo, remitente: meta?.remitente });
   });
   vi.spyOn(I.repoIngesta, 'persistidosPorHash').mockImplementation(async (hashes) =>
     new Map(hashes.filter((h) => st.persistidos.has(h)).map((h) => [h, st.persistidos.get(h)!])));
@@ -88,12 +98,14 @@ function instalarRepo(): void {
 }
 
 /** `cargarLote` falso: persiste cada archivo (hash → comprobantes) salvo los que `fallar` rechace; el resto, a su estilo. */
-function cargarFalso(opts: { lanzarEn?: number; noGuardar?: (i: number) => boolean } = {}): void {
-  carga.cargarLote.mockImplementation(async (archivos: { buffer: Buffer }[]) => {
-    const res = { aplicados: [], pendientes: [], duplicados: [], fallidos: [] as { detalle: string }[], documentos: 0 };
+function cargarFalso(opts: { lanzarEn?: number; noGuardar?: (i: number) => boolean; rechazar?: (a: { buffer: Buffer }) => string | null } = {}): void {
+  carga.cargarLote.mockImplementation(async (archivos: { originalname: string; buffer: Buffer }[]) => {
+    const res = { aplicados: [], pendientes: [], duplicados: [], fallidos: [] as { archivo?: string; detalle: string }[], documentos: 0 };
     for (const [i, a] of archivos.entries()) {
       if (opts.lanzarEn === i) throw new Error('boom: contenido reservado');
-      if (opts.noGuardar?.(i)) { res.fallidos.push({ detalle: 'No se pudo guardar el archivo' }); continue; }
+      if (opts.noGuardar?.(i)) { res.fallidos.push({ archivo: a.originalname, detalle: 'No se pudo guardar el archivo' }); continue; }
+      const rechazo = opts.rechazar?.(a);
+      if (rechazo) { res.fallidos.push({ archivo: a.originalname, detalle: rechazo }); continue; }
       st.persistidos.set(sha(a.buffer), [`c-${++nComp}`]);
       res.documentos++;
     }
@@ -231,7 +243,10 @@ describe('filtro de remitentes y PDF-only', () => {
     expect(g.adjuntos).toHaveBeenCalledTimes(1); // m0 no tiene adjuntos: ni se consulta
     expect(g.descargar.mock.calls.map((c) => c[2])).toEqual(['falso', 'bueno']); // img/item/gordo ni se descargan
     expect(carga.cargarLote.mock.calls[0]![0]).toHaveLength(1);
-    expect([...st.procesados.keys()]).toEqual(['m1|bueno']);
+    // La cabecera falsa NO llega a cargarLote pero queda marcada `rechazado` (0392): no se descarga en cada latido.
+    expect([...st.procesados.keys()]).toEqual(['m1|falso', 'm1|bueno']);
+    expect(st.procesados.get('m1|falso')).toMatchObject({ resultado: 'rechazado', motivo: I.MOTIVO_NO_ES_PDF, ids: null });
+    expect(r.rechazados).toBe(1);
   });
 
   it('mensaje con solo adjuntos no PDF: cero llamadas a cargarLote', async () => {
@@ -295,6 +310,95 @@ describe('idempotencia (RN-OUT-9) y lotes (RN-OUT-10)', () => {
     expect(carga.cargarLote.mock.calls.map((c) => c[0].length)).toEqual([5, 2]);
     expect(carga.cargarLote.mock.calls[0]![1]).not.toBe(carga.cargarLote.mock.calls[1]![1]);
     expect(st.procesados.size).toBe(7);
+  });
+});
+
+describe('rechazos definitivos por el documento (RN-OUT-9, 0392)', () => {
+  const esDanado = (a: { buffer: Buffer }) => (a.buffer.toString('latin1').includes('cifrado') ? DANADO : null);
+
+  it('I-M6 · DANADO → `rechazado` con su motivo y sin PII; el siguiente latido no lo descarga ni lo entrega otra vez', async () => {
+    cargarFalso({ rechazar: esDanado });
+    graphCon([mensaje('m1')], { m1: [adj('soat')] }, { soat: pdf('cifrado') });
+    const r = await ing(conexion(), INICIO);
+    expect(r).toMatchObject({ desenlace: 'ok', adjuntos: 0, rechazados: 1 });
+    expect(st.procesados.get('m1|soat')).toEqual({
+      hash: sha(pdf('cifrado')), loteId: expect.stringMatching(/^[0-9a-f-]{36}$/), ids: null, resultado: 'rechazado', motivo: DANADO,
+      remitente: REMITENTE,
+    });
+    expect(st.exitos).toHaveLength(1); // el rechazo no frena el avance
+    g.descargar.mockClear(); carga.cargarLote.mockClear();
+    expect(await ing(conexion(), INICIO)).toMatchObject({ desenlace: 'ok', adjuntos: 0, rechazados: 0 });
+    expect(g.descargar).not.toHaveBeenCalled();
+    expect(carga.cargarLote).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['NO_ADMITIDO', 'No es PDF ni imagen admitida'], ['DEMASIADAS_PAGINAS', 'PDF de más de 150 páginas: pártelo'], ['PESO', 'Pesa más de 15 MB'],
+  ])('%s también es definitivo', async (_k, detalle) => {
+    cargarFalso({ rechazar: () => detalle });
+    graphCon([mensaje('m1')], { m1: [adj('a1')] }, { a1: pdf('uno') });
+    expect(await ing(conexion(), INICIO)).toMatchObject({ desenlace: 'ok', rechazados: 1 });
+    expect(st.procesados.get('m1|a1')).toMatchObject({ resultado: 'rechazado', motivo: detalle });
+  });
+
+  it('correo mixto: 1 cargado + 1 rechazado en el mismo envío → cada uno con su resultado', async () => {
+    cargarFalso({ rechazar: esDanado });
+    graphCon([mensaje('m1')], { m1: [adj('bueno'), adj('malo')] }, { bueno: pdf('real'), malo: pdf('cifrado') });
+    const r = await ing(conexion(), INICIO);
+    expect(r).toMatchObject({ desenlace: 'ok', adjuntos: 1, rechazados: 1 });
+    expect(st.procesados.get('m1|bueno')).toMatchObject({ resultado: 'cargado', motivo: null, ids: ['c-1'] });
+    expect(st.procesados.get('m1|malo')).toMatchObject({ resultado: 'rechazado', motivo: DANADO, ids: null });
+  });
+
+  it('dos adjuntos con el MISMO nombre: cada fallido se asocia a su adjunto (nombres únicos en el envío)', async () => {
+    cargarFalso({ rechazar: esDanado });
+    graphCon([mensaje('m1')], { m1: [adj('a1', { nombre: 'SOAT.pdf' }), adj('a2', { nombre: 'soat.pdf' })] }, { a1: pdf('real'), a2: pdf('cifrado') });
+    await ing(conexion(), INICIO);
+    expect(carga.cargarLote.mock.calls[0]![0].map((a: { originalname: string }) => a.originalname)).toEqual(['SOAT.pdf', 'soat (2).pdf']);
+    expect(st.procesados.get('m1|a1')).toMatchObject({ resultado: 'cargado' });
+    expect(st.procesados.get('m1|a2')).toMatchObject({ resultado: 'rechazado', motivo: DANADO });
+  });
+
+  it('un fallido del documento que no se puede asociar a un adjunto no se marca (se reintenta)', async () => {
+    carga.cargarLote.mockImplementation(async () => ({
+      aplicados: [], pendientes: [], duplicados: [], fallidos: [{ archivo: 'otro.pdf', detalle: DANADO }], documentos: 0,
+    }));
+    graphCon([mensaje('m1')], { m1: [adj('a1')] }, { a1: pdf('uno') });
+    expect(await ing(conexion(), INICIO)).toMatchObject({ desenlace: 'ok', rechazados: 0 });
+    expect(st.procesados.size).toBe(0);
+  });
+
+  it('bytes sin `%PDF-` → `rechazado` «No es un PDF válido»; bytes sobre el tope → «Pesa más de 15 MB»; ninguno llega a cargarLote', async () => {
+    const gordo = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(MAX_BYTES_ADJUNTO)]);
+    graphCon([mensaje('m1')], { m1: [adj('html'), adj('gordo')] }, { html: Buffer.from('<html>hola</html>'), gordo });
+    const r = await ing(conexion(), INICIO);
+    expect(r).toMatchObject({ desenlace: 'ok', adjuntos: 0, rechazados: 2 });
+    expect(carga.cargarLote).not.toHaveBeenCalled();
+    expect(st.procesados.get('m1|html')).toMatchObject({ resultado: 'rechazado', motivo: 'No es un PDF válido', loteId: null, hash: sha(Buffer.from('<html>hola</html>')) });
+    expect(st.procesados.get('m1|gordo')).toMatchObject({ resultado: 'rechazado', motivo: 'Pesa más de 15 MB', loteId: null });
+  });
+
+  it('regresión: NO_GUARDADO junto a un DANADO → el DANADO queda rechazado, el NO_GUARDADO NO se marca y la conexión no avanza', async () => {
+    cargarFalso({ noGuardar: (i) => i === 0, rechazar: esDanado });
+    graphCon([mensaje('m1')], { m1: [adj('a1'), adj('a2')] }, { a1: pdf('uno'), a2: pdf('cifrado') });
+    const r = await ing(conexion(), INICIO);
+    expect(r).toMatchObject({ desenlace: 'transitorio', codigo: 'no_guardado' });
+    expect([...st.procesados.keys()]).toEqual(['m1|a2']);
+    expect(st.procesados.get('m1|a2')).toMatchObject({ resultado: 'rechazado' });
+    expect(st.exitos).toEqual([]);
+    // Reintento: solo se descarga y entrega a1.
+    cargarFalso({ rechazar: esDanado });
+    g.descargar.mockClear(); carga.cargarLote.mockClear();
+    expect(await ing(conexion(), INICIO)).toMatchObject({ desenlace: 'ok', adjuntos: 1 });
+    expect(g.descargar.mock.calls.map((c) => c[2])).toEqual(['a1']);
+  });
+
+  it('nombresUnicos: sin distinguir mayúsculas, en orden y sin pasar de 120', () => {
+    expect(I.nombresUnicos(['a.pdf', 'A.pdf', 'a.pdf', 'a (2).pdf'])).toEqual(['a.pdf', 'A (2).pdf', 'a (3).pdf', 'a (2) (2).pdf']);
+    const largo = `${'x'.repeat(116)}.pdf`;
+    const [, otro] = I.nombresUnicos([largo, largo]);
+    expect(otro).toHaveLength(120);
+    expect(otro).toMatch(/ \(2\)\.pdf$/);
   });
 });
 

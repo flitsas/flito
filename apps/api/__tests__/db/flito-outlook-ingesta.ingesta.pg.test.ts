@@ -3,7 +3,8 @@
 //   (a) qué conexiones «tocan»: activa y sin lectura o con el intervalo vencido; una pausada NUNCA (no se reintenta hasta reconectar);
 //   (b) la idempotencia real: el UNIQUE (conexión, mensaje, adjunto) + ON CONFLICT DO NOTHING no duplica;
 //   (c) `persistidosPorHash`: qué hash quedó persistido y con qué comprobantes;
-//   (d) las escrituras de resultado atadas al `aad_nonce` (un reconectar a mitad de lectura no se pisa).
+//   (d) las escrituras de resultado atadas al `aad_nonce` (un reconectar a mitad de lectura no se pisa);
+//   (e) 0392: el rechazo por el documento se registra (`resultado`/`motivo` con sus CHECK) y el historial lo agrupa por correo.
 // Datos sintéticos; Graph, Entra y el almacenamiento no intervienen.
 import { describe, expect, it, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -18,10 +19,17 @@ vi.mock('../../src/db/client.js', () => ({
 }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/modules/flito-comprobantes/flito-comprobantes.carga.js', () => ({
-  cargarLote: vi.fn(), DETALLE_FALLIDO: { NO_GUARDADO: 'No se pudo guardar el archivo' },
+  cargarLote: vi.fn(),
+  DETALLE_FALLIDO: {
+    NO_ADMITIDO: 'No es PDF ni imagen admitida', DEMASIADAS_PAGINAS: 'PDF de más de 150 páginas: pártelo',
+    DANADO: 'El archivo está dañado o cifrado', PESO: 'Pesa más de 15 MB', NO_GUARDADO: 'No se pudo guardar el archivo',
+  },
 }));
+const pii = vi.hoisted(() => vi.fn());
+vi.mock('../../src/shared/pii-audit.js', () => ({ logPiiAccess: pii }));
 
 const { repoIngesta } = await import('../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.ingesta.js');
+const { listarHistorialPropio } = await import('../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.service.js');
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
@@ -167,6 +175,57 @@ describe.skipIf(!URL_BASE)('ingesta de Outlook: consultas reales (RN-OUT-7/9/12)
       const c = await conexion(tx, activo);
       await tx`INSERT INTO flito_outlook_remitentes (conexion_id, patron, creado_por_id) VALUES (${c.id}, 'ana@prueba.test', ${activo}), (${c.id}, '@prueba.test', ${activo})`;
       expect((await repoIngesta.patrones(c.id)).sort()).toEqual(['@prueba.test', 'ana@prueba.test']);
+    });
+  });
+
+  it('marcarRechazado (0392): fila `rechazado` con motivo y sin comprobantes; no pisa un `cargado`; los CHECK exigen motivo solo si rechaza', async () => {
+    await conMundo(async (tx) => {
+      const c = await conexion(tx, await usuario(tx));
+      const lote = '5e1f0c1a-0c6e-4d3a-9d0e-2b6f7a1c9e12';
+      await repoIngesta.marcarProcesado(c.id, 'AAMk-1', 'att-1', HASH_A, lote, ['c1']);
+      await repoIngesta.marcarRechazado(c.id, 'AAMk-1', 'att-1', HASH_A, lote, 'El archivo está dañado o cifrado'); // ya cargado: no pisa
+      await repoIngesta.marcarRechazado(c.id, 'AAMk-1', 'att-2', HASH_B, null, 'No es un PDF válido', { remitente: 'ana@prueba.test', asunto: 'SOAT' });
+      const filas = await tx`SELECT attachment_id, resultado, motivo, comprobante_ids, lote_id, correo_remitente
+        FROM flito_outlook_mensajes_procesados WHERE conexion_id = ${c.id} ORDER BY attachment_id`;
+      expect(filas.map((f) => [f.attachment_id, f.resultado, f.motivo, f.comprobante_ids, f.lote_id, f.correo_remitente])).toEqual([
+        ['att-1', 'cargado', null, ['c1'], lote, null],
+        ['att-2', 'rechazado', 'No es un PDF válido', null, null, 'ana@prueba.test'],
+      ]);
+      expect([...(await repoIngesta.adjuntosProcesados(c.id, 'AAMk-1'))].sort()).toEqual(['att-1', 'att-2']);
+      await tx`SAVEPOINT ck`;
+      await expect(tx`INSERT INTO flito_outlook_mensajes_procesados (conexion_id, graph_message_id, attachment_id, content_hash, resultado)
+        VALUES (${c.id}, 'AAMk-2', 'att-1', ${HASH_C}, 'rechazado')`).rejects.toThrow(/ck_flito_outlook_mensajes_procesados_motivo/);
+      await tx`ROLLBACK TO SAVEPOINT ck`;
+      await expect(tx`INSERT INTO flito_outlook_mensajes_procesados (conexion_id, graph_message_id, attachment_id, content_hash, motivo)
+        VALUES (${c.id}, 'AAMk-2', 'att-1', ${HASH_C}, 'x')`).rejects.toThrow(/ck_flito_outlook_mensajes_procesados_motivo/);
+      await tx`ROLLBACK TO SAVEPOINT ck`;
+      await expect(tx`INSERT INTO flito_outlook_mensajes_procesados (conexion_id, graph_message_id, attachment_id, content_hash, resultado)
+        VALUES (${c.id}, 'AAMk-2', 'att-1', ${HASH_C}, 'otro')`).rejects.toThrow(/ck_flito_outlook_mensajes_procesados_resultado/);
+      await tx`ROLLBACK TO SAVEPOINT ck`;
+    });
+  });
+
+  it('historial (0392): por correo `cargado` / `rechazado` / `parcial`, `pdfs` = total y `motivos` distintos y ordenados', async () => {
+    await conMundo(async (tx) => {
+      const userId = await usuario(tx);
+      const c = await conexion(tx, userId);
+      const lote = '5e1f0c1a-0c6e-4d3a-9d0e-2b6f7a1c9e13';
+      const meta = { remitente: 'ana@prueba.test', asunto: 'SOAT' };
+      await repoIngesta.marcarProcesado(c.id, 'M-cargado', 'a1', HASH_A, lote, ['c1'], meta);
+      await repoIngesta.marcarRechazado(c.id, 'M-rechazado', 'a1', HASH_B, lote, 'El archivo está dañado o cifrado', meta);
+      await repoIngesta.marcarRechazado(c.id, 'M-rechazado', 'a2', HASH_C, null, 'No es un PDF válido', meta);
+      await repoIngesta.marcarRechazado(c.id, 'M-rechazado', 'a3', HASH_C, null, 'No es un PDF válido', meta);
+      await repoIngesta.marcarProcesado(c.id, 'M-parcial', 'a1', HASH_A, lote, ['c2'], meta);
+      await repoIngesta.marcarRechazado(c.id, 'M-parcial', 'a2', HASH_B, lote, 'El archivo está dañado o cifrado', meta);
+      const r = await listarHistorialPropio(userId, 25, 0, {} as never);
+      expect(r.total).toBe(3);
+      const por = Object.fromEntries(r.items.map((i) => [i.mensajeId, { pdfs: i.pdfs, resultado: i.resultado, motivos: i.motivos }]));
+      expect(por).toEqual({
+        'M-cargado': { pdfs: 1, resultado: 'cargado', motivos: [] },
+        'M-rechazado': { pdfs: 3, resultado: 'rechazado', motivos: ['El archivo está dañado o cifrado', 'No es un PDF válido'] },
+        'M-parcial': { pdfs: 2, resultado: 'parcial', motivos: ['El archivo está dañado o cifrado'] },
+      });
+      expect(pii).toHaveBeenCalled();
     });
   });
 });
