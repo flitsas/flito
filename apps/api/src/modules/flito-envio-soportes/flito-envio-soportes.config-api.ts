@@ -5,13 +5,15 @@
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type {
   CampoConfigEnvioSoportes, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
-  ConfigEnvioSoportesDto, EstadoConfigEnvioSoportes, HistorialConfigEnvioSoportesRespuesta, PersonaRefEnvioSoportes,
+  ConfigEnvioSoportesDto, EliminarProgramacionEnvioSoportesRespuesta, EstadoConfigEnvioSoportes,
+  HistorialConfigEnvioSoportesRespuesta, PersonaRefEnvioSoportes,
   UsuarioPruebaEnvioSoportes, UsuariosPruebaEnvioSoportesRespuesta,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { clients, organismosTransitoConfig, users } from '../../db/schema.js';
 import {
-  configAbiertaPorId, configsAbiertas, fijarConfigEnvioSoportes, historialConfig, horasDeConfig, tiposDeConfig,
+  configAbiertaPorId, configsAbiertas, eliminarProgramacionEnvioSoportes, fijarConfigEnvioSoportes, historialConfig,
+  horasDeConfig, tiposDeConfig,
   type ConfigEnvioSoportes, type DatosConfigEnvioSoportes,
 } from './flito-envio-soportes.config.js';
 import { filasDe } from './flito-envio-soportes.elegibilidad.js';
@@ -62,6 +64,7 @@ export function aConfigDto(c: ConfigEnvioSoportes, gente: Map<number, PersonaCon
     vigenteHasta: iso(c.vigenteHasta),
     fijadoPor: ref(c.fijadoPorId != null ? gente.get(c.fijadoPorId) : undefined),
     cerradoPor: ref(c.cerradoPorId != null ? gente.get(c.cerradoPorId) : undefined),
+    motivoCierre: c.motivoCierre ?? null,
   };
 }
 
@@ -236,6 +239,19 @@ export async function cambiarEstadoConfig(entrada: {
     });
   }
   return leerConfigCompania(entrada.companiaId, entrada.ahora);
+}
+
+/**
+ * POST /config/:companiaId/programaciones/:configId/eliminar — cierra la línea sin sucesora y cancela su cola.
+ * Devuelve la config de la compañía ya sin ella + cuántos correos en cola se cancelaron.
+ */
+export async function eliminarProgramacionCompania(entrada: {
+  companiaId: number; configId: string; versionBaseId: string; userId: number; ahora?: Date;
+}): Promise<EliminarProgramacionEnvioSoportesRespuesta & { lineaId: string; cerradaId: string }> {
+  await compania(entrada.companiaId);
+  const r = await eliminarProgramacionEnvioSoportes(entrada);
+  const config = await leerConfigCompania(entrada.companiaId, entrada.ahora);
+  return { ...config, correosCancelados: r.correosCancelados, lineaId: r.lineaId, cerradaId: r.cerradaId };
 }
 
 const mismoConjunto = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined): boolean => {

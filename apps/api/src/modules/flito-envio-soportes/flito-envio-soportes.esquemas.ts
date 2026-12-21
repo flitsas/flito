@@ -133,6 +133,11 @@ export const bodyCambiarEstado = z.object({
   estado: z.enum(ESTADOS_CONFIG_ENVIO_SOPORTES),
 }).strict();
 
+/** Body de «Eliminar programación»: la abierta sobre la que se decidió (409 si la línea ya tiene otra). */
+export const bodyEliminarProgramacion = z.object({
+  versionBaseId: uuid,
+}).strict();
+
 export const queryHistorial = z.object({
   limite: z.coerce.number().int().min(1).max(100).optional(),
   /** Bug #15200: filtrar historial por línea de programación. */

@@ -15,6 +15,8 @@
 //   POST /config/:companiaId/programaciones `CrearProgramacionEnvioSoportesBody` → 200 (Bug #15200)
 //   PUT  /config/:companiaId/programaciones/:configId `GuardarConfigEnvioSoportesBody` → 200 (editar línea)
 //   POST /config/:companiaId/estado `CambiarEstadoConfigEnvioSoportesBody` → 200 (anclar a configId de la línea)
+//   POST /config/:companiaId/programaciones/:configId/eliminar `EliminarProgramacionEnvioSoportesBody`
+//                                 → 200 `EliminarProgramacionEnvioSoportesRespuesta` (cierra sin sucesora + cancela su cola)
 //   GET  /config/:companiaId/historial?limite≤100&lineaId? → 200 `HistorialConfigEnvioSoportesRespuesta` (PII → log)
 //   GET  /companias/:companiaId/correos → 200 `CorreosCompaniaEnvioSoportesRespuesta` (ficha del cliente; PII → log)
 //   PUT  /companias/:companiaId/correos `GuardarCorreosCompaniaEnvioSoportesBody` → 200 idem (historial del cliente)
@@ -228,7 +230,15 @@ export interface ConfigEnvioSoportesDto {
   vigenteHasta: string | null;
   fijadoPor: PersonaRefEnvioSoportes | null;
   cerradoPor: PersonaRefEnvioSoportes | null;
+  /**
+   * Bug #15200: `eliminada` = la cerró «Eliminar programación» (historial: «Hasta» = fecha de eliminación y
+   * «Qué cambió» = «Eliminada»). `null` = abierta, o cerrada porque se guardó una versión nueva.
+   */
+  motivoCierre: MotivoCierreConfigEnvioSoportes | null;
 }
+
+/** Motivo de cierre de una versión de la config (hoy solo la eliminación lo marca). */
+export type MotivoCierreConfigEnvioSoportes = 'eliminada';
 
 export interface ConfigCompaniaEnvioSoportesRespuesta {
   compania: { id: number; nombre: string };
@@ -278,6 +288,24 @@ export interface CambiarEstadoConfigEnvioSoportesBody {
   versionBaseId: string;
   estado: EstadoConfigEnvioSoportes;
 }
+
+/**
+ * Body de `POST /config/:companiaId/programaciones/:configId/eliminar`. `:configId` = una versión de la línea (la que
+ * ve la pantalla); `versionBaseId` = id de la versión ABIERTA sobre la que se decidió eliminar. Si la línea ya tiene
+ * otra abierta → 409 `conflicto`; si ya no tiene ninguna (eliminada antes) o no existe → 404 `no_encontrado`.
+ */
+export interface EliminarProgramacionEnvioSoportesBody {
+  versionBaseId: string;
+}
+
+/** Respuesta de eliminar: la config de la compañía ya sin esa programación + correos en cola cancelados. */
+export interface EliminarProgramacionEnvioSoportesRespuesta extends ConfigCompaniaEnvioSoportesRespuesta {
+  /** Filas del outbox pendientes de ESA programación (cualquier versión de la línea) que pasaron a cancelado. */
+  correosCancelados: number;
+}
+
+/** `ultimo_resultado` del outbox con que quedan los correos cancelados al eliminar la programación. */
+export const CODIGO_CANCELADO_PROGRAMACION_ELIMINADA = 'programacion_eliminada';
 
 export type CampoConfigEnvioSoportes =
   | 'estado' | 'tiposSoporte' | 'horas' | 'para' | 'cc' | 'asuntoPlantilla' | 'empaquetadoManualDefecto'

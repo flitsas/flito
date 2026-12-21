@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useId, type KeyboardEvent } from 'react';
 import { ORGANISMOS_TRANSITO, getOrganismoByCodigo } from '@operaciones/shared-types';
 
-function normalizeSearch(s: string): string {
+export function normalizeSearch(s: string): string {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
