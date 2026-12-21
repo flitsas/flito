@@ -1,13 +1,16 @@
 // Épica #15149 (ADR-0067, bloque 2) — adaptador de Google Drive: filtro PDF, carpeta de la fila, credenciales propias en vez de la
 // global, comprobación de que el archivo cuelga de la carpeta, traducción de errores SIN filtrar el mensaje del proveedor ni secretos,
 // reintento acotado y `probar`. `services/googleDrive.js` se sustituye: no hay red ni credenciales reales.
+// D14 (subcarpetas): `listarHijos` pagina con `pageToken`, separa carpetas y descarta atajos / `vnd.google-apps.*`; la guarda de
+// `metaArchivo`/`descargar` es por la carpeta indicada, sin papelera ni nativos de Google.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const g = vi.hoisted(() => ({
-  listFiles: vi.fn(), downloadFile: vi.fn(), getFileMeta: vi.fn(), crearCliente: vi.fn(),
+  listFiles: vi.fn(), downloadFile: vi.fn(), getFileMeta: vi.fn(), crearCliente: vi.fn(), listarHijosPagina: vi.fn(), metaArchivoCompleta: vi.fn(),
 }));
 vi.mock('../../../src/services/googleDrive.js', () => ({
   listFiles: g.listFiles, downloadFile: g.downloadFile, getFileMeta: g.getFileMeta, crearClienteDriveConCredenciales: g.crearCliente,
+  listarHijosPagina: g.listarHijosPagina, metaArchivoCompleta: g.metaArchivoCompleta,
 }));
 
 import { env } from '../../../src/config/env.js';
@@ -88,23 +91,63 @@ describe('identidad: global o propia', () => {
   });
 });
 
-describe('descargar', () => {
-  it('baja el archivo si cuelga de la carpeta de la conexión', async () => {
-    g.getFileMeta.mockResolvedValueOnce({ id: 'F1', name: 'a.pdf', mimeType: 'application/pdf', size: '10', parents: ['CARPETA'] });
+describe('listarHijos (D14)', () => {
+  it('pagina con pageToken, separa subcarpetas y PDF, y descarta atajos y nativos de Google aunque se llamen «.pdf»', async () => {
+    g.listarHijosPagina
+      .mockResolvedValueOnce({ files: [archivo('1', 'a.pdf'), archivo('C1', '2026', 'application/vnd.google-apps.folder')], nextPageToken: 'T2' })
+      .mockResolvedValueOnce({
+        files: [
+          archivo('2', 'atajo.pdf', 'application/vnd.google-apps.shortcut'), archivo('3', 'doc.pdf', 'application/vnd.google-apps.document'),
+          archivo('4', 'b.PDF', 'application/octet-stream', { modifiedTime: '2035-04-01T10:00:00Z' }),
+        ],
+        nextPageToken: null,
+      });
+    const r = await (await crearAdaptador(fila())).listarHijos('SUB', { maxElementos: 2000 });
+    expect(g.listarHijosPagina).toHaveBeenNthCalledWith(1, 'SUB', { pageToken: undefined, pageSize: 1000 });
+    expect(g.listarHijosPagina).toHaveBeenNthCalledWith(2, 'SUB', { pageToken: 'T2', pageSize: 1000 });
+    expect(r.pdfs.map((a) => a.fileId)).toEqual(['4', '1']); // más recientes primero
+    expect(r.carpetas).toEqual([{ carpetaId: 'C1', nombre: '2026', modificadoEn: '2035-03-01T10:00:00Z' }]);
+    expect(r).toMatchObject({ truncado: false, paginas: 2, fueraDeRaiz: false });
+  });
+  it('al llegar al tope de elementos con más páginas pendientes → truncado', async () => {
+    g.listarHijosPagina.mockResolvedValue({ files: Array.from({ length: 1000 }, (_, i) => archivo(String(i), `${i}.pdf`)), nextPageToken: 'MAS' });
+    const r = await (await crearAdaptador(fila())).listarHijos('SUB', { maxElementos: 2000 });
+    expect(g.listarHijosPagina).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ truncado: true, paginas: 2 });
+  });
+});
+
+describe('metaArchivo / descargar (guarda por carpeta)', () => {
+  const meta = (extra: Record<string, unknown> = {}) => ({
+    id: 'F1', name: 'a.pdf', mimeType: 'application/pdf', size: '10', parents: ['SUB'], modifiedTime: '2035-03-01T10:00:00Z',
+    lastModifyingUser: { displayName: 'Ana' }, ...extra,
+  });
+  it('baja el archivo si cuelga de la carpeta indicada y devuelve su meta (autor y fecha sin listar)', async () => {
+    g.metaArchivoCompleta.mockResolvedValueOnce(meta());
     g.downloadFile.mockResolvedValueOnce({ buffer: Buffer.from('%PDF-1'), name: 'a.pdf', mimeType: 'application/pdf' });
-    const d = await (await crearAdaptador(fila())).descargar('F1');
+    const d = await (await crearAdaptador(fila())).descargar('F1', 'SUB');
     expect(d.nombre).toBe('a.pdf');
     expect(d.buffer.toString()).toBe('%PDF-1');
+    expect(d.meta).toMatchObject({ fileId: 'F1', modificadoPor: 'Ana', modificadoEn: '2035-03-01T10:00:00Z' });
+    expect(g.listFiles).not.toHaveBeenCalled();
   });
-  it('un fileId de OTRA carpeta no se baja (carpeta_no_encontrada) y no se llega a descargar', async () => {
-    g.getFileMeta.mockResolvedValueOnce({ id: 'F2', name: 'ajeno.pdf', mimeType: 'application/pdf', parents: ['OTRA'] });
-    const e = await (await crearAdaptador(fila())).descargar('F2').catch((x) => x);
+  it.each([
+    ['otro padre', { parents: ['OTRA'] }],
+    ['en la papelera', { trashed: true }],
+    ['un atajo', { mimeType: 'application/vnd.google-apps.shortcut' }],
+  ])('%s → carpeta_no_encontrada y no se descarga', async (_n, extra) => {
+    g.metaArchivoCompleta.mockResolvedValueOnce(meta(extra));
+    const e = await (await crearAdaptador(fila())).descargar('F1', 'SUB').catch((x) => x);
     expect([e.name, e.codigo]).toEqual(['DriveAccesoDenegadoError', 'carpeta_no_encontrada']);
     expect(g.downloadFile).not.toHaveBeenCalled();
   });
+  it('metaArchivo rechaza un archivo de otra carpeta aunque exista', async () => {
+    g.metaArchivoCompleta.mockResolvedValueOnce(meta({ parents: ['CARPETA'] }));
+    expect((await (await crearAdaptador(fila())).metaArchivo('F1', 'SUB').catch((x) => x)).codigo).toBe('carpeta_no_encontrada');
+  });
   it('un archivo por encima del tope → DriveArchivoDemasiadoGrandeError sin descargarlo', async () => {
-    g.getFileMeta.mockResolvedValueOnce({ id: 'F3', name: 'g.pdf', mimeType: 'application/pdf', size: String(MAX_BYTES_PDF + 1), parents: ['CARPETA'] });
-    await expect((await crearAdaptador(fila())).descargar('F3')).rejects.toBeInstanceOf(DriveArchivoDemasiadoGrandeError);
+    g.metaArchivoCompleta.mockResolvedValueOnce(meta({ size: String(MAX_BYTES_PDF + 1) }));
+    await expect((await crearAdaptador(fila())).descargar('F1', 'SUB')).rejects.toBeInstanceOf(DriveArchivoDemasiadoGrandeError);
     expect(g.downloadFile).not.toHaveBeenCalled();
   });
 });

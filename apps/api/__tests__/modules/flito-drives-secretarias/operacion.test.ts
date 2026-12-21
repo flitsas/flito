@@ -15,7 +15,8 @@ const h = vi.hoisted(() => {
   };
   const sacar = (cola: unknown[]) => cadena(cola.length > 0 ? cola.shift() : []);
   const db = { select: vi.fn(() => sacar(colas.select)), update: vi.fn(() => sacar(colas.update)), insert: vi.fn(() => cadena([])) };
-  return { colas, llamadas, db, audit: vi.fn(), pii: vi.fn(), crear: vi.fn(), resolver: vi.fn(), procesarDeConexion: vi.fn(), ctx: vi.fn(), meta: vi.fn() };
+  return { colas, llamadas, db, audit: vi.fn(), pii: vi.fn(), crear: vi.fn(), resolver: vi.fn(), procesarDeConexion: vi.fn(), ctx: vi.fn(), meta: vi.fn(),
+    raiz: vi.fn(), filaCarpeta: vi.fn(), cadena: vi.fn() };
 });
 
 vi.mock('../../../src/db/client.js', () => ({ db: h.db }));
@@ -27,12 +28,16 @@ vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.
   credencialesDeConexionOnedrive: () => ({ tenantId: 'tp', clientId: 'cp', clientSecret: 'sp' }),
 }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.procesar.js', () => ({
-  procesarArchivoDeConexion: h.procesarDeConexion, buscarMeta: h.meta, esErrorDeAcceso: (e: unknown) => (e as Error)?.name === 'DriveAccesoDenegadoError',
+  procesarArchivoDeConexion: h.procesarDeConexion, esErrorDeAcceso: (e: unknown) => (e as Error)?.name === 'DriveAccesoDenegadoError',
+}));
+vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.carpetas.js', () => ({
+  asegurarRaiz: h.raiz, filaDeCarpeta: h.filaCarpeta, cadenaDeCarpeta: h.cadena,
+  rutaDeCadena: (c: Array<{ nombre: string }>) => (c.length <= 1 ? null : c.map((e) => e.nombre).join(' › ')),
 }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.contexto.js', () => ({ contextoDeRequest: h.ctx }));
 
 import {
-  DriveAccesoDenegadoError, DriveDatosInvalidosError, DriveProcesandoError, DriveSecretariasNoConfiguradoError,
+  DriveAccesoDenegadoError, DriveCarpetaNoEncontradaError, DriveDatosInvalidosError, DriveProcesandoError, DriveSecretariasNoConfiguradoError,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import { procesarArchivoManual } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js';
 import {
@@ -53,7 +58,7 @@ const adaptador = (extra: Record<string, unknown> = {}) => ({ listarPdfs: vi.fn(
 
 beforeEach(() => {
   h.colas.select.length = 0; h.colas.update.length = 0; h.llamadas.set.length = 0;
-  for (const f of [h.db.select, h.db.update, h.audit, h.pii, h.crear, h.resolver, h.procesarDeConexion, h.ctx, h.meta]) f.mockReset();
+  for (const f of [h.db.select, h.db.update, h.audit, h.pii, h.crear, h.resolver, h.procesarDeConexion, h.ctx, h.meta, h.raiz, h.filaCarpeta, h.cadena]) f.mockReset();
   h.db.select.mockImplementation(() => { const c = h.colas.select; return ({ from: () => ({ where: () => ({ limit: async () => (c.length ? c.shift() : []), then: (ok: (v: unknown) => unknown) => Promise.resolve(c.length ? c.shift() : []).then(ok) }) }) }); });
   h.db.update.mockImplementation(() => ({ set: (v: Record<string, unknown>) => { h.llamadas.set.push(v); return { where: async () => undefined }; } }));
 });
@@ -167,15 +172,31 @@ describe('procesarArchivoManual', () => {
     h.colas.select.push([fila()]);
     h.crear.mockResolvedValue(adaptador());
     h.ctx.mockResolvedValue(ctx);
-    h.meta.mockResolvedValue(meta('F1'));
+    h.raiz.mockResolvedValue({ id: 'R0', proveedorCarpetaId: 'carpetaG', profundidad: 0, rutaProveedor: null });
   });
-  it('procesa con el contexto del usuario, el concepto pedido y la meta del listado; audita SIN nombres de archivo; no expone el detalle de derechos', async () => {
+  it('procesa con el contexto del usuario y el concepto pedido desde la RAÍZ (sin listar la carpeta); audita SIN nombres de archivo; no expone el detalle de derechos', async () => {
     h.procesarDeConexion.mockResolvedValue({ archivoId: 'A1', estado: 'completado', clasificacion: 'derechos', numTramites: 3, derechos: { secreto: 1 } });
     const r = await procesarArchivoManual(ID, { fileId: 'F1', concepto: 'derechos' }, req);
     expect(r).toEqual({ archivoId: 'A1', estado: 'completado', clasificacion: 'derechos', numTramites: 3 });
-    expect(h.procesarDeConexion).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'F1', { ctx, concepto: 'derechos', meta: meta('F1') });
+    expect(h.procesarDeConexion).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'F1', {
+      ctx, concepto: 'derechos', carpeta: { proveedorId: 'carpetaG', id: 'R0', ruta: null },
+    });
+    expect(h.filaCarpeta).not.toHaveBeenCalled();
     expect(h.audit).toHaveBeenCalledWith(req, expect.objectContaining({ resource: 'flito_drive_archivos_procesados', resourceId: 'A1' }));
     expect(JSON.stringify(h.audit.mock.calls)).not.toContain('F1.pdf');
+  });
+  it('con `carpetaId`: procesa desde ESA carpeta del registro (id del proveedor para la guarda, ruta para el ledger)', async () => {
+    h.filaCarpeta.mockResolvedValue({ id: 'CARP-1', proveedorCarpetaId: 'P-SUB', profundidad: 1 });
+    h.cadena.mockResolvedValue([{ id: 'R0', nombre: 'Raíz' }, { id: 'CARP-1', nombre: '2026' }]);
+    h.procesarDeConexion.mockResolvedValue({ archivoId: 'A1', estado: 'completado', clasificacion: 'derechos', numTramites: 1 });
+    await procesarArchivoManual(ID, { fileId: 'F1', carpetaId: 'c0a8f4f0-6f0a-4a39-9d5c-6f2a8c1b7e22' }, req);
+    expect(h.filaCarpeta).toHaveBeenCalledWith(ID, 'c0a8f4f0-6f0a-4a39-9d5c-6f2a8c1b7e22');
+    expect(h.procesarDeConexion.mock.calls[0]![3]).toMatchObject({ carpeta: { proveedorId: 'P-SUB', id: 'CARP-1', ruta: 'Raíz › 2026' } });
+  });
+  it('`carpetaId` de otra conexión → 404 CARPETA_NO_ENCONTRADA, sin procesar', async () => {
+    h.filaCarpeta.mockRejectedValue(new DriveCarpetaNoEncontradaError());
+    await expect(procesarArchivoManual(ID, { fileId: 'F1', carpetaId: 'c0a8f4f0-6f0a-4a39-9d5c-6f2a8c1b7e22' }, req)).rejects.toBeInstanceOf(DriveCarpetaNoEncontradaError);
+    expect(h.procesarDeConexion).not.toHaveBeenCalled();
   });
   it('un fallo DEL ARCHIVO (OCR, PDF ilegible) se devuelve como estado `error` con el id del asiento, no como 500', async () => {
     h.procesarDeConexion.mockRejectedValue(new Error('OCR caído'));

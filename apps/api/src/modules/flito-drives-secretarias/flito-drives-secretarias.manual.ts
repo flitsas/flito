@@ -9,8 +9,9 @@ import { db } from '../../db/client.js';
 import { flitoDriveArchivosProcesados } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { crearAdaptador } from './flito-drives-secretarias.adapters.js';
+import { asegurarRaiz, cadenaDeCarpeta, filaDeCarpeta, rutaDeCadena } from './flito-drives-secretarias.carpetas.js';
 import { contextoDeRequest } from './flito-drives-secretarias.contexto.js';
-import { buscarMeta, esErrorDeAcceso, procesarArchivoDeConexion } from './flito-drives-secretarias.procesar.js';
+import { esErrorDeAcceso, procesarArchivoDeConexion, type CarpetaProceso } from './flito-drives-secretarias.procesar.js';
 import { cargarFilaActiva } from './flito-drives-secretarias.service.js';
 
 /**
@@ -18,13 +19,22 @@ import { cargarFilaActiva } from './flito-drives-secretarias.service.js';
  * negocio se protege por hash). Un fallo DEL ARCHIVO (OCR caído, PDF ilegible) queda en el ledger y se devuelve como `estado:
  * 'error'`; los de acceso/identidad, un no-PDF, el tope de tamaño y el archivo ya en proceso se propagan (502/503/400/413/409).
  * `audit()` sin nombres de archivo.
+ *
+ * D14: `carpetaId` (uuid del registro, de ESTA conexión; si no, 404 `CARPETA_NO_ENCONTRADA`) dice desde qué carpeta se procesa;
+ * omitido = raíz. La guarda del adaptador exige que el archivo cuelgue de esa carpeta y trae nombre/autor/fecha (sin listar).
  */
 export async function procesarArchivoManual(id: string, body: ProcesarArchivoDriveBody, req: Request): Promise<DriveProcesarResultadoDto> {
   const fila = await cargarFilaActiva(id);
-  const adaptador = await crearAdaptador(fila);
+  const raiz = await asegurarRaiz(fila);
+  const desde = body.carpetaId ? await filaDeCarpeta(id, body.carpetaId) : raiz;
+  const carpeta: CarpetaProceso = {
+    proveedorId: desde.proveedorCarpetaId, id: desde.id,
+    ruta: desde.profundidad === 0 ? null : rutaDeCadena(await cadenaDeCarpeta(id, desde.id)),
+  };
+  const adaptador = await crearAdaptador(fila, { rutaRaiz: raiz.rutaProveedor });
   const ctx = await contextoDeRequest(req);
   try {
-    const { derechos: _derechos, ...r } = await procesarArchivoDeConexion(fila, adaptador, body.fileId, { ctx, concepto: body.concepto, meta: await buscarMeta(adaptador, body.fileId) });
+    const { derechos: _derechos, ...r } = await procesarArchivoDeConexion(fila, adaptador, body.fileId, { ctx, concepto: body.concepto, carpeta });
     await audit(req, {
       action: 'update', resource: 'flito_drive_archivos_procesados', resourceId: r.archivoId,
       detail: `Procesamiento manual de archivo de Drive (${r.clasificacion}, ${r.numTramites} trámite(s))`,

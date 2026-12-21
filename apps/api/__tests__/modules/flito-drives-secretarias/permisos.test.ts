@@ -97,12 +97,17 @@ describe('guardas de las rutas', () => {
     ['get', '/conexiones/:id/historial/:archivoId', 'drives_secretarias.conexion.ver_historial'],
     ['post', '/conexiones/:id/procesar', 'drives_secretarias.conexion.procesar'],
     ['patch', '/conexiones/:id/automatico', 'drives_secretarias.conexion.gestionar'],
+    // Épica #15149 D14: subcarpetas, sobre funciones que ya existían.
+    ['post', '/conexiones/:id/archivos/buscar', 'drives_secretarias.conexion.listar_archivos'],
+    ['get', '/conexiones/:id/carpetas/excluidas', 'drives_secretarias.conexion.listar_archivos'],
+    ['put', '/conexiones/:id/carpetas/:carpetaId/exclusion', 'drives_secretarias.conexion.gestionar'],
   ])('%s %s exige %s', (metodo, ruta, codigo) => {
     expect(RUTAS).toContain(`router.${metodo}('${ruta}', exigirFuncion('${codigo}')`);
   });
-  it('probar, resolver enlace y procesar llevan freno por usuario', () => {
+  it('probar, resolver enlace, procesar y archivos/buscar llevan freno por usuario', () => {
     expect(RUTAS).toContain("exigirFuncion('drives_secretarias.conexion.gestionar'), drivesProbarLimiter,");
     expect(RUTAS).toContain("exigirFuncion('drives_secretarias.conexion.procesar'), drivesProcesarLimiter,");
+    expect(RUTAS).toContain("router.post('/conexiones/:id/archivos/buscar', exigirFuncion('drives_secretarias.conexion.listar_archivos'), drivesBuscarLimiter,");
   });
 });
 
