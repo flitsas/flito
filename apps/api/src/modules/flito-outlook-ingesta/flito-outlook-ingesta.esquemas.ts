@@ -1,7 +1,9 @@
 // Épica #15147 (ADR-0066) — Validación Zod de `/api/flito/outlook`. Todo lo que entra se valida aquí, en el servidor.
 import { z } from 'zod';
 import {
-  ADMIN_CONEXIONES_OUTLOOK_LIMITE_DEFECTO, ADMIN_CONEXIONES_OUTLOOK_LIMITE_MAX, INTERVALO_OUTLOOK_MAX, INTERVALO_OUTLOOK_MIN,
+  ADMIN_CONEXIONES_OUTLOOK_LIMITE_DEFECTO, ADMIN_CONEXIONES_OUTLOOK_LIMITE_MAX,
+  HISTORIAL_OUTLOOK_LIMITE_DEFECTO, HISTORIAL_OUTLOOK_LIMITE_MAX,
+  INTERVALO_OUTLOOK_MAX, INTERVALO_OUTLOOK_MIN,
   PATRON_REMITENTE_OUTLOOK_MAX, REMITENTES_OUTLOOK_MAX, TENANT_OUTLOOK_MAX, TENANTS_COMODIN_OUTLOOK,
 } from '@operaciones/shared-types';
 import { OutlookRemitenteInvalidoError } from './flito-outlook-ingesta.errors.js';
@@ -48,6 +50,12 @@ export const paramsConexionSchema = z.object({ id: z.uuid() });
 
 export const queryAdminConexionesSchema = z.object({
   limite: z.coerce.number().int().min(1).max(ADMIN_CONEXIONES_OUTLOOK_LIMITE_MAX).default(ADMIN_CONEXIONES_OUTLOOK_LIMITE_DEFECTO),
+  desde: z.coerce.number().int().min(0).default(0),
+});
+
+/** `GET /historial?limite=&desde=` — paginación; sin filtros PII en query. */
+export const queryHistorialSchema = z.object({
+  limite: z.coerce.number().int().min(1).max(HISTORIAL_OUTLOOK_LIMITE_MAX).default(HISTORIAL_OUTLOOK_LIMITE_DEFECTO),
   desde: z.coerce.number().int().min(0).default(0),
 });
 

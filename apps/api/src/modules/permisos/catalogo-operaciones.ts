@@ -589,6 +589,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // `pagina.flito_comprobantes_outlook` (0379). `GET /oauth/callback` no lleva JWT (autentica por `state`): no se declara.
   op(`${OUT} GET /conexion`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
   op(`${OUT} GET /remitentes`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+  op(`${OUT} GET /historial`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
   op(`${OUT} POST /oauth/iniciar`, 'outlook_ingesta.conexion.conectar', 'Conectar Outlook', 'Conectar el propio buzón de Outlook para leer los comprobantes que llegan por correo.'),
   op(`${OUT} POST /desconectar`, 'outlook_ingesta.conexion.desconectar', 'Desconectar Outlook', 'Desconectar el propio buzón: se borra la autorización guardada y se deja de leer el correo.'),
   op(`${OUT} PATCH /conexion`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
