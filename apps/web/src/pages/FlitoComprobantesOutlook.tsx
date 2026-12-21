@@ -195,7 +195,7 @@ export default function FlitoComprobantesOutlook() {
         title="Comprobantes desde Outlook"
         icono="flito-comprobantes"
         miga={[{ etiqueta: 'Finanzas' }, { etiqueta: 'Comprobantes', to: '/flito/comprobantes' }]}
-        subtitle="Conecta tu buzón para que los PDF de remitentes permitidos entren solos a la cola. No movemos correos en Outlook."
+        subtitle="Conecta tu buzón para que los PDF que te llegan entren solos a la cola; puedes limitarlos a ciertos remitentes. No movemos correos en Outlook."
         titleRef={tituloRef}
         actions={puedeVerCola && <Link to="/flito/comprobantes" className={claseBoton('ghost')}>Ver cola de comprobantes</Link>}
       />
@@ -320,7 +320,7 @@ function TarjetaConexion({
             </div>
             <div className="space-y-2">
               <p className="m-0 text-xs font-semibold" style={secundario}>Remitentes permitidos</p>
-              {patrones.length === 0 && <InlineAlert tono="info">Sin remitentes no entra ningún PDF. Agrega al menos un correo o un dominio.</InlineAlert>}
+              {patrones.length === 0 && <InlineAlert tono="warn">Sin remitentes, FLITO toma los PDF de cualquier remitente. Agrega correos o dominios para limitarlo.</InlineAlert>}
               {invalidos.length > 0 && <InlineAlert tono="danger">Hay remitentes que no son válidos. Quita los marcados e inténtalo de nuevo.</InlineAlert>}
               <RemitentesEditor patrones={patrones} invalidos={invalidos} deshabilitado={guardando} onChange={onPatrones} />
             </div>
@@ -333,7 +333,7 @@ function TarjetaConexion({
           <div className="space-y-4">
             <Fichas items={[
               { etiqueta: 'Cada cuántos minutos consultar', valor: `${c.intervaloMinutos} min` },
-              { etiqueta: 'Remitentes permitidos', valor: remitentes.length === 0 ? 'Ninguno' : (
+              { etiqueta: 'Remitentes permitidos', valor: remitentes.length === 0 ? 'Todos (sin filtro)' : (
                 <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
                   {remitentes.map((p) => (
                     <li key={p} className="max-w-full break-all rounded-full border px-3 py-0.5 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)' }}>{p}</li>
@@ -341,7 +341,7 @@ function TarjetaConexion({
                 </ul>
               ) },
             ]} />
-            {remitentes.length === 0 && <InlineAlert tono="info">Sin remitentes no entra ningún PDF. Agrega al menos un correo o un dominio.</InlineAlert>}
+            {remitentes.length === 0 && <InlineAlert tono="warn">Sin remitentes, FLITO toma los PDF de cualquier remitente. Agrega correos o dominios para limitarlo.</InlineAlert>}
             {puedeEditar && (
               <div className="flex flex-wrap justify-end gap-2">
                 <GradientButton variant={pausada ? 'secondary' : 'primary'} onClick={onEditar}>Editar configuración</GradientButton>
