@@ -14,7 +14,10 @@ vi.mock('../../../src/shared/redis.js', () => ({
 const svc = vi.hoisted(() => ({
   listar: vi.fn(), crear: vi.fn(), editar: vi.fn(), auto: vi.fn(), historial: vi.fn(), detalle: vi.fn(),
   probar: vi.fn(), enlaceLibre: vi.fn(), enlaceConexion: vi.fn(), archivos: vi.fn(), procesar: vi.fn(),
-  desactivar: vi.fn(), reactivar: vi.fn(),
+  desactivar: vi.fn(), reactivar: vi.fn(), buscar: vi.fn(), excluidas: vi.fn(), exclusion: vi.fn(),
+}));
+vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.carpetas.js', () => ({
+  buscarArchivos: svc.buscar, listarExcluidas: svc.excluidas, fijarExclusion: svc.exclusion,
 }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js', () => ({ procesarArchivoManual: svc.procesar }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js', async (orig) => {
@@ -39,6 +42,7 @@ const F = {
 };
 const ID = '0b9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e11';
 const ARCHIVO = '1c9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e22';
+const CARPETA = '2d9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e33';
 const SECRETO = 'secreto-que-no-debe-volver';
 const DTO = { id: ID, etiqueta: 'Medellín', tieneCredenciales: false };
 const ALTA = { proveedor: 'google', modoAcceso: 'identidad_flito', etiqueta: 'Medellín', organismoCodigo: '05001', googleFolderId: 'carpetaG' };
@@ -62,6 +66,9 @@ beforeEach(async () => {
   svc.procesar.mockResolvedValue({ archivoId: ARCHIVO, estado: 'completado', clasificacion: 'derechos', numTramites: 1 });
   svc.desactivar.mockResolvedValue({ ...DTO, estado: 'desactivada' });
   svc.reactivar.mockResolvedValue({ ...DTO, estado: 'activa' });
+  svc.buscar.mockResolvedValue({ archivos: [], subcarpetas: [], total: 0 });
+  svc.excluidas.mockResolvedValue({ carpetas: [], total: 0 });
+  svc.exclusion.mockResolvedValue({ carpetaId: CARPETA, excluida: true, excluidaPorAncestro: false });
   todo = await testToken({ role: 'admin', sub: 9101, funciones: Object.values(F) });
   sinNada = await testToken({ role: 'transito', sub: 9103 });
 });
@@ -81,6 +88,9 @@ const RUTAS: Array<[string, string, object | undefined, string]> = [
   ['patch', `/conexiones/${ID}/automatico`, { automatico: false }, F.gestionar],
   ['post', `/conexiones/${ID}/desactivar`, {}, F.gestionar],
   ['post', `/conexiones/${ID}/reactivar`, {}, F.gestionar],
+  ['post', `/conexiones/${ID}/archivos/buscar`, {}, F.listar],
+  ['get', `/conexiones/${ID}/carpetas/excluidas`, undefined, F.listar],
+  ['put', `/conexiones/${ID}/carpetas/${CARPETA}/exclusion`, { excluida: true }, F.gestionar],
 ];
 const llamar = (t: string | null, m: string, ruta: string, body?: object) => {
   const r = (request(app) as unknown as Record<string, (u: string) => request.Test>)[m](`${BASE}${ruta}`);
@@ -89,11 +99,11 @@ const llamar = (t: string | null, m: string, ruta: string, body?: object) => {
 };
 
 describe('guardas', () => {
-  it('sin sesión → 401 en las trece rutas', async () => {
+  it('sin sesión → 401 en las dieciséis rutas', async () => {
     for (const [m, ruta, body] of RUTAS) expect((await llamar(null, m, ruta, body)).status, `${m} ${ruta}`).toBe(401);
     expect(Object.values(svc).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
-  it('sin ninguna operación → 403 en las trece rutas, sin llamar al servicio', async () => {
+  it('sin ninguna operación → 403 en las dieciséis rutas, sin llamar al servicio', async () => {
     for (const [m, ruta, body] of RUTAS) expect((await llamar(sinNada, m, ruta, body)).status, `${m} ${ruta}`).toBe(403);
     expect(Object.values(svc).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
@@ -243,5 +253,52 @@ describe('operaciones del bloque 2', () => {
     expect((await llamar(todo, 'get', `/conexiones/${ID}/archivos`)).status).toBe(503);
     svc.probar.mockRejectedValueOnce(new E.DriveConexionNoEncontradaError());
     expect((await llamar(todo, 'post', `/conexiones/${ID}/probar`, {})).status).toBe(404);
+  });
+});
+
+describe('subcarpetas (D14)', () => {
+  it('POST archivos/buscar → 200; `q`/filtro/página por CUERPO con defaults (25, 0) y la petición para el registro PII', async () => {
+    const r = await llamar(todo, 'post', `/conexiones/${ID}/archivos/buscar`, { carpetaId: CARPETA, estado: 'nuevo', q: '  acta ' });
+    expect(r.status).toBe(200);
+    expect(svc.buscar).toHaveBeenCalledWith(ID, { carpetaId: CARPETA, estado: 'nuevo', q: 'acta', limite: 25, desde: 0 }, expect.anything());
+  });
+  it('POST archivos/buscar valida antes del servicio: q > 100, carpetaId no uuid, estado desconocido, campo extra, limite > 100 → 400', async () => {
+    for (const body of [{ q: 'x'.repeat(101) }, { carpetaId: 'no-uuid' }, { estado: 'procesando' }, { otro: 1 }, { limite: 101 }, { desde: 10_001 }]) {
+      expect((await llamar(todo, 'post', `/conexiones/${ID}/archivos/buscar`, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(svc.buscar).not.toHaveBeenCalled();
+  });
+  it('POST archivos/buscar: carpeta ajena → 404 CARPETA_NO_ENCONTRADA; proveedor caído → 502 con motivo', async () => {
+    svc.buscar.mockRejectedValueOnce(new E.DriveCarpetaNoEncontradaError());
+    const a = await llamar(todo, 'post', `/conexiones/${ID}/archivos/buscar`, { carpetaId: CARPETA });
+    expect([a.status, a.body.motivo]).toEqual([404, 'CARPETA_NO_ENCONTRADA']);
+    svc.buscar.mockRejectedValueOnce(new E.DriveAccesoDenegadoError('acceso_denegado'));
+    const b = await llamar(todo, 'post', `/conexiones/${ID}/archivos/buscar`, {});
+    expect([b.status, b.body.motivo]).toEqual([502, 'acceso_denegado']);
+  });
+  it('PUT exclusión → 200 con el estado; el servicio recibe ids, valor y usuario; raíz → 400 CARPETA_RAIZ', async () => {
+    const r = await llamar(todo, 'put', `/conexiones/${ID}/carpetas/${CARPETA}/exclusion`, { excluida: true });
+    expect([r.status, r.body]).toEqual([200, { carpetaId: CARPETA, excluida: true, excluidaPorAncestro: false }]);
+    expect(svc.exclusion).toHaveBeenCalledWith(ID, CARPETA, true, 9101, expect.anything());
+    svc.exclusion.mockRejectedValueOnce(new E.DriveCarpetaRaizError());
+    const raiz = await llamar(todo, 'put', `/conexiones/${ID}/carpetas/${CARPETA}/exclusion`, { excluida: true });
+    expect([raiz.status, raiz.body.motivo]).toEqual([400, 'CARPETA_RAIZ']);
+  });
+  it('PUT exclusión: carpetaId no uuid o cuerpo inválido → 400 sin llamar al servicio; sin `gestionar` → 403', async () => {
+    expect((await llamar(todo, 'put', `/conexiones/${ID}/carpetas/x/exclusion`, { excluida: true })).status).toBe(400);
+    expect((await llamar(todo, 'put', `/conexiones/${ID}/carpetas/${CARPETA}/exclusion`, { excluida: 'si' })).status).toBe(400);
+    expect((await llamar(todo, 'put', `/conexiones/${ID}/carpetas/${CARPETA}/exclusion`, { excluida: true, nombre: 'x' })).status).toBe(400);
+    const t = await tokenCon(F.listar, F.procesar, F.historial, F.ver);
+    expect((await llamar(t, 'put', `/conexiones/${ID}/carpetas/${CARPETA}/exclusion`, { excluida: true })).status).toBe(403);
+    expect(svc.exclusion).not.toHaveBeenCalled();
+  });
+  it('GET carpetas/excluidas → 200; procesar acepta `carpetaId` uuid y rechaza uno inválido', async () => {
+    const r = await llamar(todo, 'get', `/conexiones/${ID}/carpetas/excluidas`);
+    expect([r.status, r.body]).toEqual([200, { carpetas: [], total: 0 }]);
+    expect(svc.excluidas).toHaveBeenCalledWith(ID, expect.anything());
+    const p = await llamar(todo, 'post', `/conexiones/${ID}/procesar`, { fileId: 'F1', carpetaId: CARPETA });
+    expect(p.status).toBe(200);
+    expect(svc.procesar).toHaveBeenCalledWith(ID, expect.objectContaining({ fileId: 'F1', carpetaId: CARPETA }), expect.anything());
+    expect((await llamar(todo, 'post', `/conexiones/${ID}/procesar`, { fileId: 'F1', carpetaId: 'x' })).status).toBe(400);
   });
 });

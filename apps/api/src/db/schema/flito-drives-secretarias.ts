@@ -10,10 +10,15 @@
  * `flito_drive_archivos_procesados`: ledger por (conexión, archivo del proveedor): idempotencia («visto» = completado u
  * omitido) e historial. `tramites` (D11) lista los trámites asociados SIN PII cruda ni payload OCR.
  *
+ * `flito_drive_carpetas` (0390, ADR-0067 D14): registro de carpetas por conexión que el SERVIDOR descubrió listando (la raíz y sus
+ * subcarpetas). Ancla de seguridad (el cliente navega con el uuid del registro, nunca con ids del proveedor), exclusiones del
+ * automático, línea base (RN-DRVC-8), ronda del cron y migas. El ledger guarda la carpeta del archivo (`carpeta_id`, `carpeta_ruta`).
+ *
  * CHECKs declarados AQUÍ y en las migraciones (lección 0157).
  */
 import {
   pgTable, uuid, varchar, text, boolean, integer, smallint, bigint, timestamp, jsonb, char, index, uniqueIndex, unique, check,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { bytea } from './_comunes.js';
@@ -47,6 +52,8 @@ export const flitoDriveConexiones = pgTable('flito_drive_conexiones', {
   autoIntervaloMinutos: integer('auto_intervalo_minutos'),
   /** Primer encendido ya marcó como `omitido` los PDF existentes (D9). */
   autoArrancadoEn: timestamp('auto_arrancado_en', { withTimezone: true }),
+  /** Las subcarpetas (≤ 2 niveles) ya tienen línea base (RN-DRVC-8); NULL = el siguiente barrido solo marca vistos. */
+  subcarpetasArrancadoEn: timestamp('subcarpetas_arrancado_en', { withTimezone: true }),
   lastPollAt: timestamp('last_poll_at', { withTimezone: true }),
   /** Código corto sin PII. */
   lastErrorCode: varchar('last_error_code', { length: 40 }),
@@ -75,6 +82,38 @@ export const flitoDriveConexiones = pgTable('flito_drive_conexiones', {
   autoIntervaloChk: check('ck_flito_drive_conexiones_auto_intervalo', sql`${t.autoIntervaloMinutos} IS NULL OR ${t.autoIntervaloMinutos} BETWEEN 15 AND 1440`),
   autoCoherenteChk: check('ck_flito_drive_conexiones_auto_coherente', sql`NOT ${t.automatico} OR
     (${t.autoModo} = 'hora_fija' AND ${t.autoHora} IS NOT NULL) OR (${t.autoModo} = 'intervalo' AND ${t.autoIntervaloMinutos} IS NOT NULL)`),
+}));
+
+/** Registro de carpetas por conexión (D14). Una fila solo nace de un listado del servidor bajo una carpeta ya conocida. */
+export const flitoDriveCarpetas = pgTable('flito_drive_carpetas', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  conexionId: uuid('conexion_id').notNull().references(() => flitoDriveConexiones.id, { onDelete: 'cascade' }),
+  /** Google folderId / Graph itemId. Nunca sale al cliente. */
+  proveedorCarpetaId: varchar('proveedor_carpeta_id', { length: 128 }).notNull(),
+  padreId: uuid('padre_id').references((): AnyPgColumn => flitoDriveCarpetas.id, { onDelete: 'cascade' }),
+  profundidad: smallint('profundidad').notNull(),
+  /** Nombre visible (cuasi-PII como el de archivo): no se loguea. */
+  nombre: varchar('nombre', { length: 255 }).notNull(),
+  /** OneDrive: ruta de la carpeta en Graph (solo se usa en la raíz). Google: NULL. */
+  rutaProveedor: text('ruta_proveedor'),
+  excluida: boolean('excluida').notNull().default(false),
+  excluidaPorId: integer('excluida_por_id').references(() => users.id, { onDelete: 'set null' }),
+  excluidaEn: timestamp('excluida_en', { withTimezone: true }),
+  /** NULL = pendiente: el automático marca vistos sus PDF sin OCR (RN-DRVC-8). */
+  lineaBaseEn: timestamp('linea_base_en', { withTimezone: true }),
+  /** Última vez que el cron la listó (ronda). */
+  listadaEn: timestamp('listada_en', { withTimezone: true }),
+  vistaEn: timestamp('vista_en', { withTimezone: true }).notNull().defaultNow(),
+  creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  carpetaUq: unique('uq_flito_drive_carpetas_conexion_carpeta').on(t.conexionId, t.proveedorCarpetaId),
+  raizUq: uniqueIndex('uq_flito_drive_carpetas_raiz').on(t.conexionId).where(sql`${t.padreId} IS NULL`),
+  padreIdx: index('idx_flito_drive_carpetas_padre').on(t.padreId),
+  excluidasIdx: index('idx_flito_drive_carpetas_excluidas').on(t.conexionId).where(sql`${t.excluida}`),
+  raizChk: check('ck_flito_drive_carpetas_raiz', sql`(${t.padreId} IS NULL) = (${t.profundidad} = 0)`),
+  profChk: check('ck_flito_drive_carpetas_profundidad', sql`${t.profundidad} BETWEEN 0 AND 64`),
+  exclRaizChk: check('ck_flito_drive_carpetas_excluida_no_raiz', sql`NOT ${t.excluida} OR ${t.profundidad} > 0`),
+  exclCohChk: check('ck_flito_drive_carpetas_excluida_coherente', sql`${t.excluida} = (${t.excluidaEn} IS NOT NULL)`),
 }));
 
 /** Un trámite asociado a un archivo (D11): lo que guarda `tramites` (`DriveTramiteArchivoDto`). */
@@ -109,8 +148,13 @@ export const flitoDriveArchivosProcesados = pgTable('flito_drive_archivos_proces
   /** Nombre visible de quien tocó el archivo en el Drive (cuasi-PII). */
   modificadoPor: varchar('modificado_por', { length: 255 }),
   driveModifiedTime: timestamp('drive_modified_time', { withTimezone: true }),
+  /** Carpeta del registro donde se vio o procesó (D14); NULL si el registro se borró (cambio de carpeta) o es histórico. */
+  carpetaId: uuid('carpeta_id').references(() => flitoDriveCarpetas.id, { onDelete: 'set null' }),
+  /** Instantánea «Raíz › 2026 › Diciembre» (truncada por la izquierda); NULL = raíz. */
+  carpetaRuta: varchar('carpeta_ruta', { length: 500 }),
   creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
+  carpetaIdx: index('idx_flito_drive_archivos_carpeta').on(t.carpetaId).where(sql`${t.carpetaId} IS NOT NULL`),
   archivoUq: unique('uq_flito_drive_archivos_conexion_archivo').on(t.conexionId, t.proveedorFileId),
   conexionIdx: index('idx_flito_drive_archivos_conexion_creado').on(t.conexionId, sql`${t.creadoEn} DESC`),
   estadoIdx: index('idx_flito_drive_archivos_estado').on(t.estado),

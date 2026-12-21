@@ -9,9 +9,15 @@
 // ── Funciones (operaciones del árbol de permisos; ítem `pagina.flito_drives_secretarias`) ─────────────────────────────
 /** `GET /conexiones`. */
 export const FUNCION_DRIVES_SECRETARIAS_VER = 'drives_secretarias.conexion.ver';
-/** `POST /conexiones`, `PATCH /conexiones/:id`, `POST …/probar`, `POST …/resolver-enlace`, `POST …/desactivar`, `POST …/reactivar`, `PATCH …/automatico`. */
+/**
+ * `POST /conexiones`, `PATCH /conexiones/:id`, `POST …/probar`, `POST …/resolver-enlace`, `POST …/desactivar`, `POST …/reactivar`,
+ * `PATCH …/automatico` y `PUT …/carpetas/:carpetaId/exclusion`.
+ */
 export const FUNCION_DRIVES_SECRETARIAS_GESTIONAR = 'drives_secretarias.conexion.gestionar';
-/** `GET /conexiones/:id/archivos`. */
+/**
+ * `GET /conexiones/:id/archivos` (raíz; se retira con la UI de subcarpetas), `POST /conexiones/:id/archivos/buscar` y
+ * `GET /conexiones/:id/carpetas/excluidas`.
+ */
 export const FUNCION_DRIVES_SECRETARIAS_LISTAR_ARCHIVOS = 'drives_secretarias.conexion.listar_archivos';
 /** `GET /conexiones/:id/historial` y `GET /conexiones/:id/historial/:archivoId`. */
 export const FUNCION_DRIVES_SECRETARIAS_VER_HISTORIAL = 'drives_secretarias.conexion.ver_historial';
@@ -57,8 +63,24 @@ export const DRIVE_AUTO_INTERVALO_MAX = 1440;
 export const DRIVE_ETIQUETA_MAX = 120;
 export const DRIVE_HISTORIAL_LIMITE_DEFECTO = 50;
 export const DRIVE_HISTORIAL_LIMITE_MAX = 200;
-export const DRIVE_ARCHIVOS_LIMITE_DEFECTO = 100;
-export const DRIVE_ARCHIVOS_LIMITE_MAX = 500;
+/** Página de PDF de una carpeta (Épica #15149, D14: 25 con total). */
+export const DRIVE_ARCHIVOS_LIMITE_DEFECTO = 25;
+export const DRIVE_ARCHIVOS_LIMITE_MAX = 100;
+/** Tope de `desde` en `POST …/archivos/buscar` (la carpeta se lista con tope de 2000 elementos). */
+export const DRIVE_ARCHIVOS_DESDE_MAX = 10_000;
+/** Largo máximo del término de búsqueda por nombre (va en el CUERPO: puede llevar placa o cédula). */
+export const DRIVE_BUSQUEDA_MAX = 100;
+/** Subcarpetas que devuelve una carpeta (filtradas por `q`, sin paginar). */
+export const DRIVE_SUBCARPETAS_TOPE = 200;
+/** Excluidas que devuelve `GET …/carpetas/excluidas`. */
+export const DRIVE_EXCLUIDAS_TOPE = 100;
+/**
+ * Filtro de estado de la lista de PDF (D14). `nuevo` = sin fila en el ledger; `procesado` = `completado`; `omitido` se
+ * rotula «Vistos» en la UI. `procesando` solo aparece sin filtro.
+ */
+export const DRIVE_ARCHIVO_FILTRO_ESTADO = ['nuevo', 'procesado', 'error', 'omitido'] as const;
+export type DriveArchivoFiltroEstado = (typeof DRIVE_ARCHIVO_FILTRO_ESTADO)[number];
+
 /** Tope de PDFs que lista `probar`. */
 export const DRIVE_PROBAR_MAX_ARCHIVOS = 20;
 
@@ -83,6 +105,11 @@ export interface DriveConexionDto {
   autoIntervaloMinutos: number | null;
   /** `true` si el primer encendido ya marcó como vistos los PDF existentes. */
   autoArrancado: boolean;
+  /**
+   * `false` mientras el automático no tiene línea base de las subcarpetas (RN-DRVC-8): el siguiente barrido da por visto lo
+   * existente en ellas, sin OCR, y no procesa nada.
+   */
+  subcarpetasArrancado: boolean;
   lastPollAt: string | null;
   lastErrorCode: string | null;
   creadoEn: string;
@@ -106,7 +133,53 @@ export interface DriveArchivoDto {
   estado: DriveArchivoEstado | null;
 }
 
+/** `GET /conexiones/:id/archivos` (solo raíz). Se retira con la UI de subcarpetas: usar `RespuestaBuscarArchivosDrive`. */
 export interface RespuestaArchivosDrive { archivos: DriveArchivoDto[]; total: number }
+
+/** Una carpeta del registro (D14). `id` es el uuid del registro: el id del proveedor NUNCA sale del API. */
+export interface DriveCarpetaDto {
+  id: string;
+  nombre: string;
+  /** 0 = raíz. */
+  profundidad: number;
+  /** Excluida del automático por el operador (nunca la raíz). */
+  excluida: boolean;
+  /** Un ancestro está excluido: el automático tampoco la lee (el interruptor va bloqueado con el motivo). */
+  excluidaPorAncestro: boolean;
+  modificadoEn: string | null;
+}
+
+/** Un paso de las migas, raíz primero. */
+export interface DriveMigaDto { id: string; nombre: string }
+
+/** `POST /conexiones/:id/archivos/buscar`: una carpeta, sus subcarpetas y una página de sus PDF. */
+export interface RespuestaBuscarArchivosDrive {
+  carpeta: DriveCarpetaDto;
+  /** Raíz primero; la última es la carpeta actual. */
+  migas: DriveMigaDto[];
+  /** Filtradas por `q`, ordenadas por nombre, sin paginar (tope {@link DRIVE_SUBCARPETAS_TOPE}). */
+  subcarpetas: DriveCarpetaDto[];
+  archivos: DriveArchivoDto[];
+  /** PDF tras el filtro de estado y `q`. */
+  total: number;
+  /** Por estado, sobre los PDF de la carpeta tras `q` y antes del filtro de estado. */
+  conteos: Record<DriveArchivoFiltroEstado, number>;
+  /** La carpeta superó el tope de elementos que se listan: lo mostrado es parcial. */
+  truncado: boolean;
+}
+
+/** Una subcarpeta excluida del automático (`GET …/carpetas/excluidas`). */
+export interface DriveCarpetaExcluidaDto {
+  id: string;
+  nombre: string;
+  /** «Raíz › 2026 › Diciembre». */
+  ruta: string;
+}
+
+export interface RespuestaCarpetasExcluidasDrive { carpetas: DriveCarpetaExcluidaDto[]; total: number }
+
+/** `PUT …/carpetas/:carpetaId/exclusion`: estado resultante (sin nombres: la UI ya los tiene). */
+export interface RespuestaExclusionCarpetaDrive { carpetaId: string; excluida: boolean; excluidaPorAncestro: boolean }
 
 /** Un trámite asociado a un archivo (D11). Sin PII cruda ni payload OCR. */
 export interface DriveTramiteArchivoDto {
@@ -128,6 +201,8 @@ export interface DriveHistorialItemDto {
   numTramites: number;
   modificadoPor: string | null;
   driveModificadoEn: string | null;
+  /** Carpeta donde se vio o procesó («Raíz › 2026 › Diciembre»); `null` = raíz. */
+  carpetaRuta: string | null;
   creadoEn: string;
 }
 
@@ -255,6 +330,23 @@ export interface AutomaticoDriveBody {
 
 export interface ProcesarArchivoDriveBody {
   fileId: string;
+  /** Uuid del registro de la carpeta donde está el archivo; omitido = raíz. */
+  carpetaId?: string;
   /** Fuerza el enrutamiento; omitido = lo decide el clasificador. */
   concepto?: DriveConcepto;
 }
+
+/** `POST /conexiones/:id/archivos/buscar`. La búsqueda va en el CUERPO (puede llevar placa o cédula: AGENTS §14). */
+export interface BuscarArchivosDriveBody {
+  /** Uuid del registro; omitido = raíz. */
+  carpetaId?: string;
+  estado?: DriveArchivoFiltroEstado;
+  /** Subcadena del nombre, sin mayúsculas ni tildes, solo en la carpeta actual (1–{@link DRIVE_BUSQUEDA_MAX}). */
+  q?: string;
+  /** 1–{@link DRIVE_ARCHIVOS_LIMITE_MAX}; por defecto {@link DRIVE_ARCHIVOS_LIMITE_DEFECTO}. */
+  limite?: number;
+  desde?: number;
+}
+
+/** `PUT /conexiones/:id/carpetas/:carpetaId/exclusion`: solo afecta al automático; nunca la raíz. */
+export interface ExclusionCarpetaDriveBody { excluida: boolean }

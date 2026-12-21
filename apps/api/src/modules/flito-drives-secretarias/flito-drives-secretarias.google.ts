@@ -5,16 +5,21 @@
  *
  * Traducción de errores (jamás el cuerpo ni el mensaje de Google): 401/403 → `acceso_denegado`, 404 → `carpeta_no_encontrada`,
  * llave rota → `credenciales_invalidas`, 429/5xx/red/timeout → transitorio (1 reintento) y luego `proveedor_no_disponible`/`timeout`.
+ *
+ * D14 (subcarpetas): `listarHijos` pagina con `pageToken` hasta el tope pedido; todo `application/vnd.google-apps.*` (atajos a
+ * archivo o a carpeta, Docs) queda fuera del filtro de PDF aunque su nombre termine en `.pdf`, y solo una carpeta real es navegable.
+ * Guarda de `metaArchivo`/`descargar`: `parents` incluye la carpeta, no está en la papelera y no es nativo de Google. Google no
+ * necesita comprobar la cadena hasta la raíz: sacar una subcarpeta del árbol compartido le quita el acceso a la identidad.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from '../../config/env.js';
 import {
-  crearClienteDriveConCredenciales, downloadFile, getFileMeta, listFiles, type DriveFile,
+  crearClienteDriveConCredenciales, downloadFile, listFiles, listarHijosPagina, metaArchivoCompleta, type DriveHijo,
 } from '../../services/googleDrive.js';
 import {
-  ES_PDF, FallaProveedor, LIMITE_LISTADO_DEFECTO, MAX_BYTES_PDF, MIME_PDF, ajustesAdaptadores, conTimeoutYReintento,
-  credencialesDeFila, probarListando, type ArchivoDriveMeta, type DriveAdapter, type FilaAdaptable,
+  ES_PDF, FallaProveedor, LIMITE_LISTADO_DEFECTO, MAX_BYTES_PDF, MIME_PDF, PREFIJO_MIME_GOOGLE, ajustesAdaptadores, conTimeoutYReintento,
+  credencialesDeFila, probarListando, type ArchivoDriveMeta, type CarpetaDriveMeta, type DriveAdapter, type FilaAdaptable,
 } from './flito-drives-secretarias.adapters.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveSecretariasNoConfiguradoError,
@@ -46,8 +51,17 @@ function exigirIdentidadGlobal(): void {
   if (!ruta || !fs.existsSync(path.resolve(ruta))) throw new DriveSecretariasNoConfiguradoError();
 }
 
-const esPdf = (a: DriveFile): boolean => a.mimeType !== MIME_CARPETA && (a.mimeType === MIME_PDF || ES_PDF.test(a.name ?? ''));
-const nombreDe = (u: DriveFile['lastModifyingUser']): string | null => u?.displayName?.trim() || u?.emailAddress?.trim() || null;
+/** Página de Google (su máximo). */
+const POR_PAGINA = 1000;
+
+const esPdf = (a: Pick<DriveHijo, 'mimeType' | 'name'>): boolean =>
+  !!a.mimeType && !a.mimeType.startsWith(PREFIJO_MIME_GOOGLE) && (a.mimeType === MIME_PDF || ES_PDF.test(a.name ?? ''));
+const esCarpeta = (a: Pick<DriveHijo, 'mimeType'>): boolean => a.mimeType === MIME_CARPETA;
+const nombreDe = (u: DriveHijo['lastModifyingUser']): string | null => u?.displayName?.trim() || u?.emailAddress?.trim() || null;
+const aMeta = (a: DriveHijo): ArchivoDriveMeta => ({
+  fileId: a.id, nombre: a.name ?? '', tamanoBytes: a.size ? Number(a.size) : null,
+  modificadoEn: a.modifiedTime ?? null, modificadoPor: nombreDe(a.lastModifyingUser),
+});
 
 export function crearAdaptadorGoogle(fila: FilaAdaptable): DriveAdapter {
   const carpeta = fila.googleFolderId;
@@ -64,6 +78,18 @@ export function crearAdaptadorGoogle(fila: FilaAdaptable): DriveAdapter {
     exigirIdentidadGlobal();
   }
 
+  /** Guarda: solo un PDF real que cuelga de ESA carpeta (un fileId ajeno, un atajo o algo en la papelera no se entrega). */
+  async function metaGuardada(fileId: string, carpetaProveedorId: string): Promise<ArchivoDriveMeta> {
+    const meta = await conTimeoutYReintento(
+      () => (cliente ? metaArchivoCompleta(fileId, cliente) : metaArchivoCompleta(fileId)), traducirErrorGoogle, ajustesAdaptadores.timeoutListaMs,
+    );
+    if (!meta.parents?.includes(carpetaProveedorId) || meta.trashed || meta.mimeType?.startsWith(PREFIJO_MIME_GOOGLE)) {
+      throw new DriveAccesoDenegadoError('carpeta_no_encontrada');
+    }
+    if (meta.size && Number(meta.size) > MAX_BYTES_PDF) throw new DriveArchivoDemasiadoGrandeError();
+    return aMeta(meta);
+  }
+
   const adaptador: DriveAdapter = {
     async listarPdfs(limite = LIMITE_LISTADO_DEFECTO) {
       // Se pide de más: Drive pagina por todo lo que hay en la carpeta (hojas, imágenes) y aquí solo interesan los PDF.
@@ -71,24 +97,46 @@ export function crearAdaptadorGoogle(fila: FilaAdaptable): DriveAdapter {
         () => (cliente ? listFiles(carpeta, Math.min(limite * 2, 1000), cliente) : listFiles(carpeta, Math.min(limite * 2, 1000))),
         traducirErrorGoogle, ajustesAdaptadores.timeoutListaMs,
       );
-      return archivos.filter(esPdf).slice(0, limite).map((a): ArchivoDriveMeta => ({
-        fileId: a.id, nombre: a.name, tamanoBytes: a.size ? Number(a.size) : null,
-        modificadoEn: a.modifiedTime ?? null, modificadoPor: nombreDe(a.lastModifyingUser),
-      }));
+      return archivos.filter(esPdf).slice(0, limite).map((a) => aMeta(a));
     },
 
-    async descargar(fileId) {
-      const meta = await conTimeoutYReintento(
-        () => (cliente ? getFileMeta(fileId, cliente) : getFileMeta(fileId)), traducirErrorGoogle, ajustesAdaptadores.timeoutListaMs,
-      );
-      // Solo lo que cuelga de la carpeta de ESTA conexión: un fileId ajeno (otra carpeta, otra secretaría) no se baja.
-      if (!meta.parents?.includes(carpeta)) throw new DriveAccesoDenegadoError('carpeta_no_encontrada');
-      if (meta.size && Number(meta.size) > MAX_BYTES_PDF) throw new DriveArchivoDemasiadoGrandeError();
+    async listarHijos(carpetaProveedorId, { maxElementos }) {
+      const pdfs: ArchivoDriveMeta[] = [];
+      const carpetas: CarpetaDriveMeta[] = [];
+      let vistos = 0;
+      let paginas = 0;
+      let token: string | null = null;
+      do {
+        const pageSize = Math.max(1, Math.min(POR_PAGINA, maxElementos - vistos));
+        const pageToken: string | undefined = token ?? undefined;
+        const r: { files: DriveHijo[]; nextPageToken: string | null } = await conTimeoutYReintento(
+          () => (cliente ? listarHijosPagina(carpetaProveedorId, { pageToken, pageSize }, cliente) : listarHijosPagina(carpetaProveedorId, { pageToken, pageSize })),
+          traducirErrorGoogle, ajustesAdaptadores.timeoutListaMs,
+        );
+        paginas++;
+        for (const a of r.files) {
+          vistos++;
+          if (a.trashed || !a.id) continue;
+          if (esCarpeta(a)) carpetas.push({ carpetaId: a.id, nombre: a.name ?? '', modificadoEn: a.modifiedTime ?? null });
+          else if (esPdf(a)) pdfs.push(aMeta(a));
+        }
+        token = r.nextPageToken;
+      } while (token && vistos < maxElementos);
+      pdfs.sort((x, y) => (y.modificadoEn ?? '').localeCompare(x.modificadoEn ?? ''));
+      return { pdfs, carpetas, truncado: !!token, paginas, fueraDeRaiz: false };
+    },
+
+    metaArchivo: (fileId, carpetaProveedorId) => metaGuardada(fileId, carpetaProveedorId),
+
+    async descargar(fileId, carpetaProveedorId) {
+      const meta = await metaGuardada(fileId, carpetaProveedorId);
       const d = await conTimeoutYReintento(
         () => (cliente ? downloadFile(fileId, cliente) : downloadFile(fileId)), traducirErrorGoogle, ajustesAdaptadores.timeoutDescargaMs,
       );
-      return { buffer: d.buffer, nombre: d.name };
+      return { buffer: d.buffer, nombre: d.name, meta };
     },
+
+    rutaRaizConocida: () => null,
 
     probar: (max) => probarListando(adaptador, max),
   };

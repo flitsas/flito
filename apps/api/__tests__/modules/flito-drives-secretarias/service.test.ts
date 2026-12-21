@@ -24,6 +24,9 @@ const h = vi.hoisted(() => {
     select: vi.fn(() => sacar(colas.select)),
     update: vi.fn(() => sacar(colas.update)),
     insert: vi.fn(() => sacar(colas.insert)),
+    delete: vi.fn((_t: unknown) => cadena([])),
+    // La transacción recibe el mismo `db` simulado: las colas siguen el orden de las llamadas.
+    transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
   };
   return { colas, llamadas, db, audit: vi.fn(), pii: vi.fn() };
 });
@@ -52,7 +55,7 @@ const SA = JSON.stringify({ type: 'service_account', client_email: 'sa@p.iam.gse
 const fila = (extra: Record<string, unknown> = {}) => ({
   id: ID, etiqueta: 'Medellín', organismoCodigo: '05001', proveedor: 'google', modoAcceso: 'identidad_flito', credencialesCifradas: null,
   estado: 'activa', googleFolderId: 'carpetaG', onedriveSiteId: null, onedriveDriveId: null, onedriveItemId: null, onedriveWebUrl: null,
-  automatico: false, autoModo: null, autoHora: null, autoIntervaloMinutos: null, autoArrancadoEn: null, lastPollAt: null,
+  automatico: false, autoModo: null, autoHora: null, autoIntervaloMinutos: null, autoArrancadoEn: null, subcarpetasArrancadoEn: null, lastPollAt: null,
   lastErrorCode: null, creadoPorId: 7, actualizadoPorId: 7, creadoEn: AHORA, actualizadoEn: AHORA, ...extra,
 });
 const filaPropias = (extra: Record<string, unknown> = {}) => fila({ modoAcceso: 'credenciales_propias', credencialesCifradas: Buffer.from('blob-cifrado-opaco'), ...extra });
@@ -66,7 +69,7 @@ beforeEach(() => {
   h.colas.select.length = 0; h.colas.update.length = 0; h.colas.insert.length = 0;
   h.llamadas.set.length = 0; h.llamadas.values.length = 0; h.llamadas.where.length = 0;
   h.audit.mockReset(); h.pii.mockReset();
-  h.db.select.mockClear(); h.db.update.mockClear(); h.db.insert.mockClear();
+  h.db.select.mockClear(); h.db.update.mockClear(); h.db.insert.mockClear(); h.db.delete.mockClear(); h.db.transaction.mockClear();
   env.DRIVES_ENC_KEY = LLAVE;
 });
 
@@ -77,6 +80,12 @@ describe('DTO y listado: nunca credenciales', () => {
     expect(aDto(fila()).tieneCredenciales).toBe(false);
     expect(Object.keys(dto).some((k) => /cifrad|cipher|secret|credencialesJson/i.test(k))).toBe(false);
     expect(JSON.stringify(dto)).not.toContain('blob-cifrado');
+  });
+  it('D14: `subcarpetasArrancado` refleja el sello de subcarpetas, sin exponer la fecha', () => {
+    expect(aDto(fila()).subcarpetasArrancado).toBe(false);
+    const dto = aDto(fila({ subcarpetasArrancadoEn: AHORA }));
+    expect(dto.subcarpetasArrancado).toBe(true);
+    expect('subcarpetasArrancadoEn' in dto).toBe(false);
   });
   it('GET: devuelve el catálogo sin secretos', async () => {
     h.colas.select.push([filaPropias(), fila({ id: 'otra', organismoCodigo: '11001' })]);
@@ -236,12 +245,24 @@ describe('edición', () => {
     const set = h.llamadas.set[0]!;
     expect(set).toMatchObject({ etiqueta: 'N', estado: 'pausada', actualizadoPorId: 7 });
     expect('autoArrancadoEn' in set).toBe(false);
+    expect('subcarpetasArrancadoEn' in set).toBe(false);
+    expect(h.db.delete).not.toHaveBeenCalled();
   });
   it('cambiar la carpeta reinicia el arranque, limpia el error y saca de `error_acceso`', async () => {
     h.colas.select.push([fila({ estado: 'error_acceso', lastErrorCode: 'acceso_denegado', autoArrancadoEn: AHORA })]);
     h.colas.update.push([fila({ googleFolderId: 'otra' })]);
     await editarConexion(ID, { googleFolderId: 'otra' }, 7, req);
-    expect(h.llamadas.set[0]).toMatchObject({ googleFolderId: 'otra', autoArrancadoEn: null, lastErrorCode: null, estado: 'activa' });
+    expect(h.llamadas.set[0]).toMatchObject({ googleFolderId: 'otra', autoArrancadoEn: null, subcarpetasArrancadoEn: null, lastErrorCode: null, estado: 'activa' });
+  });
+  it('D14: cambiar el acceso BORRA el registro de carpetas y quita los dos sellos EN LA MISMA transacción', async () => {
+    h.colas.select.push([fila({ autoArrancadoEn: AHORA, subcarpetasArrancadoEn: AHORA })]);
+    h.colas.update.push([fila({ googleFolderId: 'otra' })]);
+    const dto = await editarConexion(ID, { googleFolderId: 'otra' }, 7, req);
+    expect(h.db.transaction).toHaveBeenCalledTimes(1);
+    expect(h.db.delete).toHaveBeenCalledTimes(1);
+    expect(h.db.delete.mock.invocationCallOrder[0]!).toBeLessThan(h.db.update.mock.invocationCallOrder[0]!);
+    expect(h.llamadas.set[0]).toMatchObject({ autoArrancadoEn: null, subcarpetasArrancadoEn: null });
+    expect(dto.subcarpetasArrancado).toBe(false);
   });
   it('campos de OTRO proveedor, o credenciales en una conexión de identidad FLITO → 400 con `campos`', async () => {
     h.colas.select.push([fila()]);
@@ -261,6 +282,8 @@ describe('edición', () => {
     const set = h.llamadas.set[0]!;
     expect(descifrarCredenciales(set.credencialesCifradas as Buffer, ID, 'google')).toBe(SA);
     expect(set.autoArrancadoEn).toBeNull();
+    expect(set.subcarpetasArrancadoEn).toBeNull();
+    expect(h.db.delete).toHaveBeenCalledTimes(1);
     const detalle = JSON.stringify(h.audit.mock.calls);
     expect(detalle).toContain('credencialesJson');
     expect(detalle).not.toContain(SECRETO);
@@ -298,12 +321,14 @@ describe('automático', () => {
 
 describe('historial y detalle (D11)', () => {
   it('lista paginada del ledger, con conteo de trámites y registro PII', async () => {
-    h.colas.select.push([fila()], [archivo(), archivo({ id: 'a2', tramites: null, estado: 'omitido' })], [{ total: 2 }]);
+    h.colas.select.push([fila()], [archivo({ carpetaRuta: 'Raíz › 2026' }), archivo({ id: 'a2', tramites: null, estado: 'omitido' })], [{ total: 2 }]);
     const r = await listarHistorial(ID, { limite: 50, desde: 0 }, req);
     expect(r.total).toBe(2);
     expect(r.items.map((i) => i.numTramites)).toEqual([1, 0]);
-    expect(r.items[0]).toMatchObject({ fileId: 'F1', clasificacion: 'impuestos_suelto', tamanoBytes: 2048 });
+    expect(r.items[0]).toMatchObject({ fileId: 'F1', clasificacion: 'impuestos_suelto', tamanoBytes: 2048, carpetaRuta: 'Raíz › 2026' });
+    expect(r.items[1]!.carpetaRuta).toBeNull();
     expect(h.pii).toHaveBeenCalledWith(req, expect.objectContaining({ resourceTipo: 'flito_drive_archivos_procesados', accion: 'read' }));
+    expect(h.pii.mock.calls[0]![1].camposAccedidos).toContain('carpeta_ruta');
   });
   it('historial de una conexión inexistente → 404 de dominio, sin registro PII', async () => {
     h.colas.select.push([]);

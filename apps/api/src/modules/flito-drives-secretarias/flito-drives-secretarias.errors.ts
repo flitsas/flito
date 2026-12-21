@@ -82,3 +82,19 @@ export class DriveConexionDesactivadaError extends Error {
     this.name = 'DriveConexionDesactivadaError';
   }
 }
+
+/** La carpeta no es del registro de ESA conexión, o (OneDrive) quedó fuera de la raíz. 404 `CARPETA_NO_ENCONTRADA`. Sin ids ni nombres. */
+export class DriveCarpetaNoEncontradaError extends Error {
+  constructor() {
+    super('La carpeta no existe en esta conexión o ya no está dentro de la carpeta compartida.');
+    this.name = 'DriveCarpetaNoEncontradaError';
+  }
+}
+
+/** La raíz de la conexión no se puede excluir del automático (D14). 400 `CARPETA_RAIZ`. */
+export class DriveCarpetaRaizError extends Error {
+  constructor() {
+    super('La carpeta raíz de la conexión no se puede excluir del procesamiento automático.');
+    this.name = 'DriveCarpetaRaizError';
+  }
+}
