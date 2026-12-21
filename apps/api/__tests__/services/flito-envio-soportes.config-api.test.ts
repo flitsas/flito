@@ -378,7 +378,9 @@ describe('bandeja — segmentos tiene / falta / enviado (bloque 4)', () => {
     // Listo manual: al menos un tipo presente (OR), no «todos los de la config» (AND).
     expect(texto).toMatch(/\(so\.id IS NOT NULL AND .+\) OR \(im\.id IS NOT NULL AND .+\) OR \(de\.id IS NOT NULL AND/);
     expect(texto).toContain("encode(sha256(convert_to(concat_ws('|', CASE WHEN (de.id IS NOT NULL");
-    expect(texto).toContain('c.vigente_hasta IS NULL');
+    // Bug #15200: las programaciones abiertas se pliegan en un LATERAL (alias `cfg`), una fila por trámite.
+    expect(texto).toContain('cfg.vigente_hasta IS NULL');
+    expect(texto).toContain('HAVING count(*) > 0');
   });
 });
 

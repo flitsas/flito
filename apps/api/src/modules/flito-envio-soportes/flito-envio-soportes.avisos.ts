@@ -56,7 +56,7 @@ export async function listarAvisosEnvioSoportes(entrada: { companiaId?: number; 
     if (p?.hay === true || p?.hay === 't') globales.push({ codigo: gate });
   }
   const sinCorreos = filasDe(await db.execute(sql`
-    SELECT c.compania_id
+    SELECT DISTINCT c.compania_id
       FROM flito_envio_soportes_config c
       JOIN clients cl ON cl.id = c.compania_id
      WHERE c.vigente_hasta IS NULL AND c.estado IN ('activa','en_prueba')
