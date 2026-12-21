@@ -134,7 +134,7 @@ beforeEach(() => {
 });
 
 describe('remitentePermitido (RN-OUT-8)', () => {
-  it('I-M1 · correo exacto, @dominio, mayúsculas; sin lista no entra nadie; @dominio no es subcadena', () => {
+  it('I-M1 · correo exacto, @dominio, mayúsculas; @dominio no es subcadena; sin remitente no entra', () => {
     expect(I.remitentePermitido('ana@proveedor.com', ['ana@proveedor.com'])).toBe(true);
     expect(I.remitentePermitido('Ana@Proveedor.COM', ['ana@proveedor.com'])).toBe(true);
     expect(I.remitentePermitido('otra@proveedor.com', ['ana@proveedor.com'])).toBe(false);
@@ -143,8 +143,14 @@ describe('remitentePermitido (RN-OUT-8)', () => {
     expect(I.remitentePermitido('x@sub.proveedor.com', ['@proveedor.com'])).toBe(false);
     expect(I.remitentePermitido('x@noproveedor.com', ['@proveedor.com'])).toBe(false);
     expect(I.remitentePermitido('x@proveedor.com.evil.com', ['@proveedor.com'])).toBe(false);
-    expect(I.remitentePermitido('ana@proveedor.com', [])).toBe(false);
     expect(I.remitentePermitido(null, ['@proveedor.com'])).toBe(false);
+  });
+
+  it('lista VACÍA = todos los remitentes (decisión 2026-12-21), pero nunca un mensaje sin remitente', () => {
+    expect(I.remitentePermitido('ana@proveedor.com', [])).toBe(true);
+    expect(I.remitentePermitido('cualquiera@otro.com', [])).toBe(true);
+    expect(I.remitentePermitido(null, [])).toBe(false);
+    expect(I.remitentePermitido('', [])).toBe(false);
   });
   it('nombreSeguro: sin rutas ni caracteres raros, siempre .pdf', () => {
     expect(I.nombreSeguro('../../etc/passwd', 0)).toBe('.._.._etc_passwd.pdf');
@@ -165,13 +171,34 @@ describe('filtro de remitentes y PDF-only', () => {
     expect(st.exitos).toEqual([{ id: 'conn-1', lastPollAt: INICIO }]);
   });
 
-  it('SIN remitentes configurados: no se procesa nada, ni se llama a Graph, ni se avanza last_poll_at', async () => {
+  it('lista VACÍA + remitente cualquiera: se lee Graph, el PDF llega a cargarLote y last_poll_at avanza', async () => {
     st.patrones = [];
+    graphCon([mensaje('m1', { remitente: 'quien-sea@desconocido.org' })], { m1: [adj('a1')] }, { a1: pdf('todos') });
     const r = await ing(conexion(), INICIO);
-    expect(r.desenlace).toBe('sin_remitentes');
-    expect(g.refrescar).not.toHaveBeenCalled();
-    expect(g.mensajes).not.toHaveBeenCalled();
-    expect(st.exitos).toEqual([]);
+    expect(r).toMatchObject({ desenlace: 'ok', mensajes: 1, adjuntos: 1 });
+    expect(g.mensajes).toHaveBeenCalledTimes(1);
+    expect(carga.cargarLote).toHaveBeenCalledTimes(1);
+    expect(carga.cargarLote.mock.calls[0]![3]).toMatchObject({ origenCarga: 'correo', correoRemitente: 'quien-sea@desconocido.org' });
+    expect(st.exitos).toEqual([{ id: 'conn-1', lastPollAt: INICIO }]);
+  });
+
+  it('lista VACÍA + mensaje SIN remitente: no se piden sus adjuntos ni se entrega; la conexión termina OK y avanza', async () => {
+    st.patrones = [];
+    graphCon([mensaje('m1', { remitente: null })], { m1: [adj('a1')] }, { a1: pdf('anonimo') });
+    const r = await ing(conexion(), INICIO);
+    expect(r).toMatchObject({ desenlace: 'ok', mensajes: 1, adjuntos: 0 });
+    expect(g.adjuntos).not.toHaveBeenCalled();
+    expect(carga.cargarLote).not.toHaveBeenCalled();
+    expect(st.exitos).toEqual([{ id: 'conn-1', lastPollAt: INICIO }]);
+  });
+
+  it('lista NO vacía + remitente fuera de la lista: no se entrega (regresión de RN-OUT-8)', async () => {
+    st.patrones = ['@proveedor.com', 'ana@empresa.com'];
+    graphCon([mensaje('m1', { remitente: 'otro@noproveedor.com' })], { m1: [adj('a1')] }, { a1: pdf('fuera') });
+    const r = await ing(conexion(), INICIO);
+    expect(r).toMatchObject({ desenlace: 'ok', mensajes: 1, adjuntos: 0 });
+    expect(g.adjuntos).not.toHaveBeenCalled();
+    expect(carga.cargarLote).not.toHaveBeenCalled();
   });
 
   it('correo exacto en mayúsculas y @dominio entregan el PDF a cargarLote con el meta de origen', async () => {
@@ -272,24 +299,65 @@ describe('idempotencia (RN-OUT-9) y lotes (RN-OUT-10)', () => {
 });
 
 describe('ventana y watermark (RN-OUT-7/12)', () => {
-  it('primera vez: desde historico_desde − 2 min; después: desde last_poll_at − 2 min; el éxito guarda el INICIO de la conexión', async () => {
+  it('primera vez: desde historico_desde − 30 min; después: desde last_poll_at − 30 min; el éxito guarda el INICIO de la conexión', async () => {
+    expect(I.COLCHON_SOLAPE_MS).toBe(30 * 60_000);
     graphCon([], {}, {});
     await ing(conexion(), INICIO);
-    expect(g.mensajes.mock.calls[0]![1]).toEqual(new Date('2026-12-10T14:58:00.000Z'));
+    expect(g.mensajes.mock.calls[0]![1]).toEqual(new Date('2026-12-10T14:30:00.000Z'));
     expect(st.exitos).toEqual([{ id: 'conn-1', lastPollAt: INICIO }]);
     g.mensajes.mockClear(); st.exitos.length = 0;
     await ing(conexion({ lastPollAt: new Date('2026-12-17T14:00:00.000Z') }), INICIO);
-    expect(g.mensajes.mock.calls[0]![1]).toEqual(new Date('2026-12-17T13:58:00.000Z'));
+    expect(g.mensajes.mock.calls[0]![1]).toEqual(new Date('2026-12-17T13:30:00.000Z'));
     expect(st.exitos[0]!.lastPollAt).toEqual(INICIO);
   });
 
-  it('lectura truncada por los topes: solo se avanza hasta el último mensaje tratado, nunca hacia atrás', async () => {
+  it('correo externo retenido por Microsoft (receivedDateTime 10 min ANTES de last_poll_at) entra en la ventana y se ingiere', async () => {
+    const lastPollAt = new Date('2026-12-17T14:00:00.000Z');
+    const recibidoEn = '2026-12-17T13:50:00.000Z'; // llegó al servidor a las 13:50, Safe Attachments lo entregó después de 14:00
+    graphCon([mensaje('m1', { recibidoEn })], { m1: [adj('a1')] }, { a1: pdf('retenido') });
+    const r = await ing(conexion({ lastPollAt }), INICIO);
+    const desde = g.mensajes.mock.calls[0]![1] as Date;
+    expect(desde.getTime()).toBeLessThanOrEqual(Date.parse(recibidoEn)); // con el colchón de 2 min (13:58) quedaba fuera
+    expect(r).toMatchObject({ desenlace: 'ok', mensajes: 1, adjuntos: 1 });
+    expect([...st.procesados.keys()]).toEqual(['m1|a1']);
+  });
+
+  it('lectura truncada por los topes: avanza a último tratado + colchón (topado en el inicio), nunca hacia atrás', async () => {
     graphCon([mensaje('m1', { recibidoEn: '2026-12-17T13:00:00.000Z' }), mensaje('m2', { recibidoEn: '2026-12-17T13:30:00.000Z' })], {}, {}, true);
     await ing(conexion({ lastPollAt: new Date('2026-12-17T12:00:00.000Z') }), INICIO);
-    expect(st.exitos[0]!.lastPollAt).toEqual(new Date('2026-12-17T13:30:00.000Z'));
+    expect(st.exitos[0]!.lastPollAt).toEqual(new Date('2026-12-17T14:00:00.000Z')); // 13:30 + 30 min → próximo desde 13:30
     st.exitos.length = 0;
+    // Tope en el inicio: 14:45 + 30 min pasaría de las 15:00.
+    graphCon([mensaje('m1', { recibidoEn: '2026-12-17T14:45:00.000Z' })], {}, {}, true);
     await ing(conexion({ lastPollAt: new Date('2026-12-17T14:00:00.000Z') }), INICIO);
-    expect(st.exitos[0]!.lastPollAt).toBeNull(); // 13:30 < last_poll_at: no retrocede
+    expect(st.exitos[0]!.lastPollAt).toEqual(INICIO);
+    st.exitos.length = 0;
+    // Nunca hacia atrás: todo lo tratado está en el borde del desde (13:30) → 13:30 + 30 min = last_poll_at → no se toca.
+    graphCon([mensaje('m1', { recibidoEn: '2026-12-17T13:30:00.000Z' })], {}, {}, true);
+    await ing(conexion({ lastPollAt: new Date('2026-12-17T14:00:00.000Z') }), INICIO);
+    expect(st.exitos[0]!.lastPollAt).toBeNull();
+    st.exitos.length = 0;
+    // Sin nada tratado (cortado antes del primer mensaje): no avanza.
+    graphCon([], {}, {}, true);
+    await ing(conexion({ lastPollAt: new Date('2026-12-17T14:00:00.000Z') }), INICIO);
+    expect(st.exitos[0]!.lastPollAt).toBeNull();
+  });
+
+  it('lectura truncada dentro del solape (más mensajes que los topes en 30 min): avanza y no se atasca releyendo el mismo tramo', async () => {
+    const lastPollAt = new Date('2026-12-17T14:00:00.000Z');
+    graphCon([mensaje('m1', { recibidoEn: '2026-12-17T13:35:00.000Z' }), mensaje('m2', { recibidoEn: '2026-12-17T13:45:00.000Z' })], {}, {}, true);
+    await ing(conexion({ lastPollAt }), INICIO);
+    const desdeAntes = g.mensajes.mock.calls[0]![1] as Date;
+    expect(desdeAntes).toEqual(new Date('2026-12-17T13:30:00.000Z'));
+    const avance = st.exitos[0]!.lastPollAt!;
+    expect(avance).toEqual(new Date('2026-12-17T14:15:00.000Z')); // la regla anterior (13:45 < 14:00 → null) lo dejaba atascado
+    // Siguiente latido: arranca en lo último tratado (no se salta nada posterior) y estrictamente después del desde anterior.
+    g.mensajes.mockClear(); st.exitos.length = 0;
+    graphCon([], {}, {});
+    await ing(conexion({ lastPollAt: avance }), INICIO);
+    const desdeDespues = g.mensajes.mock.calls[0]![1] as Date;
+    expect(desdeDespues).toEqual(new Date('2026-12-17T13:45:00.000Z'));
+    expect(desdeDespues.getTime()).toBeGreaterThan(desdeAntes.getTime());
   });
 });
 
@@ -368,7 +436,7 @@ describe('el latido sobre varias conexiones', () => {
       .mockRejectedValueOnce(new GraphIngestaError('AUTH_REVOCADA', 'invalid_grant'))
       .mockResolvedValueOnce({ mensajes: [], truncado: false });
     const r = await I.ingerirConexionesDue(new Date());
-    expect(r).toEqual({ conexiones: 3, ok: 1, sinRemitentes: 0, pausadas: 1, transitorias: 1, mensajes: 0, adjuntos: 0 });
+    expect(r).toEqual({ conexiones: 3, ok: 1, pausadas: 1, transitorias: 1, mensajes: 0, adjuntos: 0 });
     expect(st.exitos.map((e) => e.id)).toEqual(['c-c']);
     expect(st.pausas.map((p) => p.id)).toEqual(['c-b']);
   });

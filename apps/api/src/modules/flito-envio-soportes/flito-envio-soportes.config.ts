@@ -4,19 +4,19 @@
 //
 // Decisiones de David (bloque 2): A2 — toda programación nueva arranca `en_prueba`; A + P-2 — la referencia del
 // histórico (`elegible_desde`) se fija al estrenar y se MUEVE al pasar de prueba a `activa`; el resto la hereda.
-import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
-  ESTADO_INICIAL_CONFIG_ENVIO_SOPORTES, LIMITES_ENVIO_SOPORTES,
+  CODIGO_CANCELADO_PROGRAMACION_ELIMINADA, ESTADO_INICIAL_CONFIG_ENVIO_SOPORTES, LIMITES_ENVIO_SOPORTES,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoEnvioSoportesConfig } from '../../db/schema.js';
+import { flitoEnvioSoportesConfig, flitoEnvioSoportesOutbox } from '../../db/schema.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
 import { esTipoSoporteEnvio, type TipoSoporteEnvio } from './flito-envio-soportes.tipos.js';
 
 export type ConfigEnvioSoportes = typeof flitoEnvioSoportesConfig.$inferSelect;
 export type DatosConfigEnvioSoportes = Omit<typeof flitoEnvioSoportesConfig.$inferInsert,
   'id' | 'companiaId' | 'lineaId' | 'elegibleDesde' | 'vigenteDesde' | 'vigenteHasta' | 'fijadoPorId' | 'fijadoEn'
-  | 'cerradoPorId' | 'cerradoEn'> & {
+  | 'cerradoPorId' | 'cerradoEn' | 'motivoCierre'> & {
   organismosCodigos?: string[];
   nombre?: string | null;
 };
@@ -257,6 +257,60 @@ export async function fijarConfigEnvioSoportes(entrada: {
     }
     throw e;
   }
+}
+
+/**
+ * «Eliminar programación» (Bug #15200): cierra la versión abierta de la línea SIN sucesora (`motivo_cierre =
+ * 'eliminada'`) y cancela los correos pendientes de esa línea. No borra nada: versiones, outbox y registro quedan.
+ * · `configId` = cualquier versión de la línea (la que ve la pantalla); `versionBaseId` = la abierta sobre la que se
+ *   decidió. Línea inexistente / de otra compañía / ya sin abierta → 404 `no_encontrado`; otra abierta → 409 `conflicto`.
+ * · Cancelar = el outbox `pendiente` de CUALQUIER versión de la línea pasa a `omitido` con `ultimo_resultado =
+ *   programacion_eliminada`, reconocido por quien elimina (no sale como aviso) y con `version + 1` (un drenaje que la
+ *   tuviera tomada ya no puede cerrarla: su UPDATE va anclado a la versión). Las de otras líneas y las manuales libres
+ *   (`config_id NULL`) no se tocan. No se escribe acta en el registro: el trámite no se intentó enviar.
+ * · Libera cupo de `maxProgramacionesAbiertas` (el tope cuenta abiertas en cualquier estado, pausadas incluidas).
+ * Todo en una transacción, con la abierta bloqueada (`FOR UPDATE`) frente a un editar/pausar concurrente.
+ */
+export async function eliminarProgramacionEnvioSoportes(entrada: {
+  companiaId: number; configId: string; versionBaseId: string; userId: number; ahora?: Date;
+}): Promise<{ cerradaId: string; lineaId: string; correosCancelados: number }> {
+  const ahora = entrada.ahora ?? new Date();
+  return db.transaction(async (tx) => {
+    const [ancla] = await tx.select({
+      lineaId: flitoEnvioSoportesConfig.lineaId, companiaId: flitoEnvioSoportesConfig.companiaId,
+    }).from(flitoEnvioSoportesConfig).where(eq(flitoEnvioSoportesConfig.id, entrada.configId)).limit(1);
+    if (!ancla || ancla.companiaId !== entrada.companiaId) {
+      throw new FlitoEnvioSoportesError('Programación no encontrada', 'no_encontrado', 404);
+    }
+    const [abierta] = await tx.select({ id: flitoEnvioSoportesConfig.id }).from(flitoEnvioSoportesConfig)
+      .where(and(eq(flitoEnvioSoportesConfig.lineaId, ancla.lineaId), isNull(flitoEnvioSoportesConfig.vigenteHasta)))
+      .for('update');
+    if (!abierta) {
+      throw new FlitoEnvioSoportesError('Esa programación ya no estaba abierta', 'no_encontrado', 404);
+    }
+    if (abierta.id !== entrada.versionBaseId) {
+      throw new FlitoEnvioSoportesError('Alguien cambió esta programación mientras tanto', 'conflicto', 409);
+    }
+    await tx.update(flitoEnvioSoportesConfig)
+      .set({ vigenteHasta: ahora, cerradoEn: ahora, cerradoPorId: entrada.userId, motivoCierre: 'eliminada' })
+      .where(eq(flitoEnvioSoportesConfig.id, abierta.id));
+
+    const versionesLinea = tx.select({ id: flitoEnvioSoportesConfig.id }).from(flitoEnvioSoportesConfig)
+      .where(eq(flitoEnvioSoportesConfig.lineaId, ancla.lineaId));
+    const canceladas = await tx.update(flitoEnvioSoportesOutbox)
+      .set({
+        estado: 'omitido', ultimoResultado: CODIGO_CANCELADO_PROGRAMACION_ELIMINADA,
+        tomadoPor: null, tomadoEn: null, version: sql`${flitoEnvioSoportesOutbox.version} + 1`,
+        reconocidoEn: ahora, reconocidoPorId: entrada.userId, updatedAt: ahora,
+      })
+      .where(and(
+        eq(flitoEnvioSoportesOutbox.estado, 'pendiente'),
+        eq(flitoEnvioSoportesOutbox.companiaId, entrada.companiaId),
+        inArray(flitoEnvioSoportesOutbox.configId, versionesLinea),
+      ))
+      .returning({ id: flitoEnvioSoportesOutbox.id });
+    return { cerradaId: abierta.id, lineaId: ancla.lineaId, correosCancelados: canceladas.length };
+  });
 }
 
 /** Historial de versiones; opcionalmente filtrado por línea. */

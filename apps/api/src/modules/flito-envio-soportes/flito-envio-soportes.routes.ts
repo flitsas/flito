@@ -20,6 +20,8 @@
 //   POST /config/:companiaId/programaciones          → alta de línea (A2 en_prueba); Bug #15200
 //   PUT  /config/:companiaId/programaciones/:configId → editar línea (hermanas intactas)
 //   POST /config/:companiaId/estado     envio_soportes.config.editar     → pausar | en_prueba | activar
+//   POST /config/:companiaId/programaciones/:configId/eliminar  envio_soportes.config.editar → cierra la línea sin
+//                                       sucesora (motivo `eliminada`) y cancela su cola; 404/409 por versión (Bug #15200)
 //   GET  /config/:companiaId/historial  envio_soportes.config.historial  → versiones + qué cambió (PII)
 //   GET  /companias/:companiaId/correos envio_soportes.config.ver        → correos de la compañía (ficha del cliente; PII)
 //   PUT  /companias/:companiaId/correos envio_soportes.compania.editar_correos → historial del cliente (`audit_logs`)
@@ -41,6 +43,7 @@ import {
   cambiarEstadoConfig,
   crearProgramacionCompania,
   drenarColaEnvioSoportes,
+  eliminarProgramacionCompania,
   encolarManual,
   enviosDelTramite,
   fijarCorreosEnvioSoportesCompania,
@@ -57,8 +60,8 @@ import {
   reenviarSoportes,
 } from './flito-envio-soportes.service.js';
 import {
-  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyCrearProgramacion, bodyEnviar,
-  bodyGuardarConfig, bodyProbar, bodyReenviar, companiaIdParam, configIdParam, queryHistorial, tramiteIdParam,
+  bodyAjustesMotor, bodyBuscarBandeja, bodyCambiarEstado, bodyCorreosCompania, bodyCrearProgramacion,
+  bodyEliminarProgramacion, bodyEnviar, bodyGuardarConfig, bodyProbar, bodyReenviar, companiaIdParam, configIdParam, queryHistorial, tramiteIdParam,
 } from './flito-envio-soportes.esquemas.js';
 
 const log = loggerFor('flito-envio-soportes.routes');
@@ -318,6 +321,29 @@ router.put('/config/:companiaId/programaciones/:configId', exigirFuncion('envio_
     res.json(r);
   } catch (e) {
     manejarError(e, res, 'config.programacion.guardar', { companiaId: id.data, configId: cfg.data });
+  }
+});
+
+router.post('/config/:companiaId/programaciones/:configId/eliminar', exigirFuncion('envio_soportes.config.editar'), async (req: Request, res: Response) => {
+  const id = companiaIdParam.safeParse(req.params.companiaId);
+  if (!id.success) return invalido(res, id.error);
+  const cfg = configIdParam.safeParse(req.params.configId);
+  if (!cfg.success) return invalido(res, cfg.error);
+  const parsed = bodyEliminarProgramacion.safeParse(req.body);
+  if (!parsed.success) return invalido(res, parsed.error);
+  try {
+    const { lineaId, cerradaId, ...r } = await eliminarProgramacionCompania({
+      companiaId: id.data, configId: cfg.data, versionBaseId: parsed.data.versionBaseId, userId: req.user!.sub,
+    });
+    await audit(req, {
+      action: 'delete', resource: 'flito_envio_soportes_config', resourceId: String(id.data),
+      detail: `programacion=${cerradaId} linea=${lineaId} motivo=eliminada correos_cancelados=${r.correosCancelados}`,
+    });
+    await leerConfigPii(req, id.data, 'Programación de envío de soportes (eliminada)');
+    res.set('Cache-Control', 'no-store');
+    res.json(r);
+  } catch (e) {
+    manejarError(e, res, 'config.programacion.eliminar', { companiaId: id.data, configId: cfg.data });
   }
 });
 

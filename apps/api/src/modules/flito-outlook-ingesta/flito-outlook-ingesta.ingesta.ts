@@ -3,12 +3,17 @@
  * a `cargarLote` con el origen `correo`. Lo dispara `flito-outlook-ingesta.cron.ts`; aquí no hay temporizadores.
  *
  * RN-OUT-7 · Qué conexiones tocan: `estado = 'activa'` y (`last_poll_at` nulo o vencido por `intervalo_minutos`). Desde dónde se lee:
- *   `last_poll_at` (o `historico_desde` la primera vez) MENOS un colchón de 2 min de solape; el solape nunca duplica porque la
- *   idempotencia (RN-OUT-9) lo absorbe.
- * RN-OUT-8 · Quién entra: SOLO remitentes de la lista de la conexión (correo exacto o `@dominio`, en minúsculas) y SOLO PDF
- *   (`fileAttachment`, `.pdf`, `application/pdf`|`octet-stream`, ≤ 15 MiB, cabecera real `%PDF-`). SIN remitentes configurados no se
- *   procesa nada y ni siquiera se llama a Graph ni se avanza `last_poll_at`: cuando la persona agregue remitentes, la primera lectura
- *   arranca donde debía. Lo que no cumple se ignora; no genera fila en la cola.
+ *   `last_poll_at` (o `historico_desde` la primera vez) MENOS un colchón de 30 min de solape (`COLCHON_SOLAPE_MS`): Microsoft 365
+ *   retiene minutos los correos externos con adjunto y los entrega con su `receivedDateTime` original, así que un colchón corto
+ *   los dejaba fuera de la ventana. El solape nunca duplica porque la idempotencia (RN-OUT-9) lo absorbe. Un correo retenido más
+ *   de 30 min se sigue perdiendo (límite conocido).
+ * RN-OUT-8 · Quién entra: con lista de remitentes, SOLO los de la lista de la conexión (correo exacto o `@dominio`, en minúsculas);
+ *   con la lista VACÍA, TODOS los remitentes (cambio de la Épica #15147 sobre ADR-0066: decisión de la persona del 2026-12-21,
+ *   que aceptó por escrito el riesgo de que, sin DMARC, un From falsificado auto-aplique un comprobante). En ambos modos un mensaje
+ *   SIN remitente no entra (el historial lo necesita). Y SOLO PDF (`fileAttachment`, `.pdf`, `application/pdf`|`octet-stream`,
+ *   ≤ 15 MiB, cabecera real `%PDF-`). La lista vacía ya no frena la lectura: se llama a Graph y `last_poll_at` avanza como siempre
+ *   (la migración 0389 llevó a «ahora» el `last_poll_at` de las conexiones que no tenían lista, para no traer el correo acumulado).
+ *   Lo que no cumple se ignora; no genera fila en la cola.
  * RN-OUT-9 · Idempotencia: `(conexion, mensaje Graph, adjunto)` es único en `flito_outlook_mensajes_procesados`; se consulta ANTES de
  *   descargar y se escribe DESPUÉS de persistir (`ON CONFLICT DO NOTHING`). Qué quedó persistido se decide mirando `flito_soportes` por
  *   hash tras `cargarLote` (no por nombres de archivo): lo que no quedó, no se marca y se reintenta. Un PDF ya cargado por cualquier
@@ -16,7 +21,8 @@
  * RN-OUT-10 · Lotes: un mensaje con más de 5 PDF nuevos se entrega en varios `loteId` (`cargarLote` topa 5 por envío).
  * RN-OUT-11 · Actor: el dueño del buzón (`users`). Si está inactivo o borrado, la conexión se pausa (`usuario_inactivo`) sin llamar a Graph.
  * RN-OUT-12 · Resultado por conexión: éxito → `last_poll_at` = INICIO de su lectura y `last_error_code` nulo (si los topes cortaron la
- *   lectura, solo hasta el último mensaje tratado); `AUTH_REVOCADA` → `pausada_auth` + código corto, sin reintentos hasta reconectar;
+ *   lectura, último mensaje tratado + colchón, topado en el inicio y nunca hacia atrás: la próxima lectura arranca en lo
+ *   último tratado y el solape de 30 min no la atasca); `AUTH_REVOCADA` → `pausada_auth` + código corto, sin reintentos hasta reconectar;
  *   `TRANSITORIO` → log y nada más (ni estado ni `last_poll_at`): el próximo latido reintenta. Una conexión que falla no frena a las demás.
  *   Un archivo que `cargarLote` no pudo GUARDAR (S3/BD) cuenta como transitorio: frena el avance para no perder el mensaje.
  * RN-OUT-13 · Rotación: si Entra devuelve un refresh token nuevo se re-cifra con un `aad_nonce` NUEVO y se guarda (solo si la conexión
@@ -46,8 +52,15 @@ import { OutlookNoConfiguradoError } from './flito-outlook-ingesta.errors.js';
 
 const log = loggerFor('flito-outlook-ingesta.ingesta');
 
-/** Solape con la lectura anterior (RN-OUT-7). */
-export const COLCHON_SOLAPE_MS = 2 * 60_000;
+/**
+ * Solape con la lectura anterior (RN-OUT-7): se lee desde `last_poll_at` MENOS este colchón.
+ * 30 min y no 2 porque Microsoft 365 retiene los correos EXTERNOS con adjunto (Safe Attachments) varios minutos antes de
+ * ponerlos en la Bandeja, y al entregarlos conservan su `receivedDateTime` de llegada al servidor: con 2 min, un comprobante
+ * que llegó a las 11:36 y apareció a las 11:44 ya caía antes de la ventana y se perdía para siempre (Épica #15147, DEV
+ * 2026-12-21). La relectura no duplica: la absorbe la idempotencia (RN-OUT-9, ledger por mensaje + adjunto).
+ * Límite conocido: un correo retenido MÁS de 30 min tras su `receivedDateTime` se sigue perdiendo.
+ */
+export const COLCHON_SOLAPE_MS = 30 * 60_000;
 /** `cargarLote` topa 5 archivos por envío (RN-OUT-10). */
 export const PDFS_POR_LOTE = 5;
 /** Conexiones por latido (las más atrasadas primero). */
@@ -146,9 +159,13 @@ export const repoIngesta = {
 };
 
 // ── Reglas puras ────────────────────────────────────────────────────────────────────────────────────────────────────
-/** RN-OUT-8: `patrones` (minúsculas) contra la dirección del remitente. Sin patrones no entra nadie. */
+/**
+ * RN-OUT-8: `patrones` (minúsculas) contra la dirección del remitente. Lista VACÍA = entran todos (decisión de la persona del
+ * 2026-12-21, sin DMARC); sin dirección no entra nadie en ningún modo.
+ */
 export function remitentePermitido(direccion: string | null, patrones: readonly string[]): boolean {
   if (!direccion) return false;
+  if (patrones.length === 0) return true;
   const d = direccion.trim().toLowerCase();
   return patrones.some((p) => {
     const patron = p.trim().toLowerCase();
@@ -169,7 +186,7 @@ const trozos = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(
 const nombreDe = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
 
 // ── Una conexión ────────────────────────────────────────────────────────────────────────────────────────────────────
-export type DesenlaceConexion = 'ok' | 'sin_remitentes' | 'pausada' | 'transitorio';
+export type DesenlaceConexion = 'ok' | 'pausada' | 'transitorio';
 
 export interface ResultadoConexion {
   desenlace: DesenlaceConexion;
@@ -254,8 +271,8 @@ export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: 
       log.warn({ conexionId: c.id }, 'conexión de Outlook pausada: el dueño está inactivo o borrado');
       return { ...r, desenlace: 'pausada', codigo: 'usuario_inactivo' };
     }
+    // RN-OUT-8: lista vacía = todos los remitentes; se lee igual y `last_poll_at` avanza.
     const patrones = await repoIngesta.patrones(c.id);
-    if (patrones.length === 0) return { ...r, desenlace: 'sin_remitentes' };
     if (!c.paquete) {
       log.error({ conexionId: c.id }, 'conexión activa sin paquete cifrado');
       return { ...r, desenlace: 'transitorio', codigo: 'sin_paquete' };
@@ -280,8 +297,11 @@ export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: 
 
     let avance: Date | null = inicio;
     if (cortado) {
-      // Los topes cortaron la lectura: solo se avanza hasta lo tratado, y nunca hacia atrás.
-      const hasta = ultimoTratado ? new Date(Math.min(Date.parse(ultimoTratado), inicio.getTime())) : null;
+      // Los topes cortaron la lectura (RN-OUT-12). El próximo `desde` es `avance − COLCHON`, así que se guarda
+      // `último tratado + COLCHON` (topado en el inicio): la próxima lectura arranca justo en lo último tratado (no se salta
+      // nada posterior) y, si se trató algo más allá del `desde` de hoy, arranca estrictamente después (no se atasca releyendo
+      // el mismo tramo cuando el solape tiene más mensajes que los topes). Nunca hacia atrás; sin nada tratado, no se toca.
+      const hasta = ultimoTratado ? new Date(Math.min(Date.parse(ultimoTratado) + COLCHON_SOLAPE_MS, inicio.getTime())) : null;
       avance = hasta && (!c.lastPollAt || hasta > c.lastPollAt) ? hasta : null;
     }
     await repoIngesta.marcarExito(c, avance);
@@ -306,7 +326,6 @@ export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: 
 export interface ResumenIngesta {
   conexiones: number;
   ok: number;
-  sinRemitentes: number;
   pausadas: number;
   transitorias: number;
   mensajes: number;
@@ -327,7 +346,7 @@ export async function ingestaConfigurada(): Promise<boolean> {
 /** Procesa, una tras otra, las conexiones que ya tocan. `null` si el ambiente no está configurado. */
 export async function ingerirConexionesDue(inicio: Date = new Date()): Promise<ResumenIngesta | null> {
   if (!(await ingestaConfigurada())) return null;
-  const resumen: ResumenIngesta = { conexiones: 0, ok: 0, sinRemitentes: 0, pausadas: 0, transitorias: 0, mensajes: 0, adjuntos: 0 };
+  const resumen: ResumenIngesta = { conexiones: 0, ok: 0, pausadas: 0, transitorias: 0, mensajes: 0, adjuntos: 0 };
   const limiteTick = inicio.getTime() + PRESUPUESTO_TICK_MS;
   for (const c of await repoIngesta.conexionesDue()) {
     if (Date.now() > limiteTick) break;
@@ -336,7 +355,6 @@ export async function ingerirConexionesDue(inicio: Date = new Date()): Promise<R
     resumen.mensajes += r.mensajes;
     resumen.adjuntos += r.adjuntos;
     if (r.desenlace === 'ok') resumen.ok++;
-    else if (r.desenlace === 'sin_remitentes') resumen.sinRemitentes++;
     else if (r.desenlace === 'pausada') resumen.pausadas++;
     else resumen.transitorias++;
   }

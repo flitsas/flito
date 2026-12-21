@@ -1,6 +1,7 @@
 // Épica #14712, bloque 3 — lectura de programaciones abiertas (UX §3.3) e historial (§3.5).
-// Bug #15200: lista N programaciones + acciones por línea; origen `organismo` en Para/CC.
-import { useEffect, useState, type RefObject } from 'react';
+// Bug #15200: lista N programaciones + acciones por línea; origen `organismo` en Para/CC. «Eliminar programación» en el
+// pie de cada tarjeta (ghost, a la izquierda; la confirmación la monta la página). Historial: «Eliminada» por motivoCierre.
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type {
   ConfigCompaniaEnvioSoportesRespuesta, ConfigEnvioSoportesDto, HistorialConfigEnvioSoportesRespuesta, OrigenDestinatarioEnvio,
 } from '@operaciones/shared-types';
@@ -40,7 +41,7 @@ function tituloProgramacion(v: ConfigEnvioSoportesDto, indice: number, total: nu
 }
 
 function FichaProgramacion({
-  v, correosCompania, proximoEnvio, puedeEditar, onEditar, onReanudar, onPausar,
+  v, correosCompania, proximoEnvio, puedeEditar, onEditar, onReanudar, onPausar, onEliminar,
 }: {
   v: ConfigEnvioSoportesDto;
   correosCompania: string[];
@@ -49,7 +50,9 @@ function FichaProgramacion({
   onEditar: () => void;
   onReanudar: () => void;
   onPausar: () => void;
+  onEliminar: (boton: RefObject<HTMLButtonElement>) => void;
 }) {
+  const eliminarRef = useRef<HTMLButtonElement>(null);
   const e = ESTADO_CONFIG[v.estado];
   const autor = v.fijadoPor?.nombre ?? 'FLITO';
   const usuario = v.usuarioPrueba;
@@ -101,7 +104,11 @@ function FichaProgramacion({
         </p>
       )}
       {puedeEditar && (
-        <div className="flex justify-end">
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <GradientButton ref={eliminarRef} variant="ghost" className="w-full sm:w-auto" aria-haspopup="dialog"
+            onClick={() => onEliminar(eliminarRef)}>
+            Eliminar programación
+          </GradientButton>
           <GradientButton className="w-full sm:w-auto" onClick={onEditar}>Editar programación</GradientButton>
         </div>
       )}
@@ -109,7 +116,9 @@ function FichaProgramacion({
   );
 }
 
-export function LecturaConfigEnvios({ datos, tituloRef, puedeEditar, puedeHistorial, onEditar, onNueva, onReanudar, onPausar, onHistorial }: {
+export function LecturaConfigEnvios({
+  datos, tituloRef, puedeEditar, puedeHistorial, onEditar, onNueva, onReanudar, onPausar, onEliminar, onHistorial,
+}: {
   datos: ConfigCompaniaEnvioSoportesRespuesta;
   tituloRef: RefObject<HTMLHeadingElement>;
   puedeEditar: boolean;
@@ -118,6 +127,8 @@ export function LecturaConfigEnvios({ datos, tituloRef, puedeEditar, puedeHistor
   onNueva: () => void;
   onReanudar: (configId: string) => void;
   onPausar: (configId: string) => void;
+  /** Abre la confirmación; `boton` recibe el foco al cerrarla sin eliminar. */
+  onEliminar: (configId: string, nombre: string, boton: RefObject<HTMLButtonElement>) => void;
   onHistorial: () => void;
 }) {
   const lista = programacionesAbiertas(datos);
@@ -145,7 +156,7 @@ export function LecturaConfigEnvios({ datos, tituloRef, puedeEditar, puedeHistor
       </div>
       {tope && puedeEditar && (
         <InlineAlert tono="warn" titulo={`Tope de ${LIMITES_ENVIO_SOPORTES.maxProgramacionesAbiertas} programaciones abiertas.`}>
-          <p className="m-0">Pausa o espera a archivar una antes de crear otra.</p>
+          <p className="m-0">Elimina una que ya no uses para crear otra.</p>
         </InlineAlert>
       )}
       <div className="mt-4 space-y-4" aria-label="Programaciones abiertas">
@@ -164,6 +175,7 @@ export function LecturaConfigEnvios({ datos, tituloRef, puedeEditar, puedeHistor
               onEditar={() => onEditar(v.id)}
               onReanudar={() => onReanudar(v.id)}
               onPausar={() => onPausar(v.id)}
+              onEliminar={(boton) => onEliminar(v.id, tituloProgramacion(v, i, lista.length), boton)}
             />
           </div>
         ))}
@@ -218,7 +230,7 @@ export function HistorialConfigEnvios({ companiaId, nombre, abierto, onToggle }:
                 </td>
                 <td className="px-3 py-2"><StatusChip tone={ESTADO_CONFIG[v.estado].tone}>{ESTADO_CONFIG[v.estado].texto}</StatusChip></td>
                 <td className="px-3 py-2 text-sm text-[color:var(--color-text-primary)]">
-                  {creada ? 'Creada' : cambios.length ? cambios.map((c) => ETIQUETA_CAMPO_CONFIG[c]).join(' · ') : 'Sin cambios'}
+                  {v.motivoCierre === 'eliminada' ? 'Eliminada' : creada ? 'Creada' : cambios.length ? cambios.map((c) => ETIQUETA_CAMPO_CONFIG[c]).join(' · ') : 'Sin cambios'}
                   {v.nombre?.trim() ? ` · ${v.nombre.trim()}` : ''}
                 </td>
                 <td className="px-3 py-2 text-sm">{v.fijadoPor?.nombre ?? 'FLITO'}</td>
