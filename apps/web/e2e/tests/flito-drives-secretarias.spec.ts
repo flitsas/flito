@@ -397,7 +397,9 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await page.getByTestId('toggle-mostrar-desactivadas').check();
     await expect(page.getByRole('option', { name: /Soportes Medellín/ })).toBeVisible();
     await page.getByRole('option', { name: /Soportes Medellín/ }).click();
-    await expect(page.getByText('Desactivada')).toBeVisible();
+    // «desactivada» aparece en chips, alerta, toast y en «Mostrar desactivadas»: se acota a elementos únicos.
+    await expect(page.getByRole('option', { name: /Soportes Medellín/ }).getByText('Desactivada', { exact: true })).toBeVisible();
+    await expect(page.getByText('Esta conexión está desactivada.')).toBeVisible();
     await page.getByTestId('btn-reactivar').click();
     await expect(page.getByText('Conexión reactivada.').first()).toBeVisible();
     expect(llamadas.some((l) => l.ruta === '/conexiones/c1/reactivar')).toBe(true);

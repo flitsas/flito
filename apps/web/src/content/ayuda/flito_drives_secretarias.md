@@ -13,8 +13,8 @@ consultas:
   - por qué FLITO no puede leer la carpeta
   - cómo proceso los PDF de una secretaría
   - cómo enciendo el procesamiento automático
-version: 1.0
-fecha: 2026-12-17
+version: 1.1
+fecha: 2026-12-21
 ---
 ## Qué es
 

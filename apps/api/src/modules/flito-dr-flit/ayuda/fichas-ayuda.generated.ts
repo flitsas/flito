@@ -544,8 +544,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_drives_secretarias",
     "etiqueta": "Drives y secretarías",
     "resumen": "Conecte las carpetas compartidas de las secretarías (Google Drive u OneDrive), vea sus PDF y procéselos a mano o en automático.",
-    "version": "1.0",
-    "fecha": "2026-12-17",
+    "version": "1.1",
+    "fecha": "2026-12-21",
     "palabrasClave": [
       "drives y secretarías",
       "google drive",
@@ -606,6 +606,11 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
         "ancla": "editar-o-pausar",
         "titulo": "Editar o pausar",
         "texto": "Pulse Editar para cambiar organismo, etiqueta o carpeta, o para pausar la conexión. Una conexión pausada no procesa nada, ni a mano ni en automático. El proveedor y la forma de acceso no se cambian: cree otra conexión."
+      },
+      {
+        "ancla": "desactivar",
+        "titulo": "Desactivar",
+        "texto": "Pulse Desactivar en el detalle si la conexión ya no debe usarse (pruebas, carpeta incorrecta, secretaría que deja de publicar). Sale del catálogo habitual, no se procesa y el historial se conserva. Marque Mostrar desactivadas para verlas y Reactivar. La misma carpeta puede darse de alta de nuevo tras desactivar."
       },
       {
         "ancla": "estados",
