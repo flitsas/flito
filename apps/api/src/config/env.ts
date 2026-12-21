@@ -510,6 +510,22 @@ const envSchema = z.object({
   // Apagado por defecto: solo `true`/`1` lo enciende. El drenaje inmediato tras «Enviar» no depende de la puerta.
   INFORMES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
   INFORMES_CRON_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
+  // ── Ingesta de comprobantes desde Outlook (Épica #15147, ADR-0066) ───────────────────────────────────────────────
+  // Todas OPCIONALES: sin ellas el módulo responde 503 al conectar y nada más cae (el boot no las exige). El secreto de
+  // la app de Entra y la llave viven en el gestor de secretos del ambiente (flit-gitops), nunca en el repo.
+  // El id de aplicación, el tenant y el interruptor de la ingesta YA NO son del ambiente: los captura un administrador en
+  // pantalla y viven en `flito_outlook_config` (0381). Si el ambiente aún trae OUTLOOK_CLIENT_ID / OUTLOOK_TENANT_ID /
+  // OUTLOOK_INGESTA_CRON, se IGNORAN (este esquema no los declara).
+  OUTLOOK_CLIENT_SECRET: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  /** URL exacta registrada en Entra: `https://<api>/api/flito/outlook/oauth/callback`. */
+  OUTLOOK_REDIRECT_URI: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  /** Llave AES-256-GCM dedicada del refresh token (64 hex). Sin derivación de respaldo en desarrollo. */
+  OUTLOOK_ENC_KEY: z.preprocess(
+    vacioComoAusente,
+    z.string().regex(/^[0-9a-fA-F]{64}$/, 'OUTLOOK_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
+  ),
+  // Latido del cron de la ingesta (el interruptor vive en BD, `flito_outlook_config.ingesta_activa`).
+  OUTLOOK_INGESTA_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
 }).superRefine((data, ctx) => {
   // Feature #13978 (ADR-0034 D2): etapa estática de las llaves PII. La de arranque, con BD, está en
   // `modules/privacy/rotacion/comprobar-llaves.ts`. `process.env` porque el esquema descarta `PII_ENC_KEY_V<n>`.

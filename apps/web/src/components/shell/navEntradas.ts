@@ -133,6 +133,9 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   // trámite y la cola de lo que FLITO leyó. Va en Finanzas —su dueño es quien revisa pagos y
   // soportes— y sin `roles`: el slug `flito_comprobantes` ya es de `admin` + `financiera` (0198).
   { page: 'flito_comprobantes', to: '/flito/comprobantes',     section: 'financiera',      keywords: 'comprobantes comprobante soporte pago factura recibo transferencia ocr lectura carga lote cola pendientes consolidado documento financiera' },
+  // Comprobantes desde Outlook (Épica #15147, ADR-0066): conectar el buzón, remitentes y frecuencia. Va en Finanzas, junto
+  // a Comprobantes; su slug `flito_comprobantes_outlook` lo reparte el árbol de permisos (no hay `roles` aquí).
+  { page: 'flito_comprobantes_outlook', to: '/flito/comprobantes/outlook', section: 'financiera', keywords: 'outlook correo comprobantes ingesta buzon microsoft remitentes pdf desde outlook' },
   // Conciliación de boletas SOAT (Feature #11623): va en Finanzas —lo pide el AC1 y además espeja a
   // Bolsas, que también es dominio FLITO con dueño financiero—. Sin `roles`: el slug ya es exclusivo
   // de `admin` + `financiera`, y repetir la regla aquí la pondría en dos sitios que pueden divergir.

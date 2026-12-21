@@ -16,7 +16,7 @@ import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import {
   ASOCIACIONES_COMPROBANTE, CARGA_MASIVA_ARCHIVOS_POR_PETICION, CARGA_MASIVA_MAX_BYTES_ARCHIVO, CodigoErrorComprobante,
-  CONCEPTOS_COSTO, ESTADOS_COMPROBANTE, MOTIVOS_PENDIENTE_COMPROBANTE, type AsociacionComprobante, type ConceptoCosto,
+  CONCEPTOS_COSTO, ESTADOS_COMPROBANTE, MOTIVOS_PENDIENTE_COMPROBANTE, ORIGEN_CARGA_COMPROBANTE, type AsociacionComprobante, type ConceptoCosto,
   type EstadoComprobante, type MotivoPendienteComprobante,
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -25,6 +25,7 @@ import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
 import { comprobantesCargaLimiter, comprobantesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esUuid } from '../../shared/utils/uuid.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
 import { cargarLote, type ArchivoCargado } from './flito-comprobantes.carga.js';
 import { ComprobanteError, detalle, listar, normalizarLlave, releer, urlArchivo, type ComprobanteCtx } from './flito-comprobantes.service.js';
 import { comprobanteDeMovimiento } from '../flito-bolsas/flito-bolsas.movimiento-extras.js';
@@ -102,6 +103,8 @@ export const listarSchema = z.object({
   motivo: z.enum(MOTIVOS_PENDIENTE_COMPROBANTE as [MotivoPendienteComprobante, ...MotivoPendienteComprobante[]]).optional(),
   loteId: z.string().guid().optional(),
   tramiteId: z.string().guid().optional(),
+  // Épica #15147: 'manual' incluye las filas históricas con origen NULL. No es PII (el GET puede llevarlo en la query).
+  origenCarga: z.enum(ORIGEN_CARGA_COMPROBANTE).optional(),
   asociacion: z.enum(ASOCIACIONES_COMPROBANTE as unknown as [AsociacionComprobante, ...AsociacionComprobante[]]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
@@ -117,6 +120,16 @@ export const buscarSchema = listarSchema.extend({
   pageSize: z.number().int().min(1).max(200).default(50),
 });
 
+/**
+ * Épica #15147 (Ley 1581): remitente y asunto del correo son cuasi-PII. Si la respuesta de LECTURA los proyecta, queda
+ * en `pii_access_log` (solo campos y conteo; nunca los valores). Vía abierta: un fallo del registro no tumba la lectura.
+ */
+async function registrarLecturaCorreo(req: Request, items: Array<{ origenCarga: string; correoRemitente: string | null; correoAsunto: string | null }>, motivo: string): Promise<void> {
+  const conPii = items.filter((i) => i.origenCarga === 'correo' && (i.correoRemitente !== null || i.correoAsunto !== null)).length;
+  if (conPii === 0) return;
+  await logPiiAccess(req, { resourceTipo: 'flito_comprobantes', accion: 'read', camposAccedidos: ['correo_remitente', 'correo_asunto'], motivo: `${motivo} (${conPii})` });
+}
+
 router.post('/buscar', exigirFuncion('comprobantes.cola.ver'), async (req: Request, res: Response) => {
   const parsed = buscarSchema.safeParse(req.body ?? {});
   if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
@@ -125,6 +138,7 @@ router.post('/buscar', exigirFuncion('comprobantes.cola.ver'), async (req: Reque
   if (placa && (placaN?.length ?? 0) < 3) { res.status(400).json({ error: 'La placa lleva al menos 3 letras o números', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
   try {
     const lista = await listar({ ...resto, ...(idFlit ? { idFlit: idFlit.toUpperCase().replace(/\s+/g, '') } : {}), ...(placaN ? { placa: placaN } : {}) }, await alcanceDe(req));
+    await registrarLecturaCorreo(req, lista.items, 'cola de comprobantes');
     res.setHeader('Cache-Control', 'no-store');
     res.json(lista);
   } catch (e) { handleError(res, e); }
@@ -133,7 +147,11 @@ router.post('/buscar', exigirFuncion('comprobantes.cola.ver'), async (req: Reque
 router.get('/', exigirFuncion('comprobantes.cola.ver'), async (req: Request, res: Response) => {
   const parsed = listarSchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
-  try { res.json(await listar(parsed.data, await alcanceDe(req))); } catch (e) { handleError(res, e); }
+  try {
+    const lista = await listar(parsed.data, await alcanceDe(req));
+    await registrarLecturaCorreo(req, lista.items, 'cola de comprobantes');
+    res.json(lista);
+  } catch (e) { handleError(res, e); }
 });
 
 // ── Buscador de trámites: por BODY, para que la llave no quede en la URL ni en los logs de acceso ──
@@ -154,6 +172,7 @@ router.post('/tramites/buscar', soloSinEnlace(), exigirFuncion('comprobantes.tra
 router.get('/:id', exigirFuncion('comprobantes.comprobante.ver'), exigirIdUuid, async (req: Request, res: Response) => {
   try {
     const dto = await detalle(req.params.id, await alcanceDe(req));
+    await registrarLecturaCorreo(req, [dto], 'detalle de comprobante');
     res.setHeader('Cache-Control', 'no-store');
     res.json(dto);
   } catch (e) { handleError(res, e); }

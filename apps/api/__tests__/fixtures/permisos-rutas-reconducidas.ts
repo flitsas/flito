@@ -1032,4 +1032,17 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
   { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
   { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
+  // Épica #15147 (ADR-0066): conexión de Outlook y remitentes; nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`).
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.ver' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.ver' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/historial', codigo: 'outlook_ingesta.conexion.ver' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'POST', ruta: '/oauth/iniciar', codigo: 'outlook_ingesta.conexion.conectar' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'POST', ruta: '/desconectar', codigo: 'outlook_ingesta.conexion.desconectar' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PATCH', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.editar_propia' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.editar_propia' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/admin/conexiones', codigo: 'outlook_ingesta.conexion.editar_ajena' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/admin/conexiones/:id/remitentes', codigo: 'outlook_ingesta.conexion.editar_ajena' },
+  // 0381: la configuración global (`accion.comprobantes_outlook.configurar`, a `admin`).
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
+  { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
 ];

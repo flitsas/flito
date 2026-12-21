@@ -971,6 +971,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/comprobantes$/, () => ({ body: COMPROBANTES_DEMO })],
       [/\/api\/flito\/comprobantes\/[^/]+\/archivo$/, () => ({ body: COMPROBANTE_IMAGEN_DEMO, contentType: 'image/svg+xml' })],
       [/\/api\/flito\/comprobantes\/comp-demo-1$/, () => ({ body: COMPROBANTE_DETALLE_DEMO })],
+      // Épica #15147: la cola consulta la conexión propia de Outlook para el aviso de pausa (aquí, activa: sin aviso).
+      [/\/api\/flito\/outlook\/conexion$/, () => ({ body: { conexion: { id: 'cx-demo-1', estado: 'activa', mailbox: 'ana.demo@ejemplo.test', intervaloMinutos: 15, historicoDesde: null, ultimaLecturaEn: null, ultimoErrorCodigo: null, conectadoEn: '2026-10-21T13:00:00.000Z', actualizadoEn: '2026-10-21T13:00:00.000Z' } } })],
     ]);
     await entrarComoAdminDemo(page);
 
@@ -988,8 +990,13 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await sinFoco(page);
 
-    // Paso 4 — La cola agrupada por carga, con sus filtros.
+    // Paso 4 — La cola agrupada por carga, con sus filtros. Épica #15147: se baja lo justo para ver a la vez el
+    // filtro «Origen», la columna Origen con el chip «Correo» y la barra flotante fuera del encuadre.
+    const mostrarBarraCola = await sinBarraFlotante(page);
+    await page.evaluate(() => window.scrollBy(0, 220));
     await capturar(page, dir, '02-cola');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await mostrarBarraCola();
 
     // Paso 5 y «Asociar y aplicar» — el documento a la izquierda, lo leído a la derecha.
     await page.getByRole('button', { name: /Asociar comprobante-demo-1/ }).click();
