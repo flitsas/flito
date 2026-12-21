@@ -1,16 +1,18 @@
 // Épica #15149 (ADR-0067, bloque 2) — pipeline de UN archivo: candado del ledger, hash/tamaño, clasificación → derechos / impuestos
 // suelto / impuestos consolidado / desconocido, trámites SIN PII cruda, error saneado (nunca el texto del proveedor o de un fallo
 // interno) y «marcar visto». Base, OCR, derechos e impuestos simulados: aquí se prueba el ENRUTAMIENTO y lo que se asienta.
+// D14: la carpeta del registro viaja a la guarda de descarga y al ledger (`carpeta_id`, `carpeta_ruta`); sin `buscarMeta`.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const h = vi.hoisted(() => {
   const colas = { insert: [] as unknown[], update: [] as unknown[] };
-  const llamadas = { values: [] as Record<string, unknown>[], set: [] as Record<string, unknown>[] };
+  const llamadas = { values: [] as Record<string, unknown>[], set: [] as Record<string, unknown>[], conflicto: [] as Array<{ set: Record<string, unknown> }> };
   const cadena = (resultado: unknown) => {
     const t: Record<string, unknown> = {};
-    for (const m of ['from', 'where', 'orderBy', 'limit', 'returning', 'onConflictDoUpdate', 'onConflictDoNothing']) t[m] = () => t;
+    for (const m of ['from', 'where', 'orderBy', 'limit', 'returning', 'onConflictDoNothing']) t[m] = () => t;
+    t.onConflictDoUpdate = (v: { set: Record<string, unknown> }) => { llamadas.conflicto.push(v); return t; };
     t.set = (v: Record<string, unknown>) => { llamadas.set.push(v); return t; };
     t.values = (v: Record<string, unknown>) => { llamadas.values.push(v); return t; };
     t.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => {
@@ -46,15 +48,16 @@ import {
   DriveArchivoDemasiadoGrandeError, DriveArchivoNoPdfError, DriveProcesandoError,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import {
-  buscarMeta, contextoSistema, marcarOmitidos, procesarArchivoDeConexion, sanearError, tramitesDeDerechos, tramitesDeRecibos,
+  contextoSistema, marcarOmitidos, procesarArchivoDeConexion, sanearError, tramitesDeDerechos, tramitesDeRecibos,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.procesar.js';
 
 const PDF = Buffer.from('%PDF-1.7 contenido de prueba');
 const HASH = crypto.createHash('sha256').update(PDF).digest('hex');
-const fila = { id: 'CONEXION-1', organismoCodigo: '05001', proveedor: 'google' } as never;
+const fila = { id: 'CONEXION-1', organismoCodigo: '05001', proveedor: 'google', googleFolderId: 'RAIZ' } as never;
 const meta = { fileId: 'F1', nombre: 'recibo.pdf', tamanoBytes: 28, modificadoEn: '2035-03-01T10:00:00Z', modificadoPor: 'Ana' };
 const adaptador = (buffer: Buffer = PDF, nombre = 'recibo.pdf'): DriveAdapter => ({
-  listarPdfs: vi.fn().mockResolvedValue([meta]), descargar: vi.fn().mockResolvedValue({ buffer, nombre }), probar: vi.fn(),
+  listarPdfs: vi.fn().mockResolvedValue([meta]), descargar: vi.fn().mockResolvedValue({ buffer, nombre, meta }), probar: vi.fn(),
+  listarHijos: vi.fn(), metaArchivo: vi.fn(), rutaRaizConocida: () => null,
 });
 const ctx = contextoSistema();
 const item = (placa: string | null, idFlit: string | null = null) => ({ archivo: 'x.pdf', placa, idFlit, registroId: null, valor: null, detalle: 'd' });
@@ -63,7 +66,7 @@ const vacioRecibos = { conciliados: [], enRevision: [], duplicados: [], compleme
 const ultimoUpdate = () => h.llamadas.set[h.llamadas.set.length - 1]!;
 
 beforeEach(() => {
-  h.colas.insert.length = 0; h.colas.update.length = 0; h.llamadas.values.length = 0; h.llamadas.set.length = 0;
+  h.colas.insert.length = 0; h.colas.update.length = 0; h.llamadas.values.length = 0; h.llamadas.set.length = 0; h.llamadas.conflicto.length = 0;
   for (const f of [h.db.insert, h.db.update, h.db.select, h.clasificar, h.buffer, h.recibos]) f.mockClear();
   h.clasificar.mockReset(); h.buffer.mockReset(); h.recibos.mockReset();
 });
@@ -228,11 +231,28 @@ describe('mapeo a trámites y utilidades', () => {
     expect(ctx.derechos.username).toBe('cron:drives-secretarias');
     expect(ctx.impuestos).toMatchObject({ role: 'admin', organismos: [], alcance: { enlace: 'ninguno' } });
   });
-  it('buscarMeta: encuentra el archivo en el listado y, si el listado falla, devuelve undefined sin lanzar', async () => {
-    expect(await buscarMeta(adaptador(), 'F1')).toMatchObject({ modificadoPor: 'Ana' });
-    expect(await buscarMeta(adaptador(), 'OTRO')).toBeUndefined();
-    const roto = { ...adaptador(), listarPdfs: vi.fn().mockRejectedValue(new Error('x')) };
-    expect(await buscarMeta(roto, 'F1')).toBeUndefined();
+});
+
+describe('carpeta del archivo (D14)', () => {
+  beforeEach(() => { h.clasificar.mockResolvedValue({ clasificacion: 'desconocido', documentos: null, paginas: 1 }); });
+  it('sin carpeta = raíz: la guarda usa la carpeta de LA FILA y el ledger queda sin carpeta (NULL = raíz)', async () => {
+    const ad = adaptador();
+    await procesarArchivoDeConexion(fila, ad, 'F1', { ctx, meta });
+    expect(ad.descargar).toHaveBeenCalledWith('F1', 'RAIZ');
+    expect(h.llamadas.values[0]).toMatchObject({ carpetaId: null, carpetaRuta: null });
+  });
+  it('con carpeta: la guarda usa SU id del proveedor y el ledger guarda uuid y ruta (también al reprocesar)', async () => {
+    const ad = adaptador();
+    await procesarArchivoDeConexion(fila, ad, 'F1', { ctx, carpeta: { proveedorId: 'P-SUB', id: 'CARP-1', ruta: 'Raíz › 2026' } });
+    expect(ad.descargar).toHaveBeenCalledWith('F1', 'P-SUB');
+    expect(h.llamadas.values[0]).toMatchObject({ carpetaId: 'CARP-1', carpetaRuta: 'Raíz › 2026' });
+    expect(h.llamadas.conflicto[0]!.set).toMatchObject({ carpetaId: 'CARP-1', carpetaRuta: 'Raíz › 2026' }); // reproceso
+  });
+  it('a mano (sin meta del listado): autor y fecha salen de la guarda de la descarga, sin listar la carpeta', async () => {
+    const ad = adaptador();
+    await procesarArchivoDeConexion(fila, ad, 'F1', { ctx });
+    expect(ad.listarPdfs).not.toHaveBeenCalled();
+    expect(ultimoUpdate()).toMatchObject({ modificadoPor: 'Ana', driveModifiedTime: new Date('2035-03-01T10:00:00Z') });
   });
 });
 
@@ -248,6 +268,11 @@ describe('marcarOmitidos (primer encendido, D9)', () => {
     expect(lote[0]).toMatchObject({ conexionId: 'CONEXION-1', proveedorFileId: 'F0', estado: 'omitido', modificadoPor: 'Ana' });
     expect(h.clasificar).not.toHaveBeenCalled();
     expect(h.buffer).not.toHaveBeenCalled();
+  });
+  it('con carpeta: cada fila lleva `carpeta_id` y `carpeta_ruta`', async () => {
+    h.colas.insert.push([{ id: 'x' }]);
+    await marcarOmitidos('CONEXION-1', [meta], { id: 'CARP-1', ruta: 'Raíz › 2026' });
+    expect((h.llamadas.values[0] as unknown as Record<string, unknown>[])[0]).toMatchObject({ carpetaId: 'CARP-1', carpetaRuta: 'Raíz › 2026' });
   });
   it('sin archivos no toca la base', async () => {
     expect(await marcarOmitidos('CONEXION-1', [])).toBe(0);

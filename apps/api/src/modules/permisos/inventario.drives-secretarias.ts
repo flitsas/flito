@@ -21,4 +21,7 @@ export const GUARDAS_MEDIDAS_DRIVES_SECRETARIAS: GuardaLeida[] = [
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "PATCH", ruta: "/conexiones/:id/automatico", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/desactivar", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/reactivar", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/archivos/buscar", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/carpetas/excluidas", roles: [], heredada: false },
+  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "PUT", ruta: "/conexiones/:id/carpetas/:carpetaId/exclusion", roles: [], heredada: false },
 ];

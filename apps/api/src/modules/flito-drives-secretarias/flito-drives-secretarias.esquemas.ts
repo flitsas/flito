@@ -3,8 +3,8 @@
 import { z } from 'zod';
 import {
   DRIVE_AUTO_HORA_MAX, DRIVE_AUTO_HORA_MIN, DRIVE_AUTO_INTERVALO_MAX, DRIVE_AUTO_INTERVALO_MIN, DRIVE_AUTO_MODO,
-  DRIVE_ARCHIVO_ESTADO, DRIVE_ARCHIVOS_LIMITE_DEFECTO, DRIVE_ARCHIVOS_LIMITE_MAX, DRIVE_CONCEPTO, DRIVE_ETIQUETA_MAX,
-  DRIVE_HISTORIAL_LIMITE_DEFECTO, DRIVE_HISTORIAL_LIMITE_MAX,
+  DRIVE_ARCHIVO_ESTADO, DRIVE_ARCHIVO_FILTRO_ESTADO, DRIVE_ARCHIVOS_DESDE_MAX, DRIVE_ARCHIVOS_LIMITE_DEFECTO, DRIVE_ARCHIVOS_LIMITE_MAX,
+  DRIVE_BUSQUEDA_MAX, DRIVE_CONCEPTO, DRIVE_ETIQUETA_MAX, DRIVE_HISTORIAL_LIMITE_DEFECTO, DRIVE_HISTORIAL_LIMITE_MAX,
 } from '@operaciones/shared-types';
 
 const etiqueta = z.string({ error: 'La etiqueta es obligatoria.' }).trim()
@@ -115,9 +115,31 @@ export const automaticoBodySchema = z.object({
 export const procesarBodySchema = z.object({
   fileId: z.string({ error: 'El archivo es obligatorio.' }).trim().min(1, 'El archivo es obligatorio.').max(128, 'El id del archivo es demasiado largo.'),
   concepto: z.enum(DRIVE_CONCEPTO, { error: 'El concepto debe ser «derechos» o «impuestos».' }).optional(),
+  /** Uuid del registro de carpetas (D14); omitido = raíz. */
+  carpetaId: z.uuid({ error: 'La carpeta no es válida.' }).optional(),
+}).strict();
+
+/** `POST /conexiones/:id/archivos/buscar` (D14): lectura por POST porque `q` puede llevar placa o cédula (AGENTS §14). */
+export const buscarArchivosBodySchema = z.object({
+  carpetaId: z.uuid({ error: 'La carpeta no es válida.' }).optional(),
+  estado: z.enum(DRIVE_ARCHIVO_FILTRO_ESTADO, { error: 'El estado debe ser «nuevo», «procesado», «error» u «omitido».' }).optional(),
+  q: z.string({ error: 'La búsqueda debe ser texto.' }).trim()
+    .min(1, 'La búsqueda no puede ir vacía.').max(DRIVE_BUSQUEDA_MAX, `La búsqueda admite hasta ${DRIVE_BUSQUEDA_MAX} caracteres.`).optional(),
+  limite: z.coerce.number({ error: 'El límite debe ser un número.' }).int('El límite debe ser un entero.')
+    .min(1, 'El límite mínimo es 1.').max(DRIVE_ARCHIVOS_LIMITE_MAX, `El límite máximo es ${DRIVE_ARCHIVOS_LIMITE_MAX}.`)
+    .default(DRIVE_ARCHIVOS_LIMITE_DEFECTO),
+  desde: z.coerce.number({ error: 'El desplazamiento debe ser un número.' }).int('El desplazamiento debe ser un entero.')
+    .min(0, 'El desplazamiento no puede ser negativo.').max(DRIVE_ARCHIVOS_DESDE_MAX, `El desplazamiento máximo es ${DRIVE_ARCHIVOS_DESDE_MAX}.`)
+    .default(0),
+}).strict();
+
+/** `PUT /conexiones/:id/carpetas/:carpetaId/exclusion`: solo el automático; la raíz se rechaza en el servicio (400). */
+export const exclusionBodySchema = z.object({
+  excluida: z.boolean({ error: 'Indica si la carpeta queda excluida del automático (true) o incluida (false).' }),
 }).strict();
 
 export const paramsConexionSchema = z.object({ id: z.uuid({ error: 'La conexión no es válida.' }) });
+export const paramsCarpetaSchema = z.object({ id: z.uuid({ error: 'La conexión no es válida.' }), carpetaId: z.uuid({ error: 'La carpeta no es válida.' }) });
 export const paramsArchivoSchema = z.object({ id: z.uuid({ error: 'La conexión no es válida.' }), archivoId: z.uuid({ error: 'El archivo no es válido.' }) });
 
 /** `GET /conexiones`: `incluirDesactivadas=1` incluye soft-deletes. */
@@ -126,6 +148,7 @@ export const queryConexionesSchema = z.object({
     .transform((v) => v === '1' || v === 'true'),
 });
 
+/** `GET /conexiones/:id/archivos` (solo raíz): se retira con la UI de subcarpetas (PR-b de la Épica #15149). */
 export const queryArchivosSchema = z.object({
   limite: z.coerce.number().int().min(1).max(DRIVE_ARCHIVOS_LIMITE_MAX).default(DRIVE_ARCHIVOS_LIMITE_DEFECTO),
   desde: z.coerce.number().int().min(0).default(0),

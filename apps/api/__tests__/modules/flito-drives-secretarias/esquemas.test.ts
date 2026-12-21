@@ -3,8 +3,8 @@
 // el enlace de OneDrive solo admite hosts de OneDrive/SharePoint.
 import { describe, expect, it } from 'vitest';
 import {
-  automaticoBodySchema, crearConexionBodySchema, editarConexionBodySchema, esHostOnedrive, procesarBodySchema,
-  queryHistorialSchema, resolverEnlaceBodySchema,
+  automaticoBodySchema, buscarArchivosBodySchema, crearConexionBodySchema, editarConexionBodySchema, esHostOnedrive, exclusionBodySchema,
+  paramsCarpetaSchema, procesarBodySchema, queryHistorialSchema, resolverEnlaceBodySchema,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.esquemas.js';
 
 const SA = JSON.stringify({ type: 'service_account', client_email: 'sa@proyecto.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nX\n-----END PRIVATE KEY-----\n' });
@@ -130,5 +130,32 @@ describe('resolver enlace, procesar y consultas', () => {
     expect(queryHistorialSchema.parse({})).toEqual({ limite: 50, desde: 0 });
     expect(queryHistorialSchema.safeParse({ limite: '201' }).success).toBe(false);
     expect(queryHistorialSchema.safeParse({ estado: 'raro' }).success).toBe(false);
+  });
+});
+
+describe('subcarpetas (D14)', () => {
+  const U = '2d9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e33';
+  it('buscar: todo opcional; defaults limite 25 y desde 0; `q` se recorta', () => {
+    expect(buscarArchivosBodySchema.parse({})).toEqual({ limite: 25, desde: 0 });
+    expect(buscarArchivosBodySchema.parse({ carpetaId: U, estado: 'error', q: '  acta ', limite: '50', desde: 25 }))
+      .toEqual({ carpetaId: U, estado: 'error', q: 'acta', limite: 50, desde: 25 });
+  });
+  it('buscar: q vacío o > 100, carpetaId no uuid, estado fuera del filtro, límites fuera de rango o campos extra → inválido', () => {
+    for (const b of [{ q: '   ' }, { q: 'x'.repeat(101) }, { carpetaId: 'abc' }, { estado: 'completado' }, { limite: 0 }, { limite: 101 },
+      { desde: -1 }, { desde: 10_001 }, { fileId: 'F1' }]) {
+      expect(buscarArchivosBodySchema.safeParse(b).success, JSON.stringify(b)).toBe(false);
+    }
+    for (const estado of ['nuevo', 'procesado', 'error', 'omitido']) expect(buscarArchivosBodySchema.safeParse({ estado }).success).toBe(true);
+  });
+  it('exclusión: solo `{ excluida: boolean }`; params con dos uuid', () => {
+    expect(exclusionBodySchema.safeParse({ excluida: false }).success).toBe(true);
+    expect(exclusionBodySchema.safeParse({ excluida: 'true' }).success).toBe(false);
+    expect(exclusionBodySchema.safeParse({ excluida: true, nombre: 'x' }).success).toBe(false);
+    expect(paramsCarpetaSchema.safeParse({ id: U, carpetaId: U }).success).toBe(true);
+    expect(paramsCarpetaSchema.safeParse({ id: U, carpetaId: 'RAIZ' }).success).toBe(false);
+  });
+  it('procesar: `carpetaId` opcional y uuid', () => {
+    expect(procesarBodySchema.safeParse({ fileId: 'F1', carpetaId: U }).success).toBe(true);
+    expect(procesarBodySchema.safeParse({ fileId: 'F1', carpetaId: 'P-SUB' }).success).toBe(false);
   });
 });
