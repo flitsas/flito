@@ -73,11 +73,16 @@ export function filasAutomaticas(
 ): FilaRutinaAutomatica[] {
   const nombre = new Map(companias.map((c) => [c.id, c.nombre]));
   const filas: FilaRutinaAutomatica[] = [];
+  // Bug #15200 — `envios` trae una entrada por programación: las horas se unen por compañía.
+  const horasPorCompania = new Map<number, Set<number>>();
   for (const e of envios) {
-    for (const h of [...new Set(e.horas)].filter((x) => Number.isInteger(x) && x >= 0 && x <= 23)) {
+    horasPorCompania.set(e.companiaId, new Set([...(horasPorCompania.get(e.companiaId) ?? []), ...e.horas]));
+  }
+  for (const [companiaId, horas] of horasPorCompania) {
+    for (const h of [...horas].filter((x) => Number.isInteger(x) && x >= 0 && x <= 23)) {
       filas.push({
         hora: `${String(h).padStart(2, '0')}:00`, tarea: TAREA_ENVIO_SOPORTES, origen: 'envio_soportes',
-        compania: { id: e.companiaId, nombre: nombre.get(e.companiaId) ?? '' },
+        compania: { id: companiaId, nombre: nombre.get(companiaId) ?? '' },
       });
     }
   }
