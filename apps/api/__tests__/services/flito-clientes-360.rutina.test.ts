@@ -55,6 +55,12 @@ describe('filasAutomaticas (pura)', () => {
       { hora: '14:00', tarea: svc.TAREA_ENVIO_SOPORTES, origen: 'envio_soportes', compania: cabeza },
     ]);
   });
+  it('Bug #15200: dos programaciones de la compañía a la misma hora son una sola fila', () => {
+    const filas = svc.filasAutomaticas(
+      [{ id: 42, nombre: 'Cabeza' }], [{ companiaId: 42, horas: [8, 14] }, { companiaId: 42, horas: [8] }],
+    );
+    expect(filas.map((f) => f.hora)).toEqual(['08:00', '14:00']);
+  });
   it('concesión: cabeza + hijas, cada fila con SU compañía (el nombre no va dentro de `tarea`)', () => {
     const filas = svc.filasAutomaticas(
       [{ id: 42, nombre: 'Cabeza' }, { id: 43, nombre: 'Hija Sur' }],
