@@ -1,5 +1,5 @@
 ---
-resumen: Conecte su Outlook para que los PDF de remitentes permitidos entren solos a la cola de comprobantes.
+resumen: Conecte su Outlook para que los PDF de sus correos entren solos a la cola de comprobantes; puede limitarlos a ciertos remitentes.
 palabras_clave:
   - outlook
   - correo
@@ -14,15 +14,17 @@ consultas:
   - cómo conecto mi Outlook a comprobantes
   - por qué no entran PDF por correo
   - cómo autorizo remitentes
+  - qué pasa si no pongo remitentes
+  - por qué un correo dice sin dato
   - por qué no puedo pulsar Conectar Outlook
   - dónde configuro la aplicación de Outlook
   - dónde veo los correos que ya se procesaron
-version: 1.2
-fecha: 2026-12-18
+version: 1.3
+fecha: 2026-12-21
 ---
 ## Qué es
 
-Pantalla para conectar **su** buzón de Outlook a FLITO. FLITO lee solo la bandeja de entrada, toma los **PDF** de los remitentes que usted autorice y los entrega a la misma cola de **Comprobantes**. No mueve ni borra correos en Outlook. El día a día no pasa por aquí: una vez conectado y configurado, los documentos llegan solos.
+Pantalla para conectar **su** buzón de Outlook a FLITO. FLITO lee solo la bandeja de entrada, toma los **PDF** de los correos (de todos los remitentes, o solo de los que usted autorice si arma la lista) y los entrega a la misma cola de **Comprobantes**. No mueve ni borra correos en Outlook. El día a día no pasa por aquí: una vez conectado y configurado, los documentos llegan solos.
 
 ## Para quién
 
@@ -51,6 +53,11 @@ En la barra de navegación, pulse **Financiera** y el ítem **Desde Outlook**. T
 4. Quite un remitente con la **×** del chip.
 5. Pulse **Guardar**. Si cambia de idea, **Cancelar cambios**.
 
+Si deja la lista **vacía**, FLITO toma los PDF de **cualquier remitente**: en modo lectura verá **Todos (sin filtro)** y un aviso naranja. Con al menos un correo o dominio en la lista, solo entran los PDF de esos remitentes.
+
+> [!IMPORTANTE]
+> Sin lista de remitentes, **cualquier persona** que le escriba (incluso alguien que se haga pasar por otro remitente) puede hacer entrar un PDF a la cola de comprobantes. Le recomendamos limitar la lista a los correos o dominios de los que de verdad recibe comprobantes.
+
 > [!NOTA]
 > Solo se procesan adjuntos **PDF**. Un correo sin PDF, o solo con imagen, no crea fila en la cola. Al conectar, FLITO puede mirar hasta los **últimos 7 días**; después solo lo nuevo.
 
@@ -70,7 +77,8 @@ Solo la ve quien tenga la función **Configurar Outlook para toda la instalació
 
 ### Ver lo que entró por correo
 
-1. En **Desde Outlook**, el bloque **Correos procesados** lista fecha, remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).
+1. En **Desde Outlook**, el bloque **Correos procesados** lista fecha (día y hora), remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).
+   Si el remitente o el asunto dicen **Sin dato**, ese correo se procesó antes de que FLITO empezara a guardar esos datos (antes del 21 de diciembre de 2026). El PDF sí entró a la cola.
 2. Para trabajar los documentos, vaya a **Comprobantes** (Financiera) o use **Ver cola de comprobantes**.
 3. Filtre por origen **Correo** si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip **Correo**.
 4. Asocie o aplique igual que un comprobante cargado a mano.
@@ -103,7 +111,7 @@ En la cola de **Comprobantes**, si su Outlook está pausado, puede ver un aviso 
 ## Qué no hace
 
 - No mueve, archiva ni borra correos en Outlook.
-- No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF de remitentes permitidos.
+- No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF (de los remitentes de la lista, o de cualquiera si la lista está vacía).
 - No acepta JPG/PNG por esta vía (la carga manual en **Comprobantes** sí admite imágenes).
 - No conecta un buzón compartido de la organización: cada usuario conecta el suyo.
 - No sustituye la carga manual: sigue pudiendo usar **Cargar comprobantes**.
