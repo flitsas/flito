@@ -108,7 +108,7 @@ function ModalRemitentesAjenos({ conexion, onClose, onGuardado, restoreFocusRef 
   return (
     <FlitModal title="Editar remitentes" antetitulo={conexion.usuarioNombre} onClose={onClose} wide cierreBloqueado={guardando} restoreFocusRef={restoreFocusRef}>
       <div className="flex flex-col gap-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-        <p className="m-0">Remitentes permitidos del buzón <strong style={{ color: 'var(--color-text-primary)' }}>{conexion.mailbox ?? 'sin buzón'}</strong>. Sin remitentes no entra ningún PDF.</p>
+        <p className="m-0">Remitentes permitidos del buzón <strong style={{ color: 'var(--color-text-primary)' }}>{conexion.mailbox ?? 'sin buzón'}</strong>. Sin remitentes, FLITO toma los PDF de cualquier remitente.</p>
         {aviso && <InlineAlert tono="danger">{aviso}</InlineAlert>}
         <RemitentesEditor patrones={patrones} invalidos={invalidos} deshabilitado={guardando}
           onChange={(p) => { setPatrones(p); setInvalidos([]); setAviso(null); }} />
