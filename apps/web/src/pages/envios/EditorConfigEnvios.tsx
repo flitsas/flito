@@ -306,7 +306,8 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
           <p className={`m-0 text-xs ${secundario}`}>Preselección del modal «Enviar soportes» en la bandeja.</p>
         </fieldset>
 
-        <fieldset className="space-y-3">
+        {/* min-w-0: un fieldset no se encoge bajo su min-content; sin esto el selector de organismos desborda en móvil (Bug #15200). */}
+        <fieldset className="min-w-0 space-y-3">
           <legend className="text-sm font-bold text-[color:var(--color-text-primary)]">Destinatarios</legend>
           <FlitTable matriz label="Origen de los destinatarios">
             <thead>
