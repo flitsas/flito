@@ -148,12 +148,6 @@ export const queryConexionesSchema = z.object({
     .transform((v) => v === '1' || v === 'true'),
 });
 
-/** `GET /conexiones/:id/archivos` (solo raíz): se retira con la UI de subcarpetas (PR-b de la Épica #15149). */
-export const queryArchivosSchema = z.object({
-  limite: z.coerce.number().int().min(1).max(DRIVE_ARCHIVOS_LIMITE_MAX).default(DRIVE_ARCHIVOS_LIMITE_DEFECTO),
-  desde: z.coerce.number().int().min(0).default(0),
-});
-
 export const queryHistorialSchema = z.object({
   limite: z.coerce.number().int().min(1).max(DRIVE_HISTORIAL_LIMITE_MAX).default(DRIVE_HISTORIAL_LIMITE_DEFECTO),
   desde: z.coerce.number().int().min(0).default(0),

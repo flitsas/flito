@@ -164,6 +164,19 @@ button.kit-paso__boton:hover .kit-paso__etiqueta { color: var(--kit-azul); }
 .kit-tabla-flit { border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-elevated); }
 .kit-th { background: var(--kit-linea); color: var(--kit-tinta-fija); font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
 [data-theme="dark"] .kit-th { color: var(--color-text-primary); }
+/* Tabla acotada (`FlitTable altoMax`, Épica #15149): solo en modo tabla. El encabezado queda fijo y el scroll-padding
+   evita que tape la fila que recibe el foco. Debajo de 1024 px son tarjetas, sin scroll interno. */
+@media (min-width: 1024px) {
+  .kit-tabla-flit--acotada .kit-tabla-flit__scroll { max-height: var(--kit-tabla-alto-max); overflow-y: auto; scroll-padding-top: 2.75rem; }
+  .kit-tabla-flit--acotada .kit-th { position: sticky; top: 0; z-index: 1; }
+}
+/* Migas de carpeta dentro de un panel (`MigaCarpeta`, Épica #15149): mismo aspecto que `.miga`, tramos como botones. */
+.miga.miga--carpeta { margin: 0; padding: 0; list-style: none; gap: 2px 4px; font-size: 0.875rem; }
+.miga--carpeta li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.miga--carpeta button { min-height: 2.25rem; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--kit-gris); font: inherit; cursor: pointer; transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.miga--carpeta button:hover:not(:disabled) { background: var(--kit-hover); color: var(--color-action); }
+.miga--carpeta button:disabled { cursor: not-allowed; opacity: 0.6; }
+.miga--carpeta .miga__actual { padding: 0 2px; font-weight: 600; overflow-wrap: anywhere; }
 .kit-tr { border-top: 1px solid var(--color-border); }
 .kit-tr:hover { background: var(--kit-hover); }
 .kit-tr > td { font-size: 0.875rem; }

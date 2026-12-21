@@ -7,14 +7,14 @@
 import type { GuardaLeida } from './inventario-guardas.js';
 
 export const GUARDAS_MEDIDAS_DRIVES_SECRETARIAS: GuardaLeida[] = [
-  // Nacen en el árbol (0385), sin rol de partida (solo `admin`).
+  // Nacen en el árbol (0385), sin rol de partida (solo `admin`). `GET /conexiones/:id/archivos` se retiró en el PR-b de la
+  // Épica #15149 (lo sustituye `POST …/archivos/buscar`, misma función `listar_archivos`).
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "PATCH", ruta: "/conexiones/:id", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/resolver-enlace", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/probar", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/resolver-enlace", roles: [], heredada: false },
-  { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/archivos", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/historial", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "GET", ruta: "/conexiones/:id/historial/:archivoId", roles: [], heredada: false },
   { modulo: "drives_secretarias", fichero: "flito-drives-secretarias/flito-drives-secretarias.routes.ts", metodo: "POST", ruta: "/conexiones/:id/procesar", roles: [], heredada: false },

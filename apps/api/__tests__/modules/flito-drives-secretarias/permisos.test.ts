@@ -92,7 +92,6 @@ describe('guardas de las rutas', () => {
     ['patch', '/conexiones/:id', 'drives_secretarias.conexion.gestionar'],
     ['post', '/conexiones/:id/probar', 'drives_secretarias.conexion.gestionar'],
     ['post', '/conexiones/:id/resolver-enlace', 'drives_secretarias.conexion.gestionar'],
-    ['get', '/conexiones/:id/archivos', 'drives_secretarias.conexion.listar_archivos'],
     ['get', '/conexiones/:id/historial', 'drives_secretarias.conexion.ver_historial'],
     ['get', '/conexiones/:id/historial/:archivoId', 'drives_secretarias.conexion.ver_historial'],
     ['post', '/conexiones/:id/procesar', 'drives_secretarias.conexion.procesar'],
@@ -103,6 +102,9 @@ describe('guardas de las rutas', () => {
     ['put', '/conexiones/:id/carpetas/:carpetaId/exclusion', 'drives_secretarias.conexion.gestionar'],
   ])('%s %s exige %s', (metodo, ruta, codigo) => {
     expect(RUTAS).toContain(`router.${metodo}('${ruta}', exigirFuncion('${codigo}')`);
+  });
+  it('el listado viejo `GET /conexiones/:id/archivos` se retiró en el PR-b (lo sustituye `POST …/archivos/buscar`)', () => {
+    expect(RUTAS).not.toContain("router.get('/conexiones/:id/archivos'");
   });
   it('probar, resolver enlace, procesar y archivos/buscar llevan freno por usuario', () => {
     expect(RUTAS).toContain("exigirFuncion('drives_secretarias.conexion.gestionar'), drivesProbarLimiter,");

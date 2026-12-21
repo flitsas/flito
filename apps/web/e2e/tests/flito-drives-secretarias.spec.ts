@@ -1,4 +1,5 @@
-// Épica #15149 (ADR-0067) — Drives y secretarías: catálogo de conexiones, archivos, historial, automático y modal de detalle.
+// Épica #15149 (ADR-0067) — Drives y secretarías: catálogo de conexiones, archivos (con subcarpetas), historial, automático y
+// modal de detalle.
 // Backend mockeado (no hay Google ni Graph en local). Un test por comportamiento; el mutante que cada aserto mata va en su título.
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
@@ -31,26 +32,78 @@ const histItem = (extra: Record<string, unknown> = {}) => ({
   tamanoBytes: 1_258_291, numTramites: 2, modificadoPor: null, driveModificadoEn: '2026-12-15T10:00:00.000Z', creadoEn: '2026-12-16T16:00:00.000Z', ...extra,
 });
 
+// ── Árbol de carpetas (subcarpetas, PR-b) ───────────────────────────────────────────────────────────────────────────
+interface ArchivoMock { fileId: string; nombre: string; estado: string | null; [k: string]: unknown }
+interface NodoMock { id: string; nombre: string; padre: string | null; excluida?: boolean; modificadoEn?: string; archivos?: ArchivoMock[]; fantasma?: boolean }
+const DIC: ArchivoMock[] = Array.from({ length: 61 }, (_, i) => {
+  const n = 1201 + i;
+  const estado = i % 10 === 3 ? 'error' : i % 3 === 1 ? 'completado' : null;
+  return archivo({ fileId: `d${n}`, nombre: `secretaria-${n}.pdf`, estado, procesado: estado === 'completado', modificadoEn: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}T15:00:00.000Z` });
+});
+/** Raíz → 2026 → Diciembre (61 PDF) → Semana 1; 2025 excluida → Marzo; Vacía; Vieja (borrada en el proveedor: 404). */
+const arbolDemo = (): NodoMock[] => [
+  { id: 'r0', nombre: 'Soportes', padre: null, archivos: [archivo(), archivo({ fileId: 'f3', nombre: 'consolidado-nov.pdf', procesado: true, estado: 'completado' })] },
+  { id: 'k2026', nombre: '2026', padre: 'r0', modificadoEn: '2026-12-16T00:00:00.000Z' },
+  { id: 'k2025', nombre: '2025', padre: 'r0', excluida: true, modificadoEn: '2025-12-30T00:00:00.000Z' },
+  { id: 'kvacia', nombre: 'Vacía', padre: 'r0', modificadoEn: '2024-01-01T00:00:00.000Z' },
+  { id: 'kgone', nombre: 'Vieja', padre: 'r0', fantasma: true, modificadoEn: '2023-01-01T00:00:00.000Z' },
+  { id: 'kdic', nombre: 'Diciembre', padre: 'k2026', modificadoEn: '2026-12-16T00:00:00.000Z', archivos: DIC },
+  { id: 'ksem1', nombre: 'Semana 1', padre: 'kdic', archivos: [archivo({ fileId: 's1', nombre: 'acta-03.pdf' })] },
+  { id: 'kmar', nombre: 'Marzo', padre: 'k2025', archivos: [archivo({ fileId: 'm1', nombre: 'marzo-01.pdf' })] },
+];
+const sinTildes = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const estadoFiltro = (a: ArchivoMock) => (a.estado === 'completado' ? 'procesado' : a.estado === 'error' ? 'error' : a.estado === 'omitido' ? 'omitido' : a.estado === null ? 'nuevo' : 'procesando');
+
+function cadena(arbol: NodoMock[], n: NodoMock): NodoMock[] {
+  const out = [n];
+  let p = n.padre;
+  while (p) { const x = arbol.find((y) => y.id === p)!; out.unshift(x); p = x.padre; }
+  return out;
+}
+function carpetaDto(arbol: NodoMock[], n: NodoMock) {
+  const c = cadena(arbol, n);
+  return { id: n.id, nombre: n.nombre, profundidad: c.length - 1, excluida: !!n.excluida, excluidaPorAncestro: c.slice(1, -1).some((x) => x.excluida), modificadoEn: n.modificadoEn ?? null };
+}
+function buscar(arbol: NodoMock[], b: { carpetaId?: string; q?: string; estado?: string; desde?: number; limite?: number }) {
+  const n = b.carpetaId ? arbol.find((x) => x.id === b.carpetaId) : arbol.find((x) => x.padre === null);
+  if (!n || n.fantasma) return null;
+  const q = b.q ? sinTildes(b.q) : '';
+  const pdfs = (n.archivos ?? []).filter((a) => !q || sinTildes(a.nombre).includes(q));
+  const conteos = { nuevo: 0, procesado: 0, error: 0, omitido: 0 } as Record<string, number>;
+  pdfs.forEach((a) => { const e = estadoFiltro(a); if (e in conteos) conteos[e] += 1; });
+  const filtrados = b.estado ? pdfs.filter((a) => estadoFiltro(a) === b.estado) : pdfs;
+  const desde = b.desde ?? 0;
+  return {
+    carpeta: carpetaDto(arbol, n),
+    migas: cadena(arbol, n).map((x) => ({ id: x.id, nombre: x.nombre })),
+    subcarpetas: arbol.filter((x) => x.padre === n.id && (!q || sinTildes(x.nombre).includes(q))).map((x) => carpetaDto(arbol, x)),
+    archivos: filtrados.slice(desde, desde + (b.limite ?? 25)), total: filtrados.length, conteos, truncado: false,
+  };
+}
+
 interface Opciones {
   conexiones?: unknown[];
-  archivos?: unknown[];
+  /** PDF de la raíz cuando no se pasa `arbol` (raíz sin subcarpetas). */
+  archivos?: ArchivoMock[];
+  arbol?: NodoMock[];
   historial?: unknown[];
   detalle?: unknown;
-  /** Estado de los endpoints que el backend aún puede devolver en 501. */
+  /** Estado con el que falla `POST …/archivos/buscar` (501, 429…). */
   archivosStatus?: number;
   probar?: unknown;
 }
-interface Llamada { metodo: string; ruta: string; cuerpo: unknown }
+interface Llamada { metodo: string; ruta: string; url: string; cuerpo: unknown }
 
 async function mockDrives(page: Page, o: Opciones = {}) {
   const llamadas: Llamada[] = [];
   let conexiones = [...(o.conexiones ?? [conexion()])];
+  const arbol: NodoMock[] = o.arbol ?? [{ id: 'r0', nombre: 'Soportes', padre: null, archivos: o.archivos ?? [archivo()] }];
   await page.route(/\/api\/flito\/drives-secretarias\/.*/, (route: Route) => {
     const req = route.request();
     const ruta = new URL(req.url()).pathname.replace(BASE, '');
     const metodo = req.method();
     const cuerpo = metodo === 'GET' ? null : (req.postDataJSON?.() ?? null);
-    llamadas.push({ metodo, ruta, cuerpo });
+    llamadas.push({ metodo, ruta, url: req.url(), cuerpo });
     if (ruta === '/conexiones' && metodo === 'GET') {
       const incluir = new URL(req.url()).searchParams.get('incluirDesactivadas') === '1';
       const lista = incluir ? conexiones : conexiones.filter((c) => (c as { estado: string }).estado !== 'desactivada');
@@ -67,9 +120,21 @@ async function mockDrives(page: Page, o: Opciones = {}) {
     const m = /^\/conexiones\/([^/]+)(\/.*)?$/.exec(ruta);
     const sub = m?.[2] ?? '';
     if (sub === '/probar') return route.fulfill(json(o.probar ?? { ok: true, archivosPdf: 3, muestra: [], errorCodigo: null, detalle: null }));
-    if (sub === '/archivos') return o.archivosStatus && o.archivosStatus !== 200
-      ? route.fulfill(json({ error: 'No implementado', motivo: 'NO_IMPLEMENTADO' }, o.archivosStatus))
-      : route.fulfill(json({ archivos: o.archivos ?? [archivo()], total: (o.archivos ?? [archivo()]).length }));
+    if (sub === '/archivos/buscar') {
+      if (o.archivosStatus && o.archivosStatus !== 200) return route.fulfill(json({ error: 'No implementado', motivo: 'NO_IMPLEMENTADO' }, o.archivosStatus));
+      const r = buscar(arbol, cuerpo as Parameters<typeof buscar>[1]);
+      return r ? route.fulfill(json(r)) : route.fulfill(json({ error: 'Carpeta no encontrada', motivo: 'CARPETA_NO_ENCONTRADA' }, 404));
+    }
+    if (sub === '/carpetas/excluidas') {
+      const ex = arbol.filter((x) => x.excluida).map((x) => ({ id: x.id, nombre: x.nombre, ruta: ['Raíz', ...cadena(arbol, x).slice(1).map((y) => y.nombre)].join(' › ') }));
+      return route.fulfill(json({ carpetas: ex, total: ex.length }));
+    }
+    const ex = /^\/carpetas\/([^/]+)\/exclusion$/.exec(sub);
+    if (ex && metodo === 'PUT') {
+      const n = arbol.find((x) => x.id === ex[1])!;
+      n.excluida = (cuerpo as { excluida: boolean }).excluida;
+      return route.fulfill(json({ carpetaId: n.id, excluida: n.excluida, excluidaPorAncestro: carpetaDto(arbol, n).excluidaPorAncestro }));
+    }
     if (sub === '/historial') return route.fulfill(json({ items: o.historial ?? [], total: (o.historial ?? []).length }));
     if (sub.startsWith('/historial/')) return route.fulfill(json(o.detalle ?? {}));
     if (sub === '/procesar') return route.fulfill(json({ archivoId: 'h-x', estado: 'completado', clasificacion: 'derechos', numTramites: 1 }));
@@ -252,9 +317,9 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     const llamadas = await mockDrives(page, { archivos: [archivo(), archivo({ fileId: 'f2', nombre: 'otro.pdf' }), archivo({ fileId: 'f3', nombre: 'hecho.pdf', procesado: true, estado: 'completado' })] });
     await page.goto(`${RUTA}?c=c1`);
     await expect(page.getByText('recibo-demo.pdf')).toBeVisible();
-    await expect(page.getByText('Procesado')).toBeVisible();
-    await page.getByRole('button', { name: 'Procesar nuevos' }).click();
-    await expect(page.getByText('Se procesaron 2 de 2 PDF.').first()).toBeVisible();
+    await expect(page.getByText('Procesado', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Procesar nuevos (2)' }).click();
+    await expect(page.getByText('Se procesaron 2 de 2 PDF de la carpeta raíz.').first()).toBeVisible();
     const cuerpos = llamadas.filter((l) => l.ruta === '/conexiones/c1/procesar').map((l) => l.cuerpo);
     expect(cuerpos).toEqual([{ fileId: 'f1' }, { fileId: 'f2' }]);
   });
@@ -265,7 +330,7 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await page.getByLabel('Seleccionar hecho.pdf').check();
     await expect(page.getByRole('button', { name: 'Procesar nuevos' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Procesar seleccionados (1)' }).click();
-    await expect(page.getByText('Se procesaron 1 de 1 PDF.').first()).toBeVisible();
+    await expect(page.getByText('Se procesaron 1 de 1 PDF de la carpeta raíz.').first()).toBeVisible();
     expect(llamadas.filter((l) => l.ruta === '/conexiones/c1/procesar').map((l) => l.cuerpo)).toEqual([{ fileId: 'f3' }]);
   });
 
@@ -277,18 +342,193 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await expect(page.getByText('NO_IMPLEMENTADO')).toHaveCount(0);
   });
 
-  test('carpeta sin PDF: vacío con copy y Actualizar listado (mata: tabla vacía muda)', async ({ page }) => {
+  test('carpeta raíz vacía: vacío con copy, Actualizar listado y sin filtros que no filtran nada (mata: tabla vacía muda)', async ({ page }) => {
     await mockDrives(page, { archivos: [] });
     await page.goto(`${RUTA}?c=c1`);
-    await expect(page.getByText('No hay PDF en esta carpeta.')).toBeVisible();
+    await expect(page.getByText('Esta carpeta está vacía.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Actualizar listado' })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Buscar PDF por nombre en esta carpeta' })).toHaveCount(0);
+  });
+
+  test('subcarpeta vacía y raíz solo con carpetas: copy propio y «Volver» (mata: vacío genérico / tabla muda)', async ({ page }) => {
+    const arbol = arbolDemo();
+    arbol[0].archivos = [];
+    await mockDrives(page, { arbol });
+    await page.goto(`${RUTA}?c=c1`);
+    await expect(page.getByText('No hay PDF sueltos aquí. Entra en una subcarpeta para ver sus PDF.')).toBeVisible();
+    await page.getByRole('button', { name: 'Abrir la carpeta Vacía' }).click();
+    await expect(page.getByText('Esta carpeta está vacía.')).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a la carpeta raíz' }).click();
+    await expect(page.getByRole('button', { name: 'Abrir la carpeta Vacía' })).toBeFocused();
+  });
+
+  test('subcarpetas: entrar por la tesela y volver por las migas; la ruta no va a la URL (mata: migas que no vuelven / carpeta en la URL)', async ({ page }) => {
+    const llamadas = await mockDrives(page, { arbol: arbolDemo() });
+    await page.goto(`${RUTA}?c=c1`);
+    const migas = page.getByRole('navigation', { name: 'Ruta de la carpeta' });
+    await expect(migas.locator('[aria-current="location"]')).toHaveText('Carpeta raíz');
+    await expect(page.getByRole('button', { name: 'Abrir la carpeta 2025, excluida del automático' })).toBeVisible();
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    await expect(migas.locator('[aria-current="location"]')).toHaveText('2026');
+    await page.getByRole('button', { name: 'Abrir la carpeta Diciembre' }).click();
+    await expect(migas.locator('[aria-current="location"]')).toHaveText('Diciembre');
+    await expect(page.getByText('secretaria-1201.pdf')).toBeVisible();
+    expect(llamadas.filter((l) => l.ruta.endsWith('/archivos/buscar')).at(-1)?.cuerpo).toMatchObject({ carpetaId: 'kdic', limite: 25, desde: 0 });
+    expect(new URL(page.url()).search).toBe('?c=c1');
+    await migas.getByRole('button', { name: '2026' }).click();
+    await expect(migas.locator('[aria-current="location"]')).toHaveText('2026');
+    await expect(page.getByRole('button', { name: 'Abrir la carpeta Diciembre' })).toBeFocused();
+    await migas.getByRole('button', { name: 'Carpeta raíz' }).click();
+    await expect(migas.locator('[aria-current="location"]')).toHaveText('Carpeta raíz');
+    expect(llamadas.filter((l) => l.ruta.endsWith('/archivos/buscar')).at(-1)?.cuerpo).not.toHaveProperty('carpetaId');
+  });
+
+  test('buscar, filtrar y paginar: término en el CUERPO, nunca en la URL ni en la consola; «Quitar filtros» vuelve a todo (mata: q en query / término logueado / filtro que no llega)', async ({ page }) => {
+    const consola: string[] = [];
+    page.on('console', (m) => consola.push(m.text()));
+    const llamadas = await mockDrives(page, { arbol: arbolDemo() });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Diciembre' }).click();
+    await expect(page.getByText('Mostrando 1–25 de 61 PDF')).toBeVisible();
+    await page.getByRole('button', { name: 'Página siguiente' }).click();
+    await expect(page.getByText('Mostrando 26–50 de 61 PDF')).toBeVisible();
+    expect(llamadas.filter((l) => l.ruta.endsWith('/archivos/buscar')).at(-1)?.cuerpo).toMatchObject({ carpetaId: 'kdic', desde: 25 });
+    const busqueda = page.getByRole('searchbox', { name: 'Buscar PDF por nombre en esta carpeta' });
+    await busqueda.fill('secretaria-121');
+    await expect(page.getByText('secretaria-1219.pdf')).toBeVisible();
+    await expect(page.getByText('secretaria-1201.pdf')).toHaveCount(0);
+    expect(llamadas.filter((l) => l.ruta.endsWith('/archivos/buscar')).at(-1)?.cuerpo).toMatchObject({ carpetaId: 'kdic', q: 'secretaria-121', desde: 0 });
+    expect(llamadas.some((l) => l.url.includes('secretaria-121'))).toBe(false);
+    expect(page.url()).not.toContain('secretaria-121');
+    expect(consola.filter((t) => t.includes('secretaria-121'))).toEqual([]);
+    const estado = page.getByRole('group', { name: 'Filtrar PDF por estado' });
+    await estado.getByRole('button', { name: /^Con error/ }).click();
+    await expect(estado.getByRole('button', { name: /^Con error/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(llamadas.filter((l) => l.ruta.endsWith('/archivos/buscar')).at(-1)?.cuerpo).toMatchObject({ q: 'secretaria-121', estado: 'error' });
+    await expect(page.getByText('secretaria-1214.pdf')).toBeVisible();
+    await expect(page.getByText('secretaria-1219.pdf')).toHaveCount(0);
+    await busqueda.fill('zzz');
+    await expect(page.getByText('Ningún PDF coincide con «zzz» en Con error.')).toBeVisible();
+    await page.getByRole('button', { name: 'Quitar filtros' }).click();
+    await expect(page.getByText('Mostrando 1–25 de 61 PDF')).toBeVisible();
+    await expect(busqueda).toBeFocused();
+  });
+
+  test('«Leer en automático»: apagarlo manda excluida=true y la carpeta sale en «No lee»; encenderlo la devuelve (mata: interruptor invertido / resumen sin refrescar)', async ({ page }) => {
+    const llamadas = await mockDrives(page, { arbol: arbolDemo(), conexiones: [conexion({ automatico: true, autoModo: 'hora_fija', autoHora: 6, autoArrancado: true })] });
+    await page.goto(`${RUTA}?c=c1`);
+    const noLee = page.getByTestId('automatico-no-lee');
+    await expect(noLee).toHaveText('No lee: 2025');
+    await expect(page.getByTestId('franja-carpeta')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    const sw = page.getByTestId('switch-leer-carpeta');
+    await expect(sw).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText('El automático lee esta carpeta.')).toBeVisible();
+    await sw.click();
+    await expect(page.getByText('«2026» ya no se lee en automático. Puedes seguir procesándola a mano.').first()).toBeVisible();
+    expect(llamadas.find((l) => l.metodo === 'PUT')).toMatchObject({ ruta: '/conexiones/c1/carpetas/k2026/exclusion', cuerpo: { excluida: true } });
+    await expect(sw).toHaveAttribute('aria-checked', 'false');
+    await expect(noLee).toHaveText('No lee: 2026 · 2025');
+    await sw.click();
+    await expect(page.getByText('«2026» vuelve a leerse en automático. Lo que ya estaba se marca como visto.').first()).toBeVisible();
+    expect(llamadas.filter((l) => l.metodo === 'PUT').at(-1)?.cuerpo).toEqual({ excluida: false });
+    await expect(noLee).toHaveText('No lee: 2025');
+  });
+
+  test('franja: hija de una excluida bloqueada con el motivo; a más de 2 niveles solo informa (mata: excluir sin herencia / interruptor en nivel 3)', async ({ page }) => {
+    const llamadas = await mockDrives(page, { arbol: arbolDemo() });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Abrir la carpeta 2025, excluida del automático' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Marzo' }).click();
+    await expect(page.getByText('No se lee en automático porque «2025» está excluida.')).toBeVisible();
+    await expect(page.getByTestId('switch-leer-carpeta')).toHaveAttribute('aria-disabled', 'true');
+    await page.getByTestId('switch-leer-carpeta').click({ force: true });
+    expect(llamadas.some((l) => l.metodo === 'PUT')).toBe(false);
+    await page.getByRole('navigation', { name: 'Ruta de la carpeta' }).getByRole('button', { name: 'Carpeta raíz' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Diciembre' }).click();
+    await expect(page.getByText('El automático no llega a estas subcarpetas: sus PDF se procesan a mano.')).toBeVisible();
+    await page.getByRole('button', { name: 'Abrir la carpeta Semana 1' }).click();
+    await expect(page.getByText('El automático no llega a esta carpeta')).toBeVisible();
+    await expect(page.getByTestId('switch-leer-carpeta')).toHaveCount(0);
+  });
+
+  test('procesar dentro de una subcarpeta manda su carpetaId y lo dice en el toast (mata: procesar contra la raíz)', async ({ page }) => {
+    const llamadas = await mockDrives(page, { arbol: arbolDemo() });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Diciembre' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Semana 1' }).click();
+    await page.getByRole('button', { name: 'Procesar nuevos (1)' }).click();
+    await expect(page.getByText('Se procesaron 1 de 1 PDF de «Semana 1».').first()).toBeVisible();
+    expect(llamadas.filter((l) => l.ruta === '/conexiones/c1/procesar').map((l) => l.cuerpo)).toEqual([{ fileId: 's1', carpetaId: 'ksem1' }]);
+  });
+
+  test('404 de carpeta: aviso «No puedes abrir» con Volver, sin marcar la conexión Sin acceso (mata: pantalla rota / conexión caída por una subcarpeta)', async ({ page }) => {
+    await mockDrives(page, { arbol: arbolDemo() });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Abrir la carpeta Vieja' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'No puedes abrir «Vieja».' })).toBeVisible();
+    await expect(page.getByText('CARPETA_NO_ENCONTRADA')).toHaveCount(0);
+    await expect(page.getByText('FLITO no pudo leer esta carpeta.')).toHaveCount(0);
+    await page.getByTestId('carpeta-sin-acceso').getByRole('button', { name: 'Volver a la carpeta raíz' }).click();
+    await expect(page.getByRole('navigation', { name: 'Ruta de la carpeta' }).locator('[aria-current="location"]')).toHaveText('Carpeta raíz');
+    await expect(page.getByRole('button', { name: 'Abrir la carpeta 2026' })).toBeVisible();
+  });
+
+  test('404 de una carpeta de nivel 2: «Volver» lleva a su padre, no a la raíz (mata: volver siempre a la raíz)', async ({ page }) => {
+    // La carpeta borrada va solo en este árbol: en `arbolDemo` cambiaría los conteos de «2026» en otros tests.
+    const arbol = arbolDemo();
+    arbol.push({ id: 'kgone2', nombre: 'Borrada', padre: 'k2026', fantasma: true, modificadoEn: '2026-01-01T00:00:00.000Z' });
+    await mockDrives(page, { arbol });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Borrada' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'No puedes abrir «Borrada».' })).toBeVisible();
+    await page.getByTestId('carpeta-sin-acceso').getByRole('button', { name: 'Volver a «2026»' }).click();
+    await expect(page.getByRole('navigation', { name: 'Ruta de la carpeta' }).locator('[aria-current="location"]')).toHaveText('2026');
+  });
+
+  test('429 al buscar: aviso «Vas muy rápido» con Reintentar, sin volcado del API (mata: error crudo del freno)', async ({ page }) => {
+    await mockDrives(page, { archivosStatus: 429 });
+    await page.goto(`${RUTA}?c=c1`);
+    await expect(page.getByRole('alert').filter({ hasText: 'Vas muy rápido.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+    await expect(page.getByText('NO_IMPLEMENTADO')).toHaveCount(0);
+  });
+
+  test('carpeta con demasiados elementos: aviso de lista parcial y la tabla con lo que llegó (mata: truncado ignorado)', async ({ page }) => {
+    await mockDrives(page, { arbol: arbolDemo() });
+    // Registrada después, esta ruta manda sobre la de `mockDrives` para `buscar`.
+    await page.route(/\/archivos\/buscar$/, (route) => route.fulfill(json({
+      carpeta: { id: 'r0', nombre: 'Soportes', profundidad: 0, excluida: false, excluidaPorAncestro: false, modificadoEn: null },
+      migas: [{ id: 'r0', nombre: 'Soportes' }], subcarpetas: [], archivos: [archivo()], total: 1,
+      conteos: { nuevo: 1, procesado: 0, error: 0, omitido: 0 }, truncado: true,
+    })));
+    await page.goto(`${RUTA}?c=c1`);
+    await expect(page.getByText('Esta carpeta tiene demasiados elementos y solo se muestra una parte.')).toBeVisible();
+    await expect(page.getByText('recibo-demo.pdf')).toBeVisible();
+  });
+
+  test('cargando: el panel marca aria-busy hasta que llega la respuesta (mata: carga muda / tabla vacía mientras carga)', async ({ page }) => {
+    await mockDrives(page, { arbol: arbolDemo() });
+    let soltar: () => void = () => {};
+    const compuerta = new Promise<void>((r) => { soltar = r; });
+    await page.route(/\/archivos\/buscar$/, async (route) => { await compuerta; await route.fallback(); });
+    await page.goto(`${RUTA}?c=c1`);
+    await expect(page.getByTestId('panel-archivos')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByText('recibo-demo.pdf')).toHaveCount(0);
+    soltar();
+    await expect(page.getByText('recibo-demo.pdf')).toBeVisible();
+    await expect(page.getByTestId('panel-archivos')).not.toHaveAttribute('aria-busy', 'true');
   });
 
   test('historial: el consolidado abre MODAL (no acordeón) con N trámites; «Ver trámite» solo con placa, en otra pestaña (mata: acordeón / enlace sin placa)', async ({ page }) => {
     await mockDrives(page, {
-      historial: [histItem()],
+      historial: [histItem({ carpetaRuta: 'Raíz › 2026 › Diciembre › Semana 1' })],
       detalle: {
-        ...histItem(), resumen: { aplicado: 1 }, error: null,
+        ...histItem({ carpetaRuta: 'Raíz › 2026 › Diciembre › Semana 1' }), resumen: { aplicado: 1 }, error: null,
         tramites: [
           { placa: 'ABC123', flitId: 'FLIT-1', concepto: 'impuestos', resultado: 'aplicado' },
           { placa: null, flitId: 'FLIT-2', concepto: 'impuestos', resultado: 'sin_coincidencia' },
@@ -298,11 +538,13 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await page.goto(`${RUTA}?c=c1`);
     await page.getByRole('button', { name: 'Historial' }).click();
     await expect(page.getByText('Asociado a 2 trámites.')).toBeVisible();
+    await expect(page.getByTestId('historial-carpeta').first()).toContainText('… › Diciembre › Semana 1');
     await expect(page.getByText('Bolsa descontada')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: /Ver 2 trámites/ }).click();
     const modal = page.getByRole('dialog', { name: 'consolidado-demo.pdf' });
     await expect(modal.getByText('Impuestos (consolidado)')).toBeVisible();
+    await expect(modal.getByText('Carpeta raíz › 2026 › Diciembre › Semana 1')).toBeVisible();
     await expect(modal.getByText('Sin trámite coincidente')).toBeVisible();
     const enlaces = modal.getByRole('link', { name: /Ver trámite/ });
     await expect(enlaces).toHaveCount(1);
@@ -328,6 +570,23 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await expect(page.getByRole('dialog', { name: 'con-id.pdf' }).getByRole('link', { name: /Ver trámite/ })).toHaveAttribute('href', '/flito/tramites?placa=ABC123');
     expect(llamadas.some((l) => l.ruta === '/conexiones/c1/historial/h1')).toBe(true);
     expect(llamadas.some((l) => l.ruta === '/conexiones/c1/historial')).toBe(false);
+  });
+
+  test('historial de un PDF de la raíz (carpetaRuta null): «Carpeta raíz» en la segunda línea y en el detalle (mata: «null» o ruta vacía)', async ({ page }) => {
+    await mockDrives(page, {
+      historial: [histItem({ carpetaRuta: null })],
+      detalle: { ...histItem({ carpetaRuta: null }), resumen: { aplicado: 1 }, error: null,
+        tramites: [{ placa: 'ABC123', flitId: 'FLIT-1', concepto: 'impuestos', resultado: 'aplicado' }] },
+    });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Historial' }).click();
+    const linea = page.getByTestId('historial-carpeta').first();
+    await expect(linea).toContainText('Carpeta raíz');
+    await expect(linea).not.toContainText('›');
+    await expect(linea).not.toContainText('null');
+    await page.getByRole('button', { name: /Ver 2 trámites/ }).click();
+    const modal = page.getByRole('dialog', { name: 'consolidado-demo.pdf' });
+    await expect(modal.getByText('Carpeta raíz', { exact: true })).toBeVisible();
   });
 
   test('historial vacío: copy y «Ir a Archivos» (mata: historial mudo)', async ({ page }) => {
@@ -411,6 +670,42 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await page.goto(`${RUTA}?c=c1`);
     await expect(page.getByRole('heading', { name: /Medellín/ })).toBeVisible();
     await expect(page.getByTestId('panel-archivos')).toBeVisible();
+    const desborda = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(desborda).toBe(false);
+  });
+
+  test('móvil 375 px: el filtro Estado se ve entero (envuelve) y el nombre del PDF es el título de la tarjeta (mata: filtro recortado / nombre partido en la columna del valor)', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await mockDrives(page, { arbol: arbolDemo() });
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByRole('button', { name: 'Abrir la carpeta 2026' }).click();
+    await page.getByRole('button', { name: 'Abrir la carpeta Diciembre' }).click();
+    await expect(page.getByText('secretaria-1201.pdf')).toBeVisible();
+    const botones = page.getByRole('group', { name: 'Filtrar PDF por estado' }).getByRole('button');
+    const n = await botones.count();
+    expect(n).toBe(5);
+    const filas = new Set<number>();
+    for (let i = 0; i < n; i += 1) {
+      await expect(botones.nth(i)).toBeInViewport({ ratio: 1 });
+      const b = (await botones.nth(i).boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(375);
+      filas.add(Math.round(b.y));
+    }
+    expect(filas.size).toBeGreaterThanOrEqual(2);
+    // Título a lo ancho de la tarjeta y en su primera línea (no la columna del valor de la rejilla «rótulo | valor»).
+    const titulo = page.locator('[data-celda-titulo]', { hasText: 'secretaria-1201.pdf' });
+    const fila = titulo.locator('xpath=ancestor::tr[1]');
+    const bt = (await titulo.boundingBox())!;
+    const bf = (await fila.boundingBox())!;
+    expect(bt.width).toBeGreaterThan(bf.width * 0.6);
+    const tops: number[] = [];
+    const celdas = fila.locator('td');
+    const nCeldas = await celdas.count();
+    for (let i = 0; i < nCeldas; i += 1) {
+      const c = await celdas.nth(i).boundingBox();
+      if (c && c.height > 0) tops.push(c.y);
+    }
+    expect(bt.y).toBeLessThanOrEqual(Math.min(...tops) + 12);
     const desborda = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(desborda).toBe(false);
   });
