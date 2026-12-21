@@ -42,8 +42,8 @@ import {
   OutlookStateInvalidoError,
 } from '../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.errors.js';
 import {
-  desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, listarConexionesAdmin,
-  obtenerConexionPropia, procesarCallback,
+  desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, itemHistorialOutlook, listarConexionesAdmin,
+  obtenerConexionPropia, procesarCallback, resultadoCorreoOutlook,
 } from '../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.service.js';
 
 const LLAVE = '9e2b4d6f8a0c1e3a5b7d9f1c3e5a7b9d0f2c4e6a8b1d3f5c7e9a0b2d4f6c8e1a';
@@ -251,5 +251,27 @@ describe('administración', () => {
     expect(lista).toHaveLength(1);
     expect(h.pii).toHaveBeenCalledOnce();
     expect(h.audit).toHaveBeenCalledOnce();
+  });
+});
+
+describe('historial: resultado por correo (RN-OUT-9, 0392)', () => {
+  const filaH = (extra: Record<string, unknown>) => ({
+    mensajeId: 'AAMk-1', fecha: AHORA, remitente: ' ana@empresa.com ', asunto: 'SOAT', pdfs: 2, rechazados: 0, motivos: null, ...extra,
+  });
+
+  it('resultadoCorreoOutlook: sin rechazos → cargado; todos → rechazado; mezcla → parcial', () => {
+    expect(resultadoCorreoOutlook(3, 0)).toBe('cargado');
+    expect(resultadoCorreoOutlook(2, 2)).toBe('rechazado');
+    expect(resultadoCorreoOutlook(2, 1)).toBe('parcial');
+  });
+
+  it('itemHistorialOutlook: cargado sin motivos; rechazado y parcial con sus motivos distintos y ordenados; pdfs es el total', () => {
+    expect(itemHistorialOutlook(filaH({}))).toEqual({
+      mensajeId: 'AAMk-1', fecha: AHORA.toISOString(), remitente: 'ana@empresa.com', asunto: 'SOAT', pdfs: 2, resultado: 'cargado', motivos: [],
+    });
+    expect(itemHistorialOutlook(filaH({ rechazados: 2, motivos: ['No es un PDF válido', 'El archivo está dañado o cifrado', 'No es un PDF válido'] })))
+      .toMatchObject({ pdfs: 2, resultado: 'rechazado', motivos: ['El archivo está dañado o cifrado', 'No es un PDF válido'] });
+    expect(itemHistorialOutlook(filaH({ pdfs: '3', rechazados: '1', motivos: '["El archivo está dañado o cifrado"]' })))
+      .toMatchObject({ pdfs: 3, resultado: 'parcial', motivos: ['El archivo está dañado o cifrado'] });
   });
 });

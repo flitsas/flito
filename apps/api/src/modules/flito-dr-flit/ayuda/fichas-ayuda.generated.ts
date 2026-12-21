@@ -1483,7 +1483,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_comprobantes_outlook",
     "etiqueta": "Desde Outlook",
     "resumen": "Conecte su Outlook para que los PDF de sus correos entren solos a la cola de comprobantes; puede limitarlos a ciertos remitentes.",
-    "version": "1.3",
+    "version": "1.4",
     "fecha": "2026-12-21",
     "palabrasClave": [
       "outlook",
@@ -1494,7 +1494,9 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       "configuración global",
       "ID de aplicación",
       "historial",
-      "correos procesados"
+      "correos procesados",
+      "rechazado",
+      "PDF cifrado"
     ],
     "consultas": [
       "cómo conecto mi Outlook a comprobantes",
@@ -1504,7 +1506,9 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       "por qué un correo dice sin dato",
       "por qué no puedo pulsar Conectar Outlook",
       "dónde configuro la aplicación de Outlook",
-      "dónde veo los correos que ya se procesaron"
+      "dónde veo los correos que ya se procesaron",
+      "por qué un correo dice rechazado",
+      "qué hago con un PDF cifrado o dañado"
     ],
     "secciones": [
       {
@@ -1545,7 +1549,12 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "ver-lo-que-entro-por-correo",
         "titulo": "Ver lo que entró por correo",
-        "texto": "En Desde Outlook, el bloque Correos procesados lista fecha (día y hora), remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).    Si el remitente o el asunto dicen Sin dato, ese correo se procesó antes de que FLITO empezara a guardar esos datos (antes del 21 de diciembre de 2026). El PDF sí entró a la cola. Para trabajar los documentos, vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
+        "texto": "En Desde Outlook, el bloque Correos procesados lista fecha (día y hora), remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).    Si el remitente o el asunto dicen Sin dato, ese correo se procesó antes de que FLITO empezara a guardar esos datos (antes del 21 de diciembre de 2026). El PDF sí entró a la cola.    El Resultado dice Cargado si todos los PDF del correo entraron a la cola, Rechazado si ninguno entró y Parcial si entraron unos y otros no. En Rechazado y Parcial, debajo del chip se lee el motivo (por ejemplo «El archivo está dañado o cifrado» o «Pesa más de 15 MB»). Para trabajar los documentos, vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
+      },
+      {
+        "ancla": "si-un-correo-sale-rechazado-o-parcial",
+        "titulo": "Si un correo sale Rechazado o Parcial",
+        "texto": "Lea el motivo debajo del chip. Los PDF rechazados no entran a la cola de comprobantes. Abra el correo en Outlook y revise el PDF: que abra, que no pida contraseña y que no supere el tamaño o las páginas que dice el motivo. Si es un SOAT u otro comprobante cifrado o con restricciones, pida al remitente una copia sin contraseña ni restricciones, o consiga el documento por otra vía y súbalo con Cargar comprobantes. Si el PDF es muy pesado o muy largo, pártalo o redúzcalo y cárguelo a mano."
       },
       {
         "ancla": "si-la-conexion-se-pausa",
@@ -1565,7 +1574,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "que-no-hace",
         "titulo": "Qué no hace",
-        "texto": "No mueve, archiva ni borra correos en Outlook. No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF (de los remitentes de la lista, o de cualquiera si la lista está vacía). No acepta JPG/PNG por esta vía (la carga manual en Comprobantes sí admite imágenes). No conecta un buzón compartido de la organización: cada usuario conecta el suyo. No sustituye la carga manual: sigue pudiendo usar Cargar comprobantes. No envía correos (el envío de soportes es otra pantalla)."
+        "texto": "No mueve, archiva ni borra correos en Outlook. No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF (de los remitentes de la lista, o de cualquiera si la lista está vacía). No acepta JPG/PNG por esta vía (la carga manual en Comprobantes sí admite imágenes). No conecta un buzón compartido de la organización: cada usuario conecta el suyo. No sustituye la carga manual: sigue pudiendo usar Cargar comprobantes. No envía correos (el envío de soportes es otra pantalla). No abre PDF cifrados ni con contraseña: un PDF rechazado no entra a la cola; cárguelo usted por otra vía."
       }
     ]
   },

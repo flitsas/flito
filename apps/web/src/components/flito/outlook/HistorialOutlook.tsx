@@ -2,6 +2,8 @@
 // Paginación fija (sin scroll infinito). Celdas truncadas + `table-fixed` para no forzar
 // scroll horizontal: el asunto y el remitente caben en el ancho de la página. Ninguna celda
 // desborda a la vecina (`overflow-hidden`); la fecha va en dos líneas (día / hora).
+// El resultado lleva el tono del chip y, si hubo PDF rechazados, sus motivos debajo (envuelven,
+// no se truncan: deben leerse sin pasar el mouse).
 import { useEffect, useState } from 'react';
 import {
   HISTORIAL_OUTLOOK_LIMITE_DEFECTO,
@@ -10,7 +12,7 @@ import {
 import GradientButton from '../../flit/GradientButton';
 import InlineAlert from '../../flit/InlineAlert';
 import Paginacion from '../../flit/Paginacion';
-import StatusChip from '../../flit/StatusChip';
+import StatusChip, { type ChipTone } from '../../flit/StatusChip';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr } from '../../flit/flitPageKit';
 import { outlookApi } from '../../../lib/outlookApi';
 
@@ -60,7 +62,32 @@ function CeldaTexto({ valor }: { valor: string | null | undefined }) {
 
 const ETIQUETA_RESULTADO: Record<HistorialCorreoOutlookDto['resultado'], string> = {
   cargado: 'Cargado',
+  rechazado: 'Rechazado',
+  parcial: 'Parcial',
 };
+
+/** Todos cargados → éxito; todos rechazados → peligro; mezcla → advertencia. */
+const TONO_RESULTADO: Record<HistorialCorreoOutlookDto['resultado'], ChipTone> = {
+  cargado: 'success',
+  rechazado: 'danger',
+  parcial: 'warning',
+};
+
+/** Chip del resultado y, debajo, los motivos de los PDF rechazados (uno por línea, texto visible). */
+function CeldaResultado({ resultado, motivos }: Pick<HistorialCorreoOutlookDto, 'resultado' | 'motivos'>) {
+  const lista = motivos.filter((m) => m.trim());
+  return (
+    <td className={td}>
+      <StatusChip tone={TONO_RESULTADO[resultado]}>{ETIQUETA_RESULTADO[resultado]}</StatusChip>
+      {lista.length > 0 && (
+        // Terciario: ≈ 5,5:1 en claro y ≈ 8:1 en oscuro (ver «Sin dato»). `break-words`: envuelve, no desborda.
+        <ul aria-label="Motivo del rechazo" className="m-0 mt-1 list-none space-y-0.5 p-0 text-xs leading-snug break-words" style={{ color: 'var(--color-text-tertiary)' }}>
+          {lista.map((m) => <li key={m}>{m}</li>)}
+        </ul>
+      )}
+    </td>
+  );
+}
 
 export default function HistorialOutlook() {
   const [desde, setDesde] = useState(0);
@@ -94,7 +121,7 @@ export default function HistorialOutlook() {
         Correos procesados
       </h2>
       <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-        Los correos cuyos PDF entraron a la cola. Una página a la vez.
+        Los correos con PDF que FLITO leyó: los que entraron a la cola y los que rechazó, con el motivo. Una página a la vez.
       </p>
 
       {error ? (
@@ -125,7 +152,7 @@ export default function HistorialOutlook() {
                   <FlitTh className="w-[30%]">Remitente</FlitTh>
                   <FlitTh>Asunto</FlitTh>
                   <FlitTh className="w-[4.5rem]">PDFs</FlitTh>
-                  <FlitTh className="w-[8.5rem]">Resultado</FlitTh>
+                  <FlitTh className="w-[11rem]">Resultado</FlitTh>
                 </tr>
               </thead>
               <tbody>
@@ -139,9 +166,7 @@ export default function HistorialOutlook() {
                     <td className={`${td} tabular-nums`} style={{ color: 'var(--color-text-secondary)' }}>
                       {f.pdfs}
                     </td>
-                    <td className={td}>
-                      <StatusChip tone="success">{ETIQUETA_RESULTADO[f.resultado]}</StatusChip>
-                    </td>
+                    <CeldaResultado resultado={f.resultado} motivos={f.motivos} />
                   </FlitTr>
                 ))}
               </tbody>
