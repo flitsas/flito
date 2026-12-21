@@ -45,6 +45,7 @@ export default function FlitoDrivesSecretarias() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [carga, setCarga] = useState<Carga>({ fase: 'cargando' });
   const [nonce, setNonce] = useState(0);
+  const [mostrarDesactivadas, setMostrarDesactivadas] = useState(false);
   const [modal, setModal] = useState<{ conexion: DriveConexionDto | null } | null>(null);
   const [sinAcceso, setSinAcceso] = useState<Record<string, boolean>>({});
   const [noDisponible, setNoDisponible] = useState<Partial<Record<DriveProveedor, boolean>>>({});
@@ -64,11 +65,11 @@ export default function FlitoDrivesSecretarias() {
     if (!puedeVer) { setCarga({ fase: 'error' }); return undefined; }
     let vivo = true;
     setCarga({ fase: 'cargando' });
-    drivesSecretariasApi.conexiones()
+    drivesSecretariasApi.conexiones(mostrarDesactivadas)
       .then((r) => { if (vivo) setCarga({ fase: 'lista', conexiones: r.conexiones }); })
       .catch(() => { if (vivo) setCarga({ fase: 'error' }); });
     return () => { vivo = false; };
-  }, [funciones, puedeVer, nonce]);
+  }, [funciones, puedeVer, nonce, mostrarDesactivadas]);
 
   const reintentar = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -113,6 +114,15 @@ export default function FlitoDrivesSecretarias() {
     }
   };
 
+  const alDesactivar = (c: DriveConexionDto) => {
+    if (mostrarDesactivadas) {
+      reemplazar(c);
+      return;
+    }
+    setCarga((x) => (x.fase === 'lista' ? { fase: 'lista', conexiones: x.conexiones.filter((y) => y.id !== c.id) } : x));
+    if (seleccionadaId === c.id) setSearchParams(new URLSearchParams(), { replace: true });
+  };
+
   const nueva = permisos.gestionar && (
     <GradientButton ref={botonNueva} onClick={() => abrirModal(null, botonNueva.current)}>Nueva conexión</GradientButton>
   );
@@ -147,11 +157,25 @@ export default function FlitoDrivesSecretarias() {
       )}
 
       {carga.fase === 'lista' && conexiones.length === 0 && (
-        <section aria-labelledby="titulo-catalogo">
+        <section aria-labelledby="titulo-catalogo" className="space-y-3">
+          <div className="flex flex-wrap justify-end">
+            <label className="flex cursor-pointer items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+              <input type="checkbox" className="size-4 flit-focus accent-[var(--kit-azul)]" checked={mostrarDesactivadas}
+                data-testid="toggle-mostrar-desactivadas"
+                onChange={(e) => setMostrarDesactivadas(e.target.checked)} />
+              Mostrar desactivadas
+            </label>
+          </div>
           <h2 id="titulo-catalogo" className="sr-only">Conexiones</h2>
           <FlitEmpty>
-            <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>Aún no hay conexiones.</p>
-            <p className="mt-1">Da de alta la carpeta compartida de una secretaría (Google o OneDrive). La secretaría debe compartirla antes con la identidad de FLITO.</p>
+            <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+              {mostrarDesactivadas ? 'No hay conexiones, ni siquiera desactivadas.' : 'Aún no hay conexiones.'}
+            </p>
+            <p className="mt-1">
+              {mostrarDesactivadas
+                ? 'Da de alta la carpeta compartida de una secretaría (Google o OneDrive).'
+                : 'Da de alta la carpeta compartida de una secretaría (Google o OneDrive). La secretaría debe compartirla antes con la identidad de FLITO. Si desactivaste alguna, marca «Mostrar desactivadas».'}
+            </p>
             {nueva && <div className="mt-4 flex justify-center">{nueva}</div>}
           </FlitEmpty>
         </section>
@@ -160,7 +184,15 @@ export default function FlitoDrivesSecretarias() {
       {hayCatalogo && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] lg:gap-6">
           <section aria-labelledby="titulo-catalogo" className="min-w-0 space-y-3">
-            <h2 id="titulo-catalogo" className="m-0 text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>Conexiones</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="titulo-catalogo" className="m-0 text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>Conexiones</h2>
+              <label className="flex cursor-pointer items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                <input type="checkbox" className="size-4 flit-focus accent-[var(--kit-azul)]" checked={mostrarDesactivadas}
+                  data-testid="toggle-mostrar-desactivadas"
+                  onChange={(e) => setMostrarDesactivadas(e.target.checked)} />
+                Mostrar desactivadas
+              </label>
+            </div>
             <CatalogoConexiones conexiones={conexiones} seleccionadaId={seleccionada?.id ?? null} onElegir={elegir} />
           </section>
           <section aria-labelledby={seleccionada ? 'titulo-detalle' : 'titulo-sin-eleccion'} ref={detalleRef} className="min-w-0 scroll-mt-4">
@@ -170,7 +202,8 @@ export default function FlitoDrivesSecretarias() {
                 noDisponible={noDisponible[seleccionada.proveedor] === true} probando={probando === seleccionada.id} refresco={refresco}
                 onProbar={() => void probar(seleccionada)} botonEditar={botonEditar}
                 onEditar={() => abrirModal(seleccionada, botonEditar.current)}
-                onActualizada={reemplazar} onAccesoFallido={() => marcarSinAcceso(seleccionada.id, true)}
+                onActualizada={reemplazar} onDesactivada={alDesactivar}
+                onAccesoFallido={() => marcarSinAcceso(seleccionada.id, true)}
                 onNoDisponible={() => marcarNoDisponible(seleccionada.proveedor)} onProcesado={() => undefined} />
             ) : (
               <FlitCard>

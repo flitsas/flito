@@ -6,10 +6,11 @@ import type { Request } from 'express';
 
 const h = vi.hoisted(() => {
   const colas = { select: [] as unknown[], update: [] as unknown[], insert: [] as unknown[] };
-  const llamadas = { set: [] as Record<string, unknown>[], values: [] as Record<string, unknown>[] };
+  const llamadas = { set: [] as Record<string, unknown>[], values: [] as Record<string, unknown>[], where: [] as unknown[] };
   const cadena = (resultado: unknown) => {
     const t: Record<string, unknown> = {};
-    for (const m of ['from', 'where', 'orderBy', 'limit', 'offset', 'returning', 'onConflictDoNothing']) t[m] = () => t;
+    for (const m of ['from', 'orderBy', 'limit', 'offset', 'returning', 'onConflictDoNothing']) t[m] = () => t;
+    t.where = (v: unknown) => { llamadas.where.push(v); return t; };
     t.set = (v: Record<string, unknown>) => { llamadas.set.push(v); return t; };
     t.values = (v: Record<string, unknown>) => { llamadas.values.push(v); return t; };
     t.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => {
@@ -33,12 +34,14 @@ vi.mock('../../../src/shared/pii-audit.js', () => ({ logPiiAccess: h.pii }));
 
 import { env } from '../../../src/config/env.js';
 import {
-  DriveArchivoNoEncontradoError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
+  DriveArchivoNoEncontradoError, DriveConexionDesactivadaError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 import { DrivesEncKeyError, descifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
 import {
-  aDto, configurarAutomatico, crearConexion, editarConexion, listarConexiones, listarHistorial, obtenerDetalleArchivo,
+  aDto, configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarConexiones, listarHistorial,
+  listarArchivosConexion, obtenerDetalleArchivo, probarConexion, reactivarConexion, resolverEnlaceDeConexion,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.service.js';
+import { procesarArchivoManual } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.manual.js';
 
 const LLAVE = '4d7a1c9e2b5f8031a6c4e7b0d3f6a9c2e5b8d1f4a7c0e3b6d9f2a5c8e1b4d7a0';
 const req = {} as Request;
@@ -61,7 +64,7 @@ const archivo = (extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   h.colas.select.length = 0; h.colas.update.length = 0; h.colas.insert.length = 0;
-  h.llamadas.set.length = 0; h.llamadas.values.length = 0;
+  h.llamadas.set.length = 0; h.llamadas.values.length = 0; h.llamadas.where.length = 0;
   h.audit.mockReset(); h.pii.mockReset();
   h.db.select.mockClear(); h.db.update.mockClear(); h.db.insert.mockClear();
   env.DRIVES_ENC_KEY = LLAVE;
@@ -81,6 +84,100 @@ describe('DTO y listado: nunca credenciales', () => {
     expect(r.conexiones).toHaveLength(2);
     expect(JSON.stringify(r)).not.toContain('blob-cifrado');
     expect(r.conexiones.map((c) => c.tieneCredenciales)).toEqual([true, false]);
+  });
+  it('por defecto filtra `desactivada` con un where que nombra el estado; con incluirDesactivadas no hay where', async () => {
+    h.colas.select.push([fila()]);
+    await listarConexiones(false);
+    expect(h.llamadas.where).toHaveLength(1);
+    // El SQL de Drizzle referencia su tabla (ciclo): se serializa saltando lo ya visto.
+    const vistos = new WeakSet<object>();
+    expect(JSON.stringify(h.llamadas.where[0], (_k, v: unknown) => {
+      if (typeof v === 'bigint') return String(v);
+      if (v && typeof v === 'object') { if (vistos.has(v)) return undefined; vistos.add(v); }
+      return v;
+    })).toContain('desactivada');
+    h.llamadas.where.length = 0;
+    h.colas.select.push([fila()]);
+    await listarConexiones(true);
+    expect(h.llamadas.where).toHaveLength(0);
+  });
+  it('GET con incluirDesactivadas: el listado llega (filtro en SQL; mock devuelve lo encolado)', async () => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    const r = await listarConexiones(true);
+    expect(r.conexiones).toHaveLength(1);
+    expect(r.conexiones[0]!.estado).toBe('desactivada');
+  });
+});
+
+describe('desactivar / reactivar', () => {
+  it('desactivar: estado desactivada, automatico false, audita', async () => {
+    h.colas.select.push([fila({ automatico: true, autoModo: 'hora_fija', autoHora: 9 })]);
+    h.colas.update.push([fila({ estado: 'desactivada', automatico: false })]);
+    const dto = await desactivarConexion(ID, 7, req);
+    expect(dto.estado).toBe('desactivada');
+    expect(h.llamadas.set[0]).toMatchObject({ estado: 'desactivada', automatico: false, actualizadoPorId: 7 });
+    expect(h.audit).toHaveBeenCalledWith(req, expect.objectContaining({ detail: 'Desactivación de conexión Drive' }));
+  });
+  it('reactivar: solo desde desactivada → activa', async () => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    h.colas.update.push([fila({ estado: 'activa' })]);
+    const dto = await reactivarConexion(ID, 7, req);
+    expect(dto.estado).toBe('activa');
+    expect(h.llamadas.set[0]).toMatchObject({ estado: 'activa' });
+    expect(h.audit).toHaveBeenCalledWith(req, expect.objectContaining({ detail: 'Reactivación de conexión Drive' }));
+  });
+  it('reactivar: si no está desactivada → DriveDatosInvalidosError', async () => {
+    h.colas.select.push([fila({ estado: 'activa' })]);
+    await expect(reactivarConexion(ID, 7, req)).rejects.toBeInstanceOf(DriveDatosInvalidosError);
+  });
+});
+
+describe('reactivar: colisión de carpeta', () => {
+  it.each([
+    ['err.code', Object.assign(new Error('dup'), { code: '23505' })],
+    ['err.cause.code', Object.assign(new Error('dup'), { cause: { code: '23505' } })],
+  ])('23505 en %s → DriveConexionDuplicadaError y no audita', async (_n, error) => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    h.colas.update.push(error);
+    await expect(reactivarConexion(ID, 7, req)).rejects.toBeInstanceOf(DriveConexionDuplicadaError);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe('conexión desactivada: solo reactivar e historial (409 en el resto)', () => {
+  const desactivada = () => h.colas.select.push([fila({ estado: 'desactivada' })]);
+  it('editar (incluido `estado`) → DriveConexionDesactivadaError y no escribe', async () => {
+    desactivada();
+    await expect(editarConexion(ID, { estado: 'activa' }, 7, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    expect(h.db.update).not.toHaveBeenCalled();
+  });
+  it('probar → 409 y NO cambia el estado (no pasa a error_acceso)', async () => {
+    desactivada();
+    await expect(probarConexion(ID)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    expect(h.db.update).not.toHaveBeenCalled();
+    expect(h.llamadas.set).toHaveLength(0);
+  });
+  it('automático, archivos, resolver-enlace y procesar manual → DriveConexionDesactivadaError', async () => {
+    desactivada();
+    await expect(configurarAutomatico(ID, { automatico: false }, 7, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    desactivada();
+    await expect(listarArchivosConexion(ID, { limite: 10, desde: 0 }, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    desactivada();
+    await expect(resolverEnlaceDeConexion(ID, 'https://1drv.ms/f/s!abc')).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    desactivada();
+    await expect(procesarArchivoManual(ID, { fileId: 'F1' } as never, req)).rejects.toBeInstanceOf(DriveConexionDesactivadaError);
+    expect(h.db.update).not.toHaveBeenCalled();
+  });
+  it('desactivar es idempotente y reactivar sigue funcionando; el historial se consulta', async () => {
+    h.colas.select.push([fila({ estado: 'desactivada' })]);
+    h.colas.update.push([fila({ estado: 'desactivada', automatico: false })]);
+    expect((await desactivarConexion(ID, 7, req)).estado).toBe('desactivada');
+    desactivada();
+    h.colas.update.push([fila({ estado: 'activa' })]);
+    expect((await reactivarConexion(ID, 7, req)).estado).toBe('activa');
+    desactivada();
+    h.colas.select.push([]);
+    await expect(listarHistorial(ID, { limite: 10, desde: 0 } as never, req)).resolves.toBeDefined();
   });
 });
 

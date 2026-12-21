@@ -120,6 +120,12 @@ export const procesarBodySchema = z.object({
 export const paramsConexionSchema = z.object({ id: z.uuid({ error: 'La conexión no es válida.' }) });
 export const paramsArchivoSchema = z.object({ id: z.uuid({ error: 'La conexión no es válida.' }), archivoId: z.uuid({ error: 'El archivo no es válido.' }) });
 
+/** `GET /conexiones`: `incluirDesactivadas=1` incluye soft-deletes. */
+export const queryConexionesSchema = z.object({
+  incluirDesactivadas: z.enum(['1', 'true', '0', 'false']).optional()
+    .transform((v) => v === '1' || v === 'true'),
+});
+
 export const queryArchivosSchema = z.object({
   limite: z.coerce.number().int().min(1).max(DRIVE_ARCHIVOS_LIMITE_MAX).default(DRIVE_ARCHIVOS_LIMITE_DEFECTO),
   desde: z.coerce.number().int().min(0).default(0),

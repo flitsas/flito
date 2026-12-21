@@ -67,10 +67,11 @@ describe('alta — comunes', () => {
 });
 
 describe('edición', () => {
-  it('parcial; estado solo activa|pausada; sin campos → inválido', () => {
+  it('parcial; estado solo activa|pausada; desactivada va por POST dedicado; sin campos → inválido', () => {
     expect(editarConexionBodySchema.safeParse({ etiqueta: 'Nueva' }).success).toBe(true);
     expect(editarConexionBodySchema.safeParse({ estado: 'pausada' }).success).toBe(true);
     expect(editarConexionBodySchema.safeParse({ estado: 'error_acceso' }).success).toBe(false);
+    expect(editarConexionBodySchema.safeParse({ estado: 'desactivada' }).success).toBe(false);
     expect(editarConexionBodySchema.safeParse({}).success).toBe(false);
     expect(editarConexionBodySchema.safeParse({ proveedor: 'onedrive' }).success).toBe(false);
   });

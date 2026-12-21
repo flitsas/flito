@@ -13,8 +13,8 @@ consultas:
   - por qué FLITO no puede leer la carpeta
   - cómo proceso los PDF de una secretaría
   - cómo enciendo el procesamiento automático
-version: 1.0
-fecha: 2026-12-17
+version: 1.1
+fecha: 2026-12-21
 ---
 ## Qué es
 
@@ -72,6 +72,10 @@ En la barra de navegación, pulse **Operaciones** y el ítem **Drives y secretar
 
 Pulse **Editar** para cambiar organismo, etiqueta o carpeta, o para **pausar** la conexión. Una conexión pausada no procesa nada, ni a mano ni en automático. El proveedor y la forma de acceso no se cambian: cree otra conexión.
 
+### Desactivar
+
+Pulse **Desactivar** en el detalle si la conexión ya no debe usarse (pruebas, carpeta incorrecta, secretaría que deja de publicar). Sale del catálogo habitual, no se procesa y el historial se conserva. Marque **Mostrar desactivadas** para verlas y **Reactivar**. La misma carpeta puede darse de alta de nuevo tras desactivar.
+
 ## Estados
 
 | Estado | Qué ve | Qué puede hacer |
@@ -79,9 +83,10 @@ Pulse **Editar** para cambiar organismo, etiqueta o carpeta, o para **pausar** l
 | Cargando | Esqueleto de la pantalla | Espere |
 | Error al cargar | Aviso de que no se pudo cargar el catálogo | **Reintentar** |
 | Sin conexiones | Mensaje de vacío | **Nueva conexión** |
-| Activa | Chip **Activa**, archivos e historial | Probar, editar, procesar |
-| Sin acceso | Chip **Sin acceso** y aviso rojo | **Probar acceso**, **Editar** |
-| Pausada | Chip **Pausada** y aviso | **Editar** para reactivar |
+| Activa | Chip **Activa**, archivos e historial | Probar, editar, procesar, desactivar |
+| Sin acceso | Chip **Sin acceso** y aviso rojo | **Probar acceso**, **Editar**, **Desactivar** |
+| Pausada | Chip **Pausada** y aviso | **Editar** para reactivar, **Desactivar** |
+| Desactivada | Chip **Desactivada** (con «Mostrar desactivadas») | **Reactivar** o historial |
 | Carpeta sin PDF | **No hay PDF en esta carpeta** | **Actualizar listado** |
 
 ## Qué no hace

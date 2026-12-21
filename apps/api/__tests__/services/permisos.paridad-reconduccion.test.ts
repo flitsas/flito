@@ -373,7 +373,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /remitentes',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /admin/conexiones',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /admin/conexiones/:id/remitentes',
-      // Épica #15149 (ADR-0067): las once de Drives y secretarías nacen en el árbol (0385, `accion.drives_secretarias.*`, a `admin`); no se siembran.
+      // Épica #15149 (ADR-0067): las trece de Drives y secretarías nacen en el árbol (0385, `accion.drives_secretarias.*`, a `admin`); no se siembran.
       'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones',
       'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones',
       'flito-drives-secretarias/flito-drives-secretarias.routes.ts PATCH /conexiones/:id',
@@ -385,6 +385,8 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/historial/:archivoId',
       'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/procesar',
       'flito-drives-secretarias/flito-drives-secretarias.routes.ts PATCH /conexiones/:id/automatico',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/desactivar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/reactivar',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /config', // 0381
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /config', // 0381
     ]);

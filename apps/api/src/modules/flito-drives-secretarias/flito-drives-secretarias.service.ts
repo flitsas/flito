@@ -20,7 +20,7 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { DRIVE_PROBAR_MAX_ARCHIVOS } from '@operaciones/shared-types';
-import { and, count, desc, eq, asc, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, asc, inArray, ne } from 'drizzle-orm';
 import type {
   AutomaticoDriveBody, DriveArchivoDto, DriveProbarResultadoDto, DriveResolverEnlaceResultadoDto, RespuestaArchivosDrive, CrearConexionDriveBody, DriveArchivoDetalleDto, DriveAutoModo, DriveConcepto, DriveConexionDto,
   DriveClasificacion, DriveEstadoConexion, DriveHistorialItemDto, DriveModoAcceso, DriveProveedor, EditarConexionDriveBody,
@@ -34,7 +34,7 @@ import { logPiiAccess } from '../../shared/pii-audit.js';
 import { crearAdaptador } from './flito-drives-secretarias.adapters.js';
 import { cifrarCredenciales } from './flito-drives-secretarias.cifrado.js';
 import {
-  DriveAccesoDenegadoError, DriveArchivoNoEncontradoError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError,
+  DriveAccesoDenegadoError, DriveArchivoNoEncontradoError, DriveConexionDuplicadaError, DriveConexionDesactivadaError, DriveConexionNoEncontradaError,
   DriveDatosInvalidosError,
 } from './flito-drives-secretarias.errors.js';
 import {
@@ -72,11 +72,55 @@ export async function cargarFila(id: string): Promise<FilaConexion> {
   return fila;
 }
 
-/** `GET /conexiones`: el catálogo, sin secretos. */
-export async function listarConexiones(): Promise<RespuestaConexionesDrive> {
-  const filas = await db.select().from(flitoDriveConexiones)
+/** Como `cargarFila`, pero rechaza (409) una conexión `desactivada`: solo puede reactivarse o consultarse su historial. */
+export async function cargarFilaActiva(id: string): Promise<FilaConexion> {
+  const fila = await cargarFila(id);
+  if (fila.estado === 'desactivada') throw new DriveConexionDesactivadaError();
+  return fila;
+}
+
+/**
+ * `GET /conexiones`: el catálogo, sin secretos.
+ * Por defecto oculta `desactivada`; `incluirDesactivadas` las incluye para reactivar.
+ */
+export async function listarConexiones(incluirDesactivadas = false): Promise<RespuestaConexionesDrive> {
+  const base = db.select().from(flitoDriveConexiones);
+  const filtrado = incluirDesactivadas
+    ? base
+    : base.where(ne(flitoDriveConexiones.estado, 'desactivada'));
+  const filas = await filtrado
     .orderBy(asc(flitoDriveConexiones.organismoCodigo), asc(flitoDriveConexiones.etiqueta)).limit(CONEXIONES_LIMITE);
   return { conexiones: filas.map(aDto) };
+}
+
+/** Soft-delete: `estado = desactivada` + apaga automático. Historial y credenciales se conservan. `audit()`. */
+export async function desactivarConexion(id: string, userId: number, req: Request): Promise<DriveConexionDto> {
+  await cargarFila(id);
+  const [nueva] = await db.update(flitoDriveConexiones).set({
+    estado: 'desactivada', automatico: false, actualizadoPorId: userId, actualizadoEn: new Date(),
+  }).where(eq(flitoDriveConexiones.id, id)).returning();
+  if (!nueva) throw new DriveConexionNoEncontradaError();
+  await audit(req, { action: 'update', resource: 'flito_drive_conexiones', resourceId: id, detail: 'Desactivación de conexión Drive' });
+  return aDto(nueva);
+}
+
+/** Vuelve a `activa` una conexión desactivada. `audit()`. */
+export async function reactivarConexion(id: string, userId: number, req: Request): Promise<DriveConexionDto> {
+  const fila = await cargarFila(id);
+  if (fila.estado !== 'desactivada') {
+    throw new DriveDatosInvalidosError([{ campo: 'estado', mensaje: 'Solo se puede reactivar una conexión desactivada.' }]);
+  }
+  try {
+    const [nueva] = await db.update(flitoDriveConexiones).set({
+      estado: 'activa', actualizadoPorId: userId, actualizadoEn: new Date(),
+    }).where(eq(flitoDriveConexiones.id, id)).returning();
+    if (!nueva) throw new DriveConexionNoEncontradaError();
+    await audit(req, { action: 'update', resource: 'flito_drive_conexiones', resourceId: id, detail: 'Reactivación de conexión Drive' });
+    return aDto(nueva);
+  } catch (err) {
+    if (esViolacionUnica(err)) throw new DriveConexionDuplicadaError();
+    throw err;
+  }
 }
 
 /** 23505 de Postgres (la carpeta ya existe). Drizzle puede envolver el error: se mira también `cause`. */
@@ -134,7 +178,7 @@ function validarCoherencia(fila: FilaConexion, body: EditarConexionDriveBody): v
 
 /** `PATCH /conexiones/:id` → `DriveConexionDto`. `audit()`. Ver RN-DRV-3 y RN-DRV-4. */
 export async function editarConexion(id: string, body: EditarConexionDriveBody, userId: number, req: Request): Promise<DriveConexionDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   validarCoherencia(fila, body);
   const cambios: Partial<typeof flitoDriveConexiones.$inferInsert> = { actualizadoPorId: userId, actualizadoEn: new Date() };
   if (body.etiqueta !== undefined) cambios.etiqueta = body.etiqueta;
@@ -168,7 +212,7 @@ export async function editarConexion(id: string, body: EditarConexionDriveBody, 
 
 /** `PATCH /conexiones/:id/automatico` → `DriveConexionDto`. `audit()`. Ver RN-DRV-5. */
 export async function configurarAutomatico(id: string, body: AutomaticoDriveBody, userId: number, req: Request): Promise<DriveConexionDto> {
-  await cargarFila(id);
+  await cargarFilaActiva(id);
   const cambios: Partial<typeof flitoDriveConexiones.$inferInsert> = { automatico: body.automatico, actualizadoPorId: userId, actualizadoEn: new Date() };
   if (body.automatico) {
     cambios.autoModo = body.modo!;
@@ -246,7 +290,7 @@ const detalleDe = (codigo: string): string => DETALLE_POR_CODIGO[codigo] ?? 'No 
  * (el defecto es del ambiente, no de la carpeta).
  */
 export async function probarConexion(id: string): Promise<DriveProbarResultadoDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   let r: { ok: boolean; archivosPdf: number; muestra: string[]; errorCodigo: string | null };
   try {
     r = await (await crearAdaptador(fila)).probar(DRIVE_PROBAR_MAX_ARCHIVOS);
@@ -268,7 +312,7 @@ export async function probarConexion(id: string): Promise<DriveProbarResultadoDt
  * `total` es lo visto en la carpeta (con tope del adaptador). Deja registro PII (nombre de archivo y autor).
  */
 export async function listarArchivosConexion(id: string, q: { limite: number; desde: number }, req: Request): Promise<RespuestaArchivosDrive> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   const todos = await (await crearAdaptador(fila)).listarPdfs(Math.min(q.desde + q.limite, 1000));
   const pagina = todos.slice(q.desde, q.desde + q.limite);
   const marcas = pagina.length === 0 ? [] : await db.select({ fileId: flitoDriveArchivosProcesados.proveedorFileId, estado: flitoDriveArchivosProcesados.estado, id: flitoDriveArchivosProcesados.id })
@@ -307,7 +351,7 @@ export async function resolverEnlaceLibre(
 
 /** `POST /conexiones/:id/resolver-enlace`: con la identidad de ESA conexión (propias o global). Solo OneDrive. */
 export async function resolverEnlaceDeConexion(id: string, url: string): Promise<DriveResolverEnlaceResultadoDto> {
-  const fila = await cargarFila(id);
+  const fila = await cargarFilaActiva(id);
   if (fila.proveedor !== 'onedrive') throw new DriveDatosInvalidosError([{ campo: 'url', mensaje: 'Esta conexión no es de OneDrive.' }]);
   return resolverEnlaceOnedrive(url, credencialesDeConexionOnedrive(fila));
 }

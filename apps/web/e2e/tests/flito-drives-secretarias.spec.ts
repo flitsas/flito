@@ -51,7 +51,11 @@ async function mockDrives(page: Page, o: Opciones = {}) {
     const metodo = req.method();
     const cuerpo = metodo === 'GET' ? null : (req.postDataJSON?.() ?? null);
     llamadas.push({ metodo, ruta, cuerpo });
-    if (ruta === '/conexiones' && metodo === 'GET') return route.fulfill(json({ conexiones }));
+    if (ruta === '/conexiones' && metodo === 'GET') {
+      const incluir = new URL(req.url()).searchParams.get('incluirDesactivadas') === '1';
+      const lista = incluir ? conexiones : conexiones.filter((c) => (c as { estado: string }).estado !== 'desactivada');
+      return route.fulfill(json({ conexiones: lista }));
+    }
     if (ruta === '/conexiones' && metodo === 'POST') {
       const nueva = conexion({ id: 'c-nueva', etiqueta: (cuerpo as { etiqueta: string }).etiqueta, organismoCodigo: (cuerpo as { organismoCodigo: string }).organismoCodigo,
         proveedor: (cuerpo as { proveedor: string }).proveedor, modoAcceso: (cuerpo as { modoAcceso: string }).modoAcceso,
@@ -69,6 +73,16 @@ async function mockDrives(page: Page, o: Opciones = {}) {
     if (sub === '/historial') return route.fulfill(json({ items: o.historial ?? [], total: (o.historial ?? []).length }));
     if (sub.startsWith('/historial/')) return route.fulfill(json(o.detalle ?? {}));
     if (sub === '/procesar') return route.fulfill(json({ archivoId: 'h-x', estado: 'completado', clasificacion: 'derechos', numTramites: 1 }));
+    if (sub === '/desactivar') {
+      const idC = m![1];
+      conexiones = conexiones.map((c) => ((c as { id: string }).id === idC ? { ...c, estado: 'desactivada', automatico: false } : c));
+      return route.fulfill(json(conexiones.find((c) => (c as { id: string }).id === idC)));
+    }
+    if (sub === '/reactivar') {
+      const idC = m![1];
+      conexiones = conexiones.map((c) => ((c as { id: string }).id === idC ? { ...c, estado: 'activa' } : c));
+      return route.fulfill(json(conexiones.find((c) => (c as { id: string }).id === idC)));
+    }
     if (sub === '/automatico') {
       const b = cuerpo as { automatico: boolean; modo?: string; hora?: number; intervaloMinutos?: number };
       return route.fulfill(json(conexion({ id: m![1], automatico: b.automatico, autoModo: b.modo ?? null, autoHora: b.hora ?? null,
@@ -370,6 +384,25 @@ test.describe('Épica #15149 · Drives y secretarías', () => {
     await page.goto(`${RUTA}?c=c1`);
     await page.getByRole('button', { name: 'Probar acceso' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Google Drive no está disponible en este ambiente.' })).toBeVisible();
+  });
+
+  test('desactivar: sale del catálogo; con «Mostrar desactivadas» se ve y se reactiva (mata: soft-delete sin UI)', async ({ page }) => {
+    const llamadas = await mockDrives(page);
+    await page.goto(`${RUTA}?c=c1`);
+    await page.getByTestId('btn-desactivar').click();
+    await page.getByTestId('btn-confirmar-desactivar').click();
+    await expect(page.getByText('Conexión desactivada.').first()).toBeVisible();
+    await expect(page.getByRole('option', { name: /Soportes Medellín/ })).toHaveCount(0);
+    expect(llamadas.some((l) => l.ruta === '/conexiones/c1/desactivar')).toBe(true);
+    await page.getByTestId('toggle-mostrar-desactivadas').check();
+    await expect(page.getByRole('option', { name: /Soportes Medellín/ })).toBeVisible();
+    await page.getByRole('option', { name: /Soportes Medellín/ }).click();
+    // «desactivada» aparece en chips, alerta, toast y en «Mostrar desactivadas»: se acota a elementos únicos.
+    await expect(page.getByRole('option', { name: /Soportes Medellín/ }).getByText('Desactivada', { exact: true })).toBeVisible();
+    await expect(page.getByText('Esta conexión está desactivada.')).toBeVisible();
+    await page.getByTestId('btn-reactivar').click();
+    await expect(page.getByText('Conexión reactivada.').first()).toBeVisible();
+    expect(llamadas.some((l) => l.ruta === '/conexiones/c1/reactivar')).toBe(true);
   });
 
   test('móvil 375 px: sin scroll horizontal de página y el catálogo se apila sobre el detalle (mata: columnas fijas)', async ({ page }) => {

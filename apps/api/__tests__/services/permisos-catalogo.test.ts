@@ -257,8 +257,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['comprobantes.comprobante.descartar', 2], ['comprobantes.comprobante.reclasificar', 2],
       ['derechos.cola.ver', 2],
       ['descarte.masivo.ejecutar', 2], // Bug #14921 (0343): POST /previsualizar y POST /ejecutar del descarte masivo
-      // Épica #15149 (ADR-0067, 0385): gestionar = POST/PATCH de conexiones, resolver-enlace (2), probar y automático; historial = lista y detalle (solo entran las funciones con ≥2 rutas).
-      ['drives_secretarias.conexion.gestionar', 6], ['drives_secretarias.conexion.ver_historial', 2],
+      // Épica #15149 (ADR-0067, 0385): gestionar = POST/PATCH de conexiones, resolver-enlace (2), probar, automático, desactivar y reactivar; historial = lista y detalle (solo entran las funciones con ≥2 rutas).
+      ['drives_secretarias.conexion.gestionar', 8], ['drives_secretarias.conexion.ver_historial', 2],
       // Épica #14712 (bloques 3–5, 0346): la lectura de la config la piden GET /config/companias, GET /config/:companiaId y
       // GET /companias/:companiaId/correos; la edición, GET /config/usuarios-prueba, PUT /config/:companiaId y POST …/estado.
       // Bug #15200: +3 POST/PUT …/programaciones y POST …/eliminar (misma función `envio_soportes.config.editar`).
