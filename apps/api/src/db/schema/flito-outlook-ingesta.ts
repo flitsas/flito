@@ -7,13 +7,14 @@
  * registro en `pii_access_log`.
  *
  * `flito_outlook_remitentes`: patrón permitido por conexión (correo exacto o `@dominio`), siempre en minúsculas.
- * `flito_outlook_mensajes_procesados`: idempotencia de la ingesta; la escribe el PR 2.
+ * `flito_outlook_mensajes_procesados`: idempotencia de la ingesta; la escribe el PR 2. Desde la 0392 guarda también los PDF
+ * RECHAZADOS por el documento (`resultado = 'rechazado'` + `motivo`, copy fijo sin PII): el rechazo es definitivo (RN-OUT-9).
  *
  * `flito_outlook_config` (0381): UNA fila por instalación/ambiente (singleton, `id = 1`): el id de aplicación y el tenant de Entra
  * y el interruptor de la ingesta. Los captura un administrador en pantalla; el secreto, el redirect y la llave NO viven aquí
  * (solo en el ambiente). El latido del cron lee `ingesta_activa` en cada tick.
  *
- * CHECKs declarados AQUÍ y en la 0377 / 0381 (lección 0157).
+ * CHECKs declarados AQUÍ y en la 0377 / 0381 / 0392 (lección 0157).
  */
 import {
   pgTable, uuid, varchar, integer, smallint, boolean, timestamp, jsonb, char, index, uniqueIndex, unique, check,
@@ -95,9 +96,15 @@ export const flitoOutlookMensajesProcesados = pgTable('flito_outlook_mensajes_pr
   /** Cuasi-PII: copia al marcar (historial «Desde Outlook»; 0387). */
   correoRemitente: varchar('correo_remitente', { length: 320 }),
   correoAsunto: varchar('correo_asunto', { length: 500 }),
+  /** 'cargado' | 'rechazado' (0392; `ResultadoAdjuntoOutlook`). Las filas anteriores a la 0392 son 'cargado'. */
+  resultado: varchar('resultado', { length: 12 }).$type<'cargado' | 'rechazado'>().notNull().default('cargado'),
+  /** Motivo del rechazo (copy fijo de `DETALLE_FALLIDO` o de la ingesta, sin PII ni nombre de archivo); nulo si 'cargado'. */
+  motivo: varchar('motivo', { length: 120 }),
 }, (t) => ({
   adjuntoUq: unique('uq_flito_outlook_mensajes_procesados_adjunto').on(t.conexionId, t.graphMessageId, t.attachmentId),
   conexionIdx: index('idx_flito_outlook_mensajes_procesados_conexion').on(t.conexionId, t.procesadoEn),
   hashChk: check('ck_flito_outlook_mensajes_procesados_hash', sql`${t.contentHash} ~ '^[0-9a-f]{64}$'`),
   idsChk: check('ck_flito_outlook_mensajes_procesados_ids', sql`${t.comprobanteIds} IS NULL OR jsonb_typeof(${t.comprobanteIds}) = 'array'`),
+  resultadoChk: check('ck_flito_outlook_mensajes_procesados_resultado', sql`${t.resultado} IN ('cargado', 'rechazado')`),
+  motivoChk: check('ck_flito_outlook_mensajes_procesados_motivo', sql`(${t.resultado} = 'rechazado') = (${t.motivo} IS NOT NULL)`),
 }));

@@ -142,6 +142,11 @@ export interface RespuestaAdminConexionesOutlook {
 }
 
 // ── Historial de correos procesados (`GET /historial`; función `ver`) ─────────────────────────────────────────────
+/** Resultado de UN adjunto en el ledger de la ingesta (0392): el rechazo por el documento es definitivo (RN-OUT-9). */
+export type ResultadoAdjuntoOutlook = 'cargado' | 'rechazado';
+/** Resultado de un CORREO del historial: todos sus PDF cargados / todos rechazados / mezcla. */
+export type ResultadoCorreoOutlook = 'cargado' | 'rechazado' | 'parcial';
+
 /** Una fila = un correo (varios PDF del mismo mensaje se agrupan). Remitente y asunto son cuasi-PII. */
 export interface HistorialCorreoOutlookDto {
   /** Id opaco del mensaje en Graph (agrupación). */
@@ -151,10 +156,15 @@ export interface HistorialCorreoOutlookDto {
   /** Dirección del remitente; puede venir vacía en filas antiguas sin backfill. */
   remitente: string;
   asunto: string;
-  /** Cantidad de PDF del correo que entraron a la cola. */
+  /** Total de PDF del correo registrados (cargados + rechazados). */
   pdfs: number;
-  /** v1: solo se registran éxitos → siempre `cargado`. */
-  resultado: 'cargado';
+  /** `cargado` si todos entraron a la cola, `rechazado` si ninguno, `parcial` si hay de ambos. */
+  resultado: ResultadoCorreoOutlook;
+  /**
+   * Motivos DISTINTOS de los PDF rechazados, ordenados (copy fijo sin PII, p. ej. «El archivo está dañado o cifrado»,
+   * «No es un PDF válido»). Vacío si no hubo rechazos.
+   */
+  motivos: string[];
 }
 
 export const HISTORIAL_OUTLOOK_LIMITE_DEFECTO = 25;

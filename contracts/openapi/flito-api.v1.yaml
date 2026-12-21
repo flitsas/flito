@@ -59753,7 +59753,13 @@ paths:
                         resultado:
                           type: string
                           enum:
+                            - rechazado
+                            - parcial
                             - cargado
+                        motivos:
+                          type: array
+                          items:
+                            type: string
                       required:
                         - mensajeId
                         - fecha
@@ -59761,6 +59767,7 @@ paths:
                         - asunto
                         - pdfs
                         - resultado
+                        - motivos
                   total:
                     type: number
                   limite:
