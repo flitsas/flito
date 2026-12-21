@@ -323,6 +323,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // Bug #15200: programaciones por línea (nacen en el árbol; reutilizan `envio_soportes.config.editar`).
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /config/:companiaId/programaciones',
       'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /config/:companiaId/programaciones/:configId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /config/:companiaId/programaciones/:configId/eliminar',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId/historial',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /companias/:companiaId/correos',
       'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /companias/:companiaId/correos',
