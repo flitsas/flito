@@ -63,6 +63,8 @@ export const flitoEnvioSoportesConfig = pgTable('flito_envio_soportes_config', {
   fijadoEn: timestamp('fijado_en', { withTimezone: true }).notNull().defaultNow(),
   cerradoPorId: integer('cerrado_por_id').references(() => users.id),
   cerradoEn: timestamp('cerrado_en', { withTimezone: true }),
+  /** Bug #15200 (0391): `eliminada` = cerrada por «Eliminar programación» (sin sucesora); NULL = abierta o editada. */
+  motivoCierre: varchar('motivo_cierre', { length: 12 }).$type<'eliminada'>(),
 }, (t) => ({
   companiaIdx: index('idx_flito_envio_soportes_config_compania').on(t.companiaId, t.vigenteDesde),
   /** Bug #15200: una abierta por línea (N abiertas por compañía). */
@@ -90,6 +92,8 @@ export const flitoEnvioSoportesConfig = pgTable('flito_envio_soportes_config', {
       = (cardinality(${t.organismosCodigos}) > 0))`),
   rangoCk: check('ck_flito_envio_soportes_config_rango', sql`${t.vigenteHasta} IS NULL OR ${t.vigenteHasta} >= ${t.vigenteDesde}`),
   cierreCk: check('ck_flito_envio_soportes_config_cierre', sql`(${t.vigenteHasta} IS NULL) = (${t.cerradoEn} IS NULL)`),
+  motivoCierreCk: check('ck_flito_envio_soportes_config_motivo_cierre',
+    sql`${t.motivoCierre} IS NULL OR (${t.motivoCierre} = 'eliminada' AND ${t.vigenteHasta} IS NOT NULL)`),
   elegibleCk: check('ck_flito_envio_soportes_config_elegible', sql`${t.elegibleDesde} <= ${t.vigenteDesde}`),
   empaquetadoCk: check('ck_flito_envio_soportes_config_empaquetado',
     sql`${t.empaquetadoManualDefecto} IN ('un_correo_por_tramite','un_correo_varios_tramites')`),

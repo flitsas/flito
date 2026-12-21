@@ -23,7 +23,7 @@ const { env } = await import('../../../src/config/env.js');
 const C = await import('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.cron.js');
 const e = env as unknown as Record<string, unknown>;
 
-const RESUMEN = { conexiones: 2, ok: 2, sinRemitentes: 0, pausadas: 0, transitorias: 0, mensajes: 3, adjuntos: 1 };
+const RESUMEN = { conexiones: 2, ok: 2, pausadas: 0, transitorias: 0, mensajes: 3, adjuntos: 1 };
 
 beforeEach(() => {
   vi.restoreAllMocks();

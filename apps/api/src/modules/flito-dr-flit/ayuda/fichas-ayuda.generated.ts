@@ -1482,9 +1482,9 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "clave": "flito_comprobantes_outlook",
     "permiso": "flito_comprobantes_outlook",
     "etiqueta": "Desde Outlook",
-    "resumen": "Conecte su Outlook para que los PDF de remitentes permitidos entren solos a la cola de comprobantes.",
-    "version": "1.2",
-    "fecha": "2026-12-18",
+    "resumen": "Conecte su Outlook para que los PDF de sus correos entren solos a la cola de comprobantes; puede limitarlos a ciertos remitentes.",
+    "version": "1.3",
+    "fecha": "2026-12-21",
     "palabrasClave": [
       "outlook",
       "correo",
@@ -1500,6 +1500,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       "cómo conecto mi Outlook a comprobantes",
       "por qué no entran PDF por correo",
       "cómo autorizo remitentes",
+      "qué pasa si no pongo remitentes",
+      "por qué un correo dice sin dato",
       "por qué no puedo pulsar Conectar Outlook",
       "dónde configuro la aplicación de Outlook",
       "dónde veo los correos que ya se procesaron"
@@ -1508,7 +1510,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "que-es",
         "titulo": "Qué es",
-        "texto": "Pantalla para conectar su buzón de Outlook a FLITO. FLITO lee solo la bandeja de entrada, toma los PDF de los remitentes que usted autorice y los entrega a la misma cola de Comprobantes. No mueve ni borra correos en Outlook. El día a día no pasa por aquí: una vez conectado y configurado, los documentos llegan solos."
+        "texto": "Pantalla para conectar su buzón de Outlook a FLITO. FLITO lee solo la bandeja de entrada, toma los PDF de los correos (de todos los remitentes, o solo de los que usted autorice si arma la lista) y los entrega a la misma cola de Comprobantes. No mueve ni borra correos en Outlook. El día a día no pasa por aquí: una vez conectado y configurado, los documentos llegan solos."
       },
       {
         "ancla": "para-quien",
@@ -1533,7 +1535,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "remitentes-y-frecuencia",
         "titulo": "Remitentes y frecuencia",
-        "texto": "Pulse Editar configuración (si está en modo lectura). En Cada cuántos minutos consultar, indique un número mayor o igual a 5. Por defecto suele ser 15. En Remitentes permitidos, agregue un correo completo (por ejemplo ops@aseguradora.ejemplo) o un dominio con @ al inicio (por ejemplo @aseguradora.ejemplo). Pulse Agregar. Quite un remitente con la × del chip. Pulse Guardar. Si cambia de idea, Cancelar cambios. Solo se procesan adjuntos PDF. Un correo sin PDF, o solo con imagen, no crea fila en la cola. Al conectar, FLITO puede mirar hasta los últimos 7 días; después solo lo nuevo."
+        "texto": "Pulse Editar configuración (si está en modo lectura). En Cada cuántos minutos consultar, indique un número mayor o igual a 5. Por defecto suele ser 15. En Remitentes permitidos, agregue un correo completo (por ejemplo ops@aseguradora.ejemplo) o un dominio con @ al inicio (por ejemplo @aseguradora.ejemplo). Pulse Agregar. Quite un remitente con la × del chip. Pulse Guardar. Si cambia de idea, Cancelar cambios. Si deja la lista vacía, FLITO toma los PDF de cualquier remitente: en modo lectura verá Todos (sin filtro) y un aviso naranja. Con al menos un correo o dominio en la lista, solo entran los PDF de esos remitentes. Sin lista de remitentes, cualquier persona que le escriba (incluso alguien que se haga pasar por otro remitente) puede hacer entrar un PDF a la cola de comprobantes. Le recomendamos limitar la lista a los correos o dominios de los que de verdad recibe comprobantes. Solo se procesan adjuntos PDF. Un correo sin PDF, o solo con imagen, no crea fila en la cola. Al conectar, FLITO puede mirar hasta los últimos 7 días; después solo lo nuevo."
       },
       {
         "ancla": "configuracion-global-de-la-ingesta-solo-administracion",
@@ -1543,7 +1545,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "ver-lo-que-entro-por-correo",
         "titulo": "Ver lo que entró por correo",
-        "texto": "En Desde Outlook, el bloque Correos procesados lista fecha, remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable). Para trabajar los documentos, vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
+        "texto": "En Desde Outlook, el bloque Correos procesados lista fecha (día y hora), remitente, asunto, cantidad de PDF y resultado. Va por páginas (no es un listado interminable).    Si el remitente o el asunto dicen Sin dato, ese correo se procesó antes de que FLITO empezara a guardar esos datos (antes del 21 de diciembre de 2026). El PDF sí entró a la cola. Para trabajar los documentos, vaya a Comprobantes (Financiera) o use Ver cola de comprobantes. Filtre por origen Correo si quiere ver solo lo llegado por Outlook. Esos documentos llevan el chip Correo. Asocie o aplique igual que un comprobante cargado a mano."
       },
       {
         "ancla": "si-la-conexion-se-pausa",
@@ -1563,7 +1565,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "que-no-hace",
         "titulo": "Qué no hace",
-        "texto": "No mueve, archiva ni borra correos en Outlook. No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF de remitentes permitidos. No acepta JPG/PNG por esta vía (la carga manual en Comprobantes sí admite imágenes). No conecta un buzón compartido de la organización: cada usuario conecta el suyo. No sustituye la carga manual: sigue pudiendo usar Cargar comprobantes. No envía correos (el envío de soportes es otra pantalla)."
+        "texto": "No mueve, archiva ni borra correos en Outlook. No lee el cuerpo del mensaje ni enlaces: solo adjuntos PDF (de los remitentes de la lista, o de cualquiera si la lista está vacía). No acepta JPG/PNG por esta vía (la carga manual en Comprobantes sí admite imágenes). No conecta un buzón compartido de la organización: cada usuario conecta el suyo. No sustituye la carga manual: sigue pudiendo usar Cargar comprobantes. No envía correos (el envío de soportes es otra pantalla)."
       }
     ]
   },

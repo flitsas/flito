@@ -10,7 +10,8 @@
  *   preferencia de la persona). Es idempotente. No se revoca nada en Entra: el refresh token queda inutilizable al
  *   perderse, y quien quiera revocarlo lo hace desde su cuenta Microsoft.
  * RN-OUT-4 · Remitentes: correo exacto o `@dominio`, en minúsculas, único por conexión sin distinguir mayúsculas; el PUT
- *   reemplaza la lista y es idempotente (solo toca la diferencia). Tope {@link REMITENTES_OUTLOOK_MAX}.
+ *   reemplaza la lista y es idempotente (solo toca la diferencia). Tope {@link REMITENTES_OUTLOOK_MAX}. Una lista VACÍA es
+ *   válida y significa «todos los remitentes» (RN-OUT-8 del motor, decisión de la persona del 2026-12-21 sin DMARC).
  * RN-OUT-5 · Frecuencia ≥ 5 min (Zod y CHECK), ≤ 1440.
  * RN-OUT-6 · Ley 1581: el buzón (UPN) y los remitentes son cuasi-PII; la lista de OTROS usuarios deja registro en
  *   `pii_access_log`. Nada de esto ni ningún token entra en un log o en un mensaje de error.

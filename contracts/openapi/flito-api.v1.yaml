@@ -35351,7 +35351,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3833ea7ec2"
+                "$ref": "#/components/schemas/Forma-6b101dcaf7"
         "400":
           description: Petición inválida.
           content:
@@ -35467,7 +35467,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3833ea7ec2"
+                "$ref": "#/components/schemas/Forma-6b101dcaf7"
         "400":
           description: Petición inválida.
           content:
@@ -35596,7 +35596,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3833ea7ec2"
+                "$ref": "#/components/schemas/Forma-6b101dcaf7"
         "400":
           description: Petición inválida.
           content:
@@ -35729,7 +35729,7 @@ paths:
                       type: object
                       properties:
                         version:
-                          "$ref": "#/components/schemas/Forma-35362cc72d"
+                          "$ref": "#/components/schemas/Forma-29e51853af"
                         creada:
                           type: boolean
                         cambios:
@@ -35942,7 +35942,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3833ea7ec2"
+                "$ref": "#/components/schemas/Forma-6b101dcaf7"
         "400":
           description: Petición inválida.
           content:
@@ -36065,7 +36065,313 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3833ea7ec2"
+                "$ref": "#/components/schemas/Forma-6b101dcaf7"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/config/{companiaId}/programaciones/{configId}/eliminar":
+    post:
+      operationId: post-api-flito-envio-soportes-config-companiaId-programaciones-configId-eliminar
+      tags:
+        - flito-envio-soportes
+      summary: "POST /api/flito/envio-soportes/config/:companiaId/programaciones/:configId/eliminar"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.editar
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+        - name: configId
+          in: path
+          required: true
+          description: Parámetro configId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                versionBaseId:
+                  type: string
+              required:
+                - versionBaseId
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  correosCancelados:
+                    type: number
+                  compania:
+                    type: object
+                    properties:
+                      id:
+                        type: number
+                      nombre:
+                        type: string
+                    required:
+                      - id
+                      - nombre
+                  correosCompania:
+                    type: array
+                    items:
+                      type: string
+                  vigente:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: string
+                      lineaId:
+                        type: string
+                      companiaId:
+                        type: number
+                      nombre:
+                        type:
+                          - string
+                          - "null"
+                      estado:
+                        type: string
+                        enum:
+                          - activa
+                          - en_prueba
+                          - pausada
+                      tiposSoporte:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - soat
+                            - impuesto
+                            - derecho_transito
+                      horas:
+                        type: array
+                        items:
+                          type: number
+                      paraOrigenes:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - organismo
+                            - comprador
+                            - compania
+                            - libre
+                      ccOrigenes:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - organismo
+                            - comprador
+                            - compania
+                            - libre
+                      paraLibres:
+                        type: array
+                        items:
+                          type: string
+                      ccLibres:
+                        type: array
+                        items:
+                          type: string
+                      organismosCodigos:
+                        type: array
+                        items:
+                          type: string
+                      asuntoPlantilla:
+                        type: string
+                      empaquetadoManualDefecto:
+                        type: string
+                        enum:
+                          - un_correo_por_tramite
+                          - un_correo_varios_tramites
+                      usuarioPrueba:
+                        type:
+                          - object
+                          - "null"
+                        properties:
+                          correo:
+                            type: string
+                          id:
+                            type: number
+                          nombre:
+                            type: string
+                        required:
+                          - correo
+                          - id
+                          - nombre
+                      elegibleDesde:
+                        type: string
+                      vigenteDesde:
+                        type: string
+                      vigenteHasta:
+                        type:
+                          - string
+                          - "null"
+                      fijadoPor:
+                        type:
+                          - object
+                          - "null"
+                        properties:
+                          id:
+                            type: number
+                          nombre:
+                            type: string
+                        required:
+                          - id
+                          - nombre
+                      cerradoPor:
+                        type:
+                          - object
+                          - "null"
+                        properties:
+                          id:
+                            type: number
+                          nombre:
+                            type: string
+                        required:
+                          - id
+                          - nombre
+                      motivoCierre:
+                        type:
+                          - string
+                          - "null"
+                        enum:
+                          - eliminada
+                          - null
+                    required:
+                      - id
+                      - lineaId
+                      - companiaId
+                      - nombre
+                      - estado
+                      - tiposSoporte
+                      - horas
+                      - paraOrigenes
+                      - ccOrigenes
+                      - paraLibres
+                      - ccLibres
+                      - organismosCodigos
+                      - asuntoPlantilla
+                      - empaquetadoManualDefecto
+                      - usuarioPrueba
+                      - elegibleDesde
+                      - vigenteDesde
+                      - vigenteHasta
+                      - fijadoPor
+                      - cerradoPor
+                      - motivoCierre
+                  programaciones:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-29e51853af"
+                  proximoEnvio:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - correosCancelados
+                  - compania
+                  - correosCompania
+                  - vigente
+                  - programaciones
+                  - proximoEnvio
         "400":
           description: Petición inválida.
           content:
@@ -159744,6 +160050,151 @@ components:
         - codigoProducto
         - estado
         - mensaje
+    Forma-29e51853af:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        lineaId:
+          type: string
+        companiaId:
+          type: number
+        nombre:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - activa
+            - en_prueba
+            - pausada
+        tiposSoporte:
+          type: array
+          items:
+            type: string
+            enum:
+              - soat
+              - impuesto
+              - derecho_transito
+        horas:
+          type: array
+          items:
+            type: number
+        paraOrigenes:
+          type: array
+          items:
+            type: string
+            enum:
+              - organismo
+              - comprador
+              - compania
+              - libre
+        ccOrigenes:
+          type: array
+          items:
+            type: string
+            enum:
+              - organismo
+              - comprador
+              - compania
+              - libre
+        paraLibres:
+          type: array
+          items:
+            type: string
+        ccLibres:
+          type: array
+          items:
+            type: string
+        organismosCodigos:
+          type: array
+          items:
+            type: string
+        asuntoPlantilla:
+          type: string
+        empaquetadoManualDefecto:
+          type: string
+          enum:
+            - un_correo_por_tramite
+            - un_correo_varios_tramites
+        usuarioPrueba:
+          type:
+            - object
+            - "null"
+          properties:
+            correo:
+              type: string
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - correo
+            - id
+            - nombre
+        elegibleDesde:
+          type: string
+        vigenteDesde:
+          type: string
+        vigenteHasta:
+          type:
+            - string
+            - "null"
+        fijadoPor:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        cerradoPor:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        motivoCierre:
+          type:
+            - string
+            - "null"
+          enum:
+            - eliminada
+            - null
+      required:
+        - id
+        - lineaId
+        - companiaId
+        - nombre
+        - estado
+        - tiposSoporte
+        - horas
+        - paraOrigenes
+        - ccOrigenes
+        - paraLibres
+        - ccLibres
+        - organismosCodigos
+        - asuntoPlantilla
+        - empaquetadoManualDefecto
+        - usuarioPrueba
+        - elegibleDesde
+        - vigenteDesde
+        - vigenteHasta
+        - fijadoPor
+        - cerradoPor
+        - motivoCierre
     Forma-2a140ec0ba:
       description: Forma que comparten varias operaciones.
       type: object
@@ -160501,143 +160952,6 @@ components:
         - alerta
         - version
         - cifras
-    Forma-35362cc72d:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        lineaId:
-          type: string
-        companiaId:
-          type: number
-        nombre:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - activa
-            - en_prueba
-            - pausada
-        tiposSoporte:
-          type: array
-          items:
-            type: string
-            enum:
-              - soat
-              - impuesto
-              - derecho_transito
-        horas:
-          type: array
-          items:
-            type: number
-        paraOrigenes:
-          type: array
-          items:
-            type: string
-            enum:
-              - organismo
-              - comprador
-              - compania
-              - libre
-        ccOrigenes:
-          type: array
-          items:
-            type: string
-            enum:
-              - organismo
-              - comprador
-              - compania
-              - libre
-        paraLibres:
-          type: array
-          items:
-            type: string
-        ccLibres:
-          type: array
-          items:
-            type: string
-        organismosCodigos:
-          type: array
-          items:
-            type: string
-        asuntoPlantilla:
-          type: string
-        empaquetadoManualDefecto:
-          type: string
-          enum:
-            - un_correo_por_tramite
-            - un_correo_varios_tramites
-        usuarioPrueba:
-          type:
-            - object
-            - "null"
-          properties:
-            correo:
-              type: string
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - correo
-            - id
-            - nombre
-        elegibleDesde:
-          type: string
-        vigenteDesde:
-          type: string
-        vigenteHasta:
-          type:
-            - string
-            - "null"
-        fijadoPor:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        cerradoPor:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-      required:
-        - id
-        - lineaId
-        - companiaId
-        - nombre
-        - estado
-        - tiposSoporte
-        - horas
-        - paraOrigenes
-        - ccOrigenes
-        - paraLibres
-        - ccLibres
-        - organismosCodigos
-        - asuntoPlantilla
-        - empaquetadoManualDefecto
-        - usuarioPrueba
-        - elegibleDesde
-        - vigenteDesde
-        - vigenteHasta
-        - fijadoPor
-        - cerradoPor
     Forma-3558cf9488:
       description: Forma que comparten varias operaciones.
       type: object
@@ -160776,176 +161090,6 @@ components:
         - sinRegistro
         - noVigentes
         - fueraDeAsignado
-    Forma-3833ea7ec2:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        compania:
-          type: object
-          properties:
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        correosCompania:
-          type: array
-          items:
-            type: string
-        vigente:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            lineaId:
-              type: string
-            companiaId:
-              type: number
-            nombre:
-              type:
-                - string
-                - "null"
-            estado:
-              type: string
-              enum:
-                - activa
-                - en_prueba
-                - pausada
-            tiposSoporte:
-              type: array
-              items:
-                type: string
-                enum:
-                  - soat
-                  - impuesto
-                  - derecho_transito
-            horas:
-              type: array
-              items:
-                type: number
-            paraOrigenes:
-              type: array
-              items:
-                type: string
-                enum:
-                  - organismo
-                  - comprador
-                  - compania
-                  - libre
-            ccOrigenes:
-              type: array
-              items:
-                type: string
-                enum:
-                  - organismo
-                  - comprador
-                  - compania
-                  - libre
-            paraLibres:
-              type: array
-              items:
-                type: string
-            ccLibres:
-              type: array
-              items:
-                type: string
-            organismosCodigos:
-              type: array
-              items:
-                type: string
-            asuntoPlantilla:
-              type: string
-            empaquetadoManualDefecto:
-              type: string
-              enum:
-                - un_correo_por_tramite
-                - un_correo_varios_tramites
-            usuarioPrueba:
-              type:
-                - object
-                - "null"
-              properties:
-                correo:
-                  type: string
-                id:
-                  type: number
-                nombre:
-                  type: string
-              required:
-                - correo
-                - id
-                - nombre
-            elegibleDesde:
-              type: string
-            vigenteDesde:
-              type: string
-            vigenteHasta:
-              type:
-                - string
-                - "null"
-            fijadoPor:
-              type:
-                - object
-                - "null"
-              properties:
-                id:
-                  type: number
-                nombre:
-                  type: string
-              required:
-                - id
-                - nombre
-            cerradoPor:
-              type:
-                - object
-                - "null"
-              properties:
-                id:
-                  type: number
-                nombre:
-                  type: string
-              required:
-                - id
-                - nombre
-          required:
-            - id
-            - lineaId
-            - companiaId
-            - nombre
-            - estado
-            - tiposSoporte
-            - horas
-            - paraOrigenes
-            - ccOrigenes
-            - paraLibres
-            - ccLibres
-            - organismosCodigos
-            - asuntoPlantilla
-            - empaquetadoManualDefecto
-            - usuarioPrueba
-            - elegibleDesde
-            - vigenteDesde
-            - vigenteHasta
-            - fijadoPor
-            - cerradoPor
-        programaciones:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-35362cc72d"
-        proximoEnvio:
-          type:
-            - string
-            - "null"
-      required:
-        - compania
-        - correosCompania
-        - vigente
-        - programaciones
-        - proximoEnvio
     Forma-3a8db84021:
       description: Forma que comparten varias operaciones.
       type: object
@@ -163839,6 +163983,184 @@ components:
         - registradoPorId
         - registradoPorNombre
         - registradoEn
+    Forma-6b101dcaf7:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        compania:
+          type: object
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        correosCompania:
+          type: array
+          items:
+            type: string
+        vigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            lineaId:
+              type: string
+            companiaId:
+              type: number
+            nombre:
+              type:
+                - string
+                - "null"
+            estado:
+              type: string
+              enum:
+                - activa
+                - en_prueba
+                - pausada
+            tiposSoporte:
+              type: array
+              items:
+                type: string
+                enum:
+                  - soat
+                  - impuesto
+                  - derecho_transito
+            horas:
+              type: array
+              items:
+                type: number
+            paraOrigenes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - organismo
+                  - comprador
+                  - compania
+                  - libre
+            ccOrigenes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - organismo
+                  - comprador
+                  - compania
+                  - libre
+            paraLibres:
+              type: array
+              items:
+                type: string
+            ccLibres:
+              type: array
+              items:
+                type: string
+            organismosCodigos:
+              type: array
+              items:
+                type: string
+            asuntoPlantilla:
+              type: string
+            empaquetadoManualDefecto:
+              type: string
+              enum:
+                - un_correo_por_tramite
+                - un_correo_varios_tramites
+            usuarioPrueba:
+              type:
+                - object
+                - "null"
+              properties:
+                correo:
+                  type: string
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - correo
+                - id
+                - nombre
+            elegibleDesde:
+              type: string
+            vigenteDesde:
+              type: string
+            vigenteHasta:
+              type:
+                - string
+                - "null"
+            fijadoPor:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - id
+                - nombre
+            cerradoPor:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - id
+                - nombre
+            motivoCierre:
+              type:
+                - string
+                - "null"
+              enum:
+                - eliminada
+                - null
+          required:
+            - id
+            - lineaId
+            - companiaId
+            - nombre
+            - estado
+            - tiposSoporte
+            - horas
+            - paraOrigenes
+            - ccOrigenes
+            - paraLibres
+            - ccLibres
+            - organismosCodigos
+            - asuntoPlantilla
+            - empaquetadoManualDefecto
+            - usuarioPrueba
+            - elegibleDesde
+            - vigenteDesde
+            - vigenteHasta
+            - fijadoPor
+            - cerradoPor
+            - motivoCierre
+        programaciones:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-29e51853af"
+        proximoEnvio:
+          type:
+            - string
+            - "null"
+      required:
+        - compania
+        - correosCompania
+        - vigente
+        - programaciones
+        - proximoEnvio
     Forma-6b7a0acc7f:
       description: Forma que comparten varias operaciones.
       type: object
