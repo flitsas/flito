@@ -9,7 +9,9 @@
  * RN-DRV-3 · El proveedor y el modo de acceso NO cambian al editar (se da de alta otra fila). Rotar credenciales = enviar
  *   `credencialesJson` / `credenciales`; omitirlas las conserva.
  * RN-DRV-4 · Cambiar la carpeta o las credenciales reinicia el arranque automático (`auto_arrancado_en = NULL`: el siguiente primer
- *   encendido vuelve a marcar como vistos los PDF existentes) y saca a la conexión de `error_acceso`.
+ *   encendido vuelve a marcar como vistos los PDF existentes) y saca a la conexión de `error_acceso`. (D14) Además, en la MISMA
+ *   transacción, borra el registro de carpetas de la conexión (incluidas las exclusiones: sus ids ya no significan nada) y pone
+ *   `subcarpetas_arrancado_en = NULL` (RN-DRVC-8 regla 7).
  * RN-DRV-5 · Automático (D9): `hora_fija` (0–23 Bogotá) o `intervalo` (15–1440 min). Encender NO dispara OCR aquí; el
  *   «marcar visto» del primer encendido lo hace el cron/pipeline (bloque 2).
  * RN-DRV-6 · Ley 1581: el nombre de quien tocó el archivo y las placas de los trámites son cuasi-PII; leer el historial deja
@@ -27,7 +29,7 @@ import type {
   RespuestaConexionesDrive, RespuestaHistorialDrive, DriveArchivoEstado,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoDriveArchivosProcesados, flitoDriveConexiones } from '../../db/schema.js';
+import { flitoDriveArchivosProcesados, flitoDriveCarpetas, flitoDriveConexiones } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { loggerFor } from '../../shared/logger.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -61,6 +63,7 @@ export function aDto(f: FilaConexion): DriveConexionDto {
     onedriveItemId: f.onedriveItemId, onedriveWebUrl: f.onedriveWebUrl,
     automatico: f.automatico, autoModo: f.autoModo as DriveAutoModo | null, autoHora: f.autoHora,
     autoIntervaloMinutos: f.autoIntervaloMinutos, autoArrancado: f.autoArrancadoEn != null,
+    subcarpetasArrancado: f.subcarpetasArrancadoEn != null,
     lastPollAt: iso(f.lastPollAt), lastErrorCode: f.lastErrorCode,
     creadoEn: f.creadoEn.toISOString(), actualizadoEn: f.actualizadoEn.toISOString(),
   };
@@ -194,12 +197,17 @@ export async function editarConexion(id: string, body: EditarConexionDriveBody, 
   if (plano !== null) { cambios.credencialesCifradas = cifrarCredenciales(plano, fila.id, fila.proveedor); cambioDeAcceso = true; }
   if (cambioDeAcceso) {
     cambios.autoArrancadoEn = null;
+    cambios.subcarpetasArrancadoEn = null;
     cambios.lastErrorCode = null;
     if (fila.estado === 'error_acceso' && body.estado === undefined) cambios.estado = 'activa';
   }
   try {
-    const [nueva] = await db.update(flitoDriveConexiones).set(cambios).where(eq(flitoDriveConexiones.id, id)).returning();
-    if (!nueva) throw new DriveConexionNoEncontradaError();
+    const nueva = await db.transaction(async (tx) => {
+      if (cambioDeAcceso) await tx.delete(flitoDriveCarpetas).where(eq(flitoDriveCarpetas.conexionId, id));
+      const [n] = await tx.update(flitoDriveConexiones).set(cambios).where(eq(flitoDriveConexiones.id, id)).returning();
+      if (!n) throw new DriveConexionNoEncontradaError();
+      return n;
+    });
     // El detalle lista QUÉ campos cambiaron, nunca sus valores (pueden ser secretos).
     const campos = Object.keys(body).filter((k) => (body as Record<string, unknown>)[k] !== undefined).sort().join(', ');
     await audit(req, { action: 'update', resource: 'flito_drive_conexiones', resourceId: id, detail: `Edición de conexión Drive (${campos})` });
@@ -233,7 +241,7 @@ function aItemHistorial(f: FilaArchivo): DriveHistorialItemDto {
     id: f.id, fileId: f.proveedorFileId, nombreArchivo: f.nombreArchivo, estado: f.estado as DriveArchivoEstado,
     concepto: f.concepto as DriveConcepto | null, clasificacion: f.clasificacion as DriveClasificacion | null,
     tamanoBytes: f.tamanoBytes, numTramites: f.tramites?.length ?? 0, modificadoPor: f.modificadoPor,
-    driveModificadoEn: iso(f.driveModifiedTime), creadoEn: f.creadoEn.toISOString(),
+    driveModificadoEn: iso(f.driveModifiedTime), carpetaRuta: f.carpetaRuta ?? null, creadoEn: f.creadoEn.toISOString(),
   };
 }
 
@@ -251,7 +259,7 @@ export async function listarHistorial(
     db.select({ total: count() }).from(flitoDriveArchivosProcesados).where(donde),
   ]);
   await logPiiAccess(req, {
-    resourceTipo: 'flito_drive_archivos_procesados', accion: 'read', camposAccedidos: ['nombre_archivo', 'modificado_por'],
+    resourceTipo: 'flito_drive_archivos_procesados', accion: 'read', camposAccedidos: ['nombre_archivo', 'modificado_por', 'carpeta_ruta'],
     motivo: `historial de Drive de secretaría (${filas.length})`,
   });
   return { items: filas.map(aItemHistorial), total: Number(tot?.total ?? 0) };
@@ -264,7 +272,7 @@ export async function obtenerDetalleArchivo(id: string, archivoId: string, req: 
   if (!f) throw new DriveArchivoNoEncontradoError();
   await logPiiAccess(req, {
     resourceTipo: 'flito_drive_archivos_procesados', accion: 'read',
-    camposAccedidos: ['nombre_archivo', 'modificado_por', 'tramites'], motivo: 'detalle de archivo de Drive de secretaría',
+    camposAccedidos: ['nombre_archivo', 'modificado_por', 'carpeta_ruta', 'tramites'], motivo: 'detalle de archivo de Drive de secretaría',
   });
   return { ...aItemHistorial(f), resumen: f.resultadoResumen ?? null, error: f.error, tramites: f.tramites ?? [] };
 }
@@ -307,7 +315,8 @@ export async function probarConexion(id: string): Promise<DriveProbarResultadoDt
 }
 
 /**
- * `GET /conexiones/:id/archivos`: los PDF de la carpeta (más recientes primero) cruzados con el ledger → `procesado` (completado),
+ * `GET /conexiones/:id/archivos` (solo la RAÍZ; se retira con la UI de subcarpetas, que usa `POST …/archivos/buscar` de
+ * `flito-drives-secretarias.carpetas.ts`): los PDF de la carpeta (más recientes primero) cruzados con el ledger → `procesado` (completado),
  * `omitido` y `estado`. Un fallo del proveedor se propaga (`DriveAccesoDenegadoError` → 502, identidad sin configurar → 503).
  * `total` es lo visto en la carpeta (con tope del adaptador). Deja registro PII (nombre de archivo y autor).
  */

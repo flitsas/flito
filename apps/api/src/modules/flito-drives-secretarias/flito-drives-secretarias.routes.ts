@@ -7,26 +7,31 @@
 //   (nunca URL ni query) y se cifran en el servidor. Los cuerpos y los nombres de archivo no se loguean.
 // RN-DRV-C · Respuestas `Cache-Control: no-store`.
 //
-// Errores: 400 (cuerpo/params/query; con `campos` cuando se sabe cuáles; `ARCHIVO_NO_PDF`) · 403 (sin la operación) · 404 `CONEXION_NO_ENCONTRADA` /
-// `ARCHIVO_NO_ENCONTRADO` · 409 `CONEXION_DUPLICADA` / `ARCHIVO_PROCESANDO` · 413 `ARCHIVO_DEMASIADO_GRANDE` · 429 (probar/procesar) ·
+// RN-DRV-D · (D14) Subcarpetas: el cliente navega con el uuid del registro (`carpetaId`), nunca con ids del proveedor. La búsqueda
+//   por nombre va en el CUERPO de `POST …/archivos/buscar` (puede llevar placa o cédula: AGENTS §14). Sin funciones nuevas.
+//
+// Errores: 400 (cuerpo/params/query; con `campos` cuando se sabe cuáles; `ARCHIVO_NO_PDF`; `CARPETA_RAIZ`) · 403 (sin la operación) ·
+// 404 `CONEXION_NO_ENCONTRADA` / `ARCHIVO_NO_ENCONTRADO` / `CARPETA_NO_ENCONTRADA` · 409 `CONEXION_DUPLICADA` / `ARCHIVO_PROCESANDO` · 413 `ARCHIVO_DEMASIADO_GRANDE` · 429 (probar/procesar/archivos-buscar) ·
 // 502 (el proveedor rechazó el acceso o no respondió; `motivo` = código corto, nunca el cuerpo del proveedor) · 503 `no_disponible`
 // (identidad global o llave sin configurar).
-// La lógica vive en `flito-drives-secretarias.service.ts`.
+// La lógica vive en `flito-drives-secretarias.service.ts` (catálogo) y `flito-drives-secretarias.carpetas.ts` (árbol).
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
-import { drivesProbarLimiter, drivesProcesarLimiter } from '../../shared/middleware/rateLimiter.js';
+import { drivesBuscarLimiter, drivesProbarLimiter, drivesProcesarLimiter } from '../../shared/middleware/rateLimiter.js';
 import { DrivesEncKeyError } from './flito-drives-secretarias.cifrado.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveArchivoNoEncontradoError, DriveArchivoNoPdfError,
-  DriveConexionDesactivadaError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
+  DriveCarpetaNoEncontradaError, DriveCarpetaRaizError, DriveConexionDesactivadaError, DriveConexionDuplicadaError, DriveConexionNoEncontradaError, DriveDatosInvalidosError,
   DriveProcesandoError, DriveSecretariasNoConfiguradoError,
 } from './flito-drives-secretarias.errors.js';
 import {
-  automaticoBodySchema, crearConexionBodySchema, editarConexionBodySchema, paramsArchivoSchema, paramsConexionSchema,
-  procesarBodySchema, queryArchivosSchema, queryConexionesSchema, queryHistorialSchema, resolverEnlaceBodySchema,
+  automaticoBodySchema, buscarArchivosBodySchema, crearConexionBodySchema, editarConexionBodySchema, exclusionBodySchema,
+  paramsArchivoSchema, paramsCarpetaSchema, paramsConexionSchema, procesarBodySchema, queryArchivosSchema, queryConexionesSchema,
+  queryHistorialSchema, resolverEnlaceBodySchema,
 } from './flito-drives-secretarias.esquemas.js';
+import { buscarArchivos, fijarExclusion, listarExcluidas } from './flito-drives-secretarias.carpetas.js';
 import { procesarArchivoManual } from './flito-drives-secretarias.manual.js';
 import {
   configurarAutomatico, crearConexion, desactivarConexion, editarConexion, listarArchivosConexion, listarConexiones,
@@ -48,6 +53,8 @@ function responderError(err: unknown, res: Response, next: NextFunction): void {
   if (res.headersSent) { next(err); return; }
   if (err instanceof DriveConexionNoEncontradaError) { res.status(404).json({ error: err.message, motivo: 'CONEXION_NO_ENCONTRADA' }); return; }
   if (err instanceof DriveArchivoNoEncontradoError) { res.status(404).json({ error: err.message, motivo: 'ARCHIVO_NO_ENCONTRADO' }); return; }
+  if (err instanceof DriveCarpetaNoEncontradaError) { res.status(404).json({ error: err.message, motivo: 'CARPETA_NO_ENCONTRADA' }); return; }
+  if (err instanceof DriveCarpetaRaizError) { res.status(400).json({ error: err.message, motivo: 'CARPETA_RAIZ' }); return; }
   if (err instanceof DriveConexionDesactivadaError) { res.status(409).json({ error: err.message, motivo: 'CONEXION_DESACTIVADA' }); return; }
   if (err instanceof DriveConexionDuplicadaError) { res.status(409).json({ error: err.message, motivo: 'CONEXION_DUPLICADA' }); return; }
   if (err instanceof DriveDatosInvalidosError) { res.status(400).json({ error: err.message, campos: err.campos }); return; }
@@ -148,7 +155,10 @@ router.post('/conexiones/:id/resolver-enlace', exigirFuncion('drives_secretarias
     }
   });
 
-/** PDF de la carpeta con sus marcas procesado/omitido (`RespuestaArchivosDrive`), paginado. Deja registro PII. */
+/**
+ * PDF de la RAÍZ con sus marcas procesado/omitido (`RespuestaArchivosDrive`), paginado. Deja registro PII. Se retira con la UI de
+ * subcarpetas (PR-b de la Épica #15149): sustituto `POST /conexiones/:id/archivos/buscar`.
+ */
 router.get('/conexiones/:id/archivos', exigirFuncion('drives_secretarias.conexion.listar_archivos'), async (req: Request, res: Response, next: NextFunction) => {
   const p = validar(paramsConexionSchema, req.params, res);
   if (!p) return;
@@ -160,6 +170,52 @@ router.get('/conexiones/:id/archivos', exigirFuncion('drives_secretarias.conexio
     responderError(err, res, next);
   }
 });
+
+/**
+ * `BuscarArchivosDriveBody` → `RespuestaBuscarArchivosDrive` (D14): una carpeta (raíz si falta `carpetaId`), sus subcarpetas y una
+ * página de sus PDF, con filtro de estado y búsqueda por nombre en el CUERPO. Lectura por POST (AGENTS §14). Deja registro PII.
+ */
+router.post('/conexiones/:id/archivos/buscar', exigirFuncion('drives_secretarias.conexion.listar_archivos'), drivesBuscarLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    const p = validar(paramsConexionSchema, req.params, res);
+    if (!p) return;
+    const body = validar(buscarArchivosBodySchema, req.body, res);
+    if (!body) return;
+    try {
+      res.json(await buscarArchivos(p.id, body, req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/** `RespuestaCarpetasExcluidasDrive`: subcarpetas que el automático no lee, con su ruta. Deja registro PII (nombres de carpeta). */
+router.get('/conexiones/:id/carpetas/excluidas', exigirFuncion('drives_secretarias.conexion.listar_archivos'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    const p = validar(paramsConexionSchema, req.params, res);
+    if (!p) return;
+    try {
+      res.json(await listarExcluidas(p.id, req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/**
+ * `ExclusionCarpetaDriveBody` → `RespuestaExclusionCarpetaDrive`: excluye (o reincluye) una subcarpeta del automático; nunca la raíz
+ * (400 `CARPETA_RAIZ`). Reincluir da por visto lo existente (RN-DRVC-8). Idempotente. `audit()` con el uuid, sin el nombre.
+ */
+router.put('/conexiones/:id/carpetas/:carpetaId/exclusion', exigirFuncion('drives_secretarias.conexion.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    const p = validar(paramsCarpetaSchema, req.params, res);
+    if (!p) return;
+    const body = validar(exclusionBodySchema, req.body, res);
+    if (!body) return;
+    try {
+      res.json(await fijarExclusion(p.id, p.carpetaId, body.excluida, userId(req), req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
 /** `RespuestaHistorialDrive`: el ledger, paginado. Deja registro PII. */
 router.get('/conexiones/:id/historial', exigirFuncion('drives_secretarias.conexion.ver_historial'), async (req: Request, res: Response, next: NextFunction) => {
@@ -185,7 +241,7 @@ router.get('/conexiones/:id/historial/:archivoId', exigirFuncion('drives_secreta
   }
 });
 
-/** `ProcesarArchivoDriveBody` → `DriveProcesarResultadoDto`. Manual; reproceso permitido. `audit()`. */
+/** `ProcesarArchivoDriveBody` (+ `carpetaId?`, D14) → `DriveProcesarResultadoDto`. Manual; reproceso permitido. `audit()`. */
 router.post('/conexiones/:id/procesar', exigirFuncion('drives_secretarias.conexion.procesar'), drivesProcesarLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     const p = validar(paramsConexionSchema, req.params, res);

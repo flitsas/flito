@@ -12,13 +12,21 @@
  *
  * Solo PDF (D8): el filtro mira el mime de Graph o la extensión; las carpetas se descartan. Descarga: `/content` (Graph responde 302 a
  * una URL prefirmada; `fetch` retira el `Authorization` al cambiar de origen).
+ *
+ * D14 (subcarpetas): `listarHijos` separa PDF y carpetas y descarta todo `remoteItem` (accesos directos y carpetas compartidas de
+ * otro drive): no se siguen nunca. Como la app de Entra puede ver más que la carpeta compartida, una subcarpeta solo vale si su
+ * `parentReference.path` está DENTRO de la ruta de la raíz (`rutaDentroDeRaiz`: segmento a segmento, cada uno decodificado por
+ * separado; un segmento mal codificado rechaza). Si no casa,
+ * se refresca la ruta de la raíz UNA vez (renombre) y se recompara. La guarda de `metaArchivo`/`descargar` exige además el mismo
+ * `driveId` y el padre directo indicado.
  */
 import crypto from 'node:crypto';
 import type { DriveResolverEnlaceResultadoDto } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import {
   ES_PDF, FallaProveedor, LIMITE_LISTADO_DEFECTO, MAX_BYTES_PDF, MIME_PDF, ajustesAdaptadores, conTimeoutYReintento,
-  credencialesDeFila, probarListando, type ArchivoDriveMeta, type DriveAdapter, type FilaAdaptable,
+  credencialesDeFila, probarListando, rutaDentroDeRaiz, type ArchivoDriveMeta, type CarpetaDriveMeta, type DriveAdapter,
+  type FilaAdaptable, type SemillaAdaptador,
 } from './flito-drives-secretarias.adapters.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveDatosInvalidosError, DriveSecretariasNoConfiguradoError,
@@ -32,15 +40,16 @@ const POR_PAGINA = 200;
 /** Páginas de `children` que se recorren como máximo (4000 elementos): una carpeta mayor se lista parcial, no sin fin. */
 const MAX_PAGINAS = 20;
 const MARGEN_TOKEN_MS = 60_000;
-const SELECT_ITEM = 'id,name,size,lastModifiedDateTime,lastModifiedBy,file,folder,parentReference';
+const SELECT_ITEM = 'id,name,size,lastModifiedDateTime,lastModifiedBy,file,folder,parentReference,remoteItem';
+const SELECT_CARPETA = 'id,name,parentReference,root';
 
 export interface CredencialesOnedrive { tenantId: string; clientId: string; clientSecret: string }
 
 interface ItemGraph {
   id?: string; name?: string; size?: number; lastModifiedDateTime?: string; webUrl?: string;
   lastModifiedBy?: { user?: { displayName?: string; email?: string } };
-  file?: { mimeType?: string }; folder?: unknown;
-  parentReference?: { id?: string; driveId?: string; siteId?: string };
+  file?: { mimeType?: string }; folder?: unknown; remoteItem?: unknown; root?: unknown;
+  parentReference?: { id?: string; driveId?: string; siteId?: string; path?: string };
 }
 
 // ── Credenciales ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -165,7 +174,9 @@ function siguientePagina(link: unknown): string | null {
 }
 
 const esPdfGraph = (i: ItemGraph): boolean =>
-  !i.folder && !!i.file && !!i.id && (i.file.mimeType === MIME_PDF || ES_PDF.test(i.name ?? ''));
+  !i.folder && !i.remoteItem && !!i.file && !!i.id && (i.file.mimeType === MIME_PDF || ES_PDF.test(i.name ?? ''));
+/** Carpeta navegable: `folder` sin `remoteItem` (un acceso directo a otra carpeta NO abre su contenido). */
+const esCarpetaGraph = (i: ItemGraph): boolean => !!i.folder && !i.remoteItem && !!i.id;
 
 const aMeta = (i: ItemGraph): ArchivoDriveMeta => ({
   fileId: i.id!, nombre: i.name ?? '', tamanoBytes: typeof i.size === 'number' ? i.size : null,
@@ -175,10 +186,49 @@ const aMeta = (i: ItemGraph): ArchivoDriveMeta => ({
 
 const enc = encodeURIComponent;
 
-export function crearAdaptadorOnedrive(fila: FilaAdaptable): DriveAdapter {
+export function crearAdaptadorOnedrive(fila: FilaAdaptable, semilla: SemillaAdaptador = {}): DriveAdapter {
   const { onedriveDriveId: driveId, onedriveItemId: carpetaId } = fila;
   if (!driveId || !carpetaId) throw new DriveAccesoDenegadoError('carpeta_no_encontrada');
   const cred = credencialesDeConexionOnedrive(fila);
+  /**
+   * Ruta CRUDA (tal como la da Graph) de la raíz: la del registro, la que trae el listado de la raíz o la de un `GET item` (≤ 1
+   * llamada). Nunca se decodifica entera: `rutaDentroDeRaiz` decodifica segmento a segmento al comparar.
+   */
+  let rutaRaiz: string | null = semilla.rutaRaiz ?? null;
+
+  /** Ruta de UNA carpeta (la que tendrían sus hijos en `parentReference.path`): 1 llamada. */
+  async function rutaDeCarpeta(itemId: string): Promise<string | null> {
+    const i = await graphJson<ItemGraph>(cred, `${BASE_GRAPH}/drives/${enc(driveId!)}/items/${enc(itemId)}?$select=${SELECT_CARPETA}`);
+    if (i.root !== undefined && i.root !== null) return `/drives/${driveId}/root:`;
+    if (!i.parentReference?.path || !i.name) return null;
+    // `path` llega codificado; el nombre no: se codifica para que la ruta entera compare por segmentos (un `%` o `/` del nombre
+    // no puede fabricar otro segmento).
+    return `${i.parentReference.path}/${enc(i.name)}`;
+  }
+
+  async function refrescarRutaRaiz(): Promise<string | null> {
+    rutaRaiz = await rutaDeCarpeta(carpetaId!);
+    return rutaRaiz;
+  }
+
+  /** ¿`ruta` (de Graph) está dentro de la raíz? Si no casa, refresca la ruta de la raíz UNA vez y recompara. */
+  async function dentroDeRaiz(ruta: string | null | undefined): Promise<boolean> {
+    if (!ruta) return false;
+    const conocida = rutaRaiz;
+    if (conocida && rutaDentroDeRaiz(ruta, conocida)) return true;
+    return rutaDentroDeRaiz(ruta, await refrescarRutaRaiz());
+  }
+
+  /** Guarda de un archivo: PDF del mismo drive, padre directo = la carpeta indicada y, si no es la raíz, ruta dentro de la raíz. */
+  async function metaGuardada(fileId: string, carpetaProveedorId: string): Promise<ItemGraph> {
+    const meta = await graphJson<ItemGraph>(cred, `${BASE_GRAPH}/drives/${enc(driveId!)}/items/${enc(fileId)}?$select=${SELECT_ITEM}`);
+    const p = meta.parentReference;
+    const ok = !!meta.file && !meta.folder && !meta.remoteItem && p?.driveId === driveId && p?.id === carpetaProveedorId
+      && (carpetaProveedorId === carpetaId || await dentroDeRaiz(p?.path));
+    if (!ok) throw new DriveAccesoDenegadoError('carpeta_no_encontrada');
+    if (typeof meta.size === 'number' && meta.size > MAX_BYTES_PDF) throw new DriveArchivoDemasiadoGrandeError();
+    return meta;
+  }
 
   const adaptador: DriveAdapter = {
     async listarPdfs(limite = LIMITE_LISTADO_DEFECTO) {
@@ -194,11 +244,42 @@ export function crearAdaptadorOnedrive(fila: FilaAdaptable): DriveAdapter {
       return pdfs.slice(0, limite);
     },
 
-    async descargar(fileId) {
-      const meta = await graphJson<ItemGraph>(cred, `${BASE_GRAPH}/drives/${enc(driveId)}/items/${enc(fileId)}?$select=${SELECT_ITEM}`);
-      // Solo lo que cuelga de la carpeta de ESTA conexión; una carpeta o un id ajeno no se baja.
-      if (!meta.file || meta.parentReference?.id !== carpetaId) throw new DriveAccesoDenegadoError('carpeta_no_encontrada');
-      if (typeof meta.size === 'number' && meta.size > MAX_BYTES_PDF) throw new DriveArchivoDemasiadoGrandeError();
+    async listarHijos(carpetaProveedorId, { maxElementos }) {
+      const maxPaginas = Math.max(1, Math.ceil(maxElementos / POR_PAGINA));
+      let url: string | null = `${BASE_GRAPH}/drives/${enc(driveId)}/items/${enc(carpetaProveedorId)}/children?$select=${SELECT_ITEM}&$top=${POR_PAGINA}`;
+      const pdfs: ArchivoDriveMeta[] = [];
+      const carpetas: CarpetaDriveMeta[] = [];
+      let rutaPadre: string | null = null;
+      let paginas = 0;
+      for (; url && paginas < maxPaginas; paginas++) {
+        const j: { value?: ItemGraph[]; '@odata.nextLink'?: unknown } = await graphJson(cred, url);
+        for (const item of j.value ?? []) {
+          rutaPadre ??= item.parentReference?.path ?? null;
+          if (esCarpetaGraph(item)) carpetas.push({ carpetaId: item.id!, nombre: item.name ?? '', modificadoEn: item.lastModifiedDateTime ?? null });
+          else if (esPdfGraph(item)) pdfs.push(aMeta(item));
+        }
+        url = siguientePagina(j['@odata.nextLink']);
+      }
+      let fueraDeRaiz = false;
+      if (carpetaProveedorId === carpetaId) {
+        // El listado de la raíz trae su ruta exacta (gratis): se guarda para las comprobaciones siguientes.
+        if (rutaPadre) rutaRaiz = rutaPadre;
+      } else {
+        // Carpeta vacía: sin hijos que traigan la ruta → 1 `GET item`.
+        fueraDeRaiz = !(await dentroDeRaiz(rutaPadre ?? await rutaDeCarpeta(carpetaProveedorId)));
+      }
+      pdfs.sort((a, b) => (b.modificadoEn ?? '').localeCompare(a.modificadoEn ?? ''));
+      return { pdfs, carpetas, truncado: !!url, paginas, fueraDeRaiz };
+    },
+
+    async metaArchivo(fileId, carpetaProveedorId) {
+      return { ...aMeta(await metaGuardada(fileId, carpetaProveedorId)), fileId };
+    },
+
+    rutaRaizConocida: () => rutaRaiz,
+
+    async descargar(fileId, carpetaProveedorId) {
+      const meta = await metaGuardada(fileId, carpetaProveedorId);
       const ms = ajustesAdaptadores.timeoutDescargaMs;
       const buffer = await conTimeoutYReintento(async () => {
         const r = await getGraph(cred, `${BASE_GRAPH}/drives/${enc(driveId)}/items/${enc(fileId)}/content`, '*/*', ms);
@@ -208,7 +289,7 @@ export function crearAdaptadorOnedrive(fila: FilaAdaptable): DriveAdapter {
           throw new FallaProveedor('timeout', true);
         }
       }, traducirGenerico, ms * 2);
-      return { buffer, nombre: meta.name ?? '' };
+      return { buffer, nombre: meta.name ?? '', meta: { ...aMeta(meta), fileId } };
     },
 
     probar: (max) => probarListando(adaptador, max),

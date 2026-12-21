@@ -20,6 +20,9 @@
  *   decide la FUENTE del trámite (su origen en `flito_impuestos`), no el Drive. Derechos entra por `registrarDesdeExtraccion`.
  * RN-DRVP-6 · Tras un fallo el pipeline deja el ledger en `error` y RELANZA: quien llama decide (la ruta manual lo devuelve como
  *   resultado `error`; el cron lo cuenta y sigue; la fachada de derechos lo propaga como antes).
+ * RN-DRVP-8 · (D14) El archivo se procesa DESDE una carpeta del registro (`carpeta`; omitida = raíz): la descarga exige que cuelgue de
+ *   ella (guarda del adaptador, que además trae nombre/autor/fecha: ya no se lista la carpeta para buscarlos). El ledger guarda
+ *   `carpeta_id` y la instantánea `carpeta_ruta` (NULL = raíz); un reproceso manual la actualiza.
  */
 import crypto from 'node:crypto';
 import { eq, lt, ne, or, sql } from 'drizzle-orm';
@@ -37,7 +40,9 @@ import { procesarBufferDeDrive, type ResultadoProcesoDrive } from '../flito-dere
 import type { DerechoCtx, ResultadoDerechos } from '../flito-derechos/flito-derechos.service.js';
 import { cargarRecibos, type ResultadoRecibos } from '../flito-impuestos/flito-recibos.service.js';
 import type { ArchivoSubido, ImpuestoCtx } from '../flito-impuestos/flito-factura-venta.service.js';
-import { MAX_BYTES_PDF, type ArchivoDriveMeta, type DriveAdapter } from './flito-drives-secretarias.adapters.js';
+import {
+  MAX_BYTES_PDF, carpetaRaizProveedorId, type ArchivoDriveMeta, type DriveAdapter,
+} from './flito-drives-secretarias.adapters.js';
 import { clasificarPdf } from './flito-drives-secretarias.clasificador.js';
 import {
   DriveArchivoDemasiadoGrandeError, DriveArchivoNoPdfError, DriveProcesandoError,
@@ -75,7 +80,19 @@ export interface OpcionesProcesar {
   concepto?: DriveConcepto;
   /** Metadatos del listado, si el llamador ya los tiene (el cron). */
   meta?: ArchivoDriveMeta;
+  /** Carpeta del registro donde está el archivo (D14); omitida = raíz de la conexión. */
+  carpeta?: CarpetaProceso;
 }
+
+/** La carpeta desde la que se procesa: id del proveedor (guarda), uuid del registro y ruta visible (`null` = raíz). */
+export interface CarpetaProceso {
+  proveedorId: string;
+  id: string | null;
+  ruta: string | null;
+}
+
+/** Lo que se asienta en el ledger de la carpeta (`carpeta_id`, `carpeta_ruta`). */
+export type CarpetaLedger = Pick<CarpetaProceso, 'id' | 'ruta'>;
 
 // ── Errores saneados ────────────────────────────────────────────────────────────────────────────────────────────────
 /** Mensaje apto para el ledger y la UI: de los errores propios del módulo o fijo. Jamás el del proveedor ni una traza. */
@@ -123,18 +140,21 @@ const resumenDeRecibos = (r: ResultadoRecibos, documentos: number): Record<strin
  * Toma el candado del archivo: inserta (o reabre) su fila en `procesando`. Devuelve el id; `null` si otro ya lo tiene vigente.
  * El reproceso borra lo del intento anterior (clasificación, trámites, error) y conserva el nombre/autor si ahora no se conocen.
  */
-async function tomarArchivo(conexionId: string, fileId: string, meta?: ArchivoDriveMeta): Promise<string | null> {
+async function tomarArchivo(conexionId: string, fileId: string, carpeta: CarpetaLedger, meta?: ArchivoDriveMeta): Promise<string | null> {
   const ahora = new Date();
   const nombre = meta?.nombre ?? null;
   const modificadoPor = meta?.modificadoPor ?? null;
   const modificadoEn = meta?.modificadoEn ? new Date(meta.modificadoEn) : null;
   const [fila] = await db.insert(ledger).values({
     conexionId, proveedorFileId: fileId, nombreArchivo: nombre, estado: 'procesando', modificadoPor, driveModifiedTime: modificadoEn,
+    carpetaId: carpeta.id, carpetaRuta: carpeta.ruta,
   }).onConflictDoUpdate({
     target: [ledger.conexionId, ledger.proveedorFileId],
     set: {
       estado: 'procesando', concepto: null, clasificacion: null, tamanoBytes: null, contentHash: null, procesamientoCuentasId: null,
       resultadoResumen: null, tramites: null, error: null, creadoEn: ahora,
+      // El reproceso conoce la carpeta desde la que se lanzó: la instantánea se actualiza (un PDF movido muestra dónde está ahora).
+      carpetaId: carpeta.id, carpetaRuta: carpeta.ruta,
       nombreArchivo: sql`coalesce(excluded.nombre_archivo, ${ledger.nombreArchivo})`,
       modificadoPor: sql`coalesce(excluded.modificado_por, ${ledger.modificadoPor})`,
       driveModifiedTime: sql`coalesce(excluded.drive_modified_time, ${ledger.driveModifiedTime})`,
@@ -148,29 +168,20 @@ async function tomarArchivo(conexionId: string, fileId: string, meta?: ArchivoDr
  * «Marcar visto» (D9): inserta como `omitido` los PDF que aún no tienen fila. Sin OCR. Idempotente (el único de
  * (conexión, archivo) cubre la carrera). Devuelve cuántos insertó.
  */
-export async function marcarOmitidos(conexionId: string, archivos: ArchivoDriveMeta[]): Promise<number> {
+export async function marcarOmitidos(
+  conexionId: string, archivos: ArchivoDriveMeta[], carpeta: CarpetaLedger = { id: null, ruta: null },
+): Promise<number> {
   let insertados = 0;
   for (let i = 0; i < archivos.length; i += LOTE_OMITIDOS) {
     const filas = await db.insert(ledger).values(archivos.slice(i, i + LOTE_OMITIDOS).map((a) => ({
       conexionId, proveedorFileId: a.fileId, nombreArchivo: a.nombre.slice(0, 255), estado: 'omitido', tamanoBytes: a.tamanoBytes,
       modificadoPor: a.modificadoPor?.slice(0, 255) ?? null, driveModifiedTime: a.modificadoEn ? new Date(a.modificadoEn) : null,
+      carpetaId: carpeta.id, carpetaRuta: carpeta.ruta,
       error: 'Ya estaba en la carpeta al encender el procesamiento automático: se da por visto sin procesar.',
     }))).onConflictDoNothing().returning({ id: ledger.id });
     insertados += filas.length;
   }
   return insertados;
-}
-
-/**
- * Metadatos (autor, fecha) de un archivo, buscándolo en el listado. Mejor esfuerzo: el autor es de lo que sirve un registro, pero si
- * el listado falla no se bloquea el proceso (se pierde solo ese dato).
- */
-export async function buscarMeta(adaptador: DriveAdapter, fileId: string): Promise<ArchivoDriveMeta | undefined> {
-  try {
-    return (await adaptador.listarPdfs(500)).find((a) => a.fileId === fileId);
-  } catch {
-    return undefined;
-  }
 }
 
 const esPdfPorBytes = (b: Buffer): boolean => b.subarray(0, 1024).includes('%PDF-');
@@ -181,15 +192,18 @@ const esPdfPorBytes = (b: Buffer): boolean => b.subarray(0, 1024).includes('%PDF
 export async function procesarArchivoDeConexion(
   fila: FilaConexion, adaptador: DriveAdapter, fileId: string, opciones: OpcionesProcesar,
 ): Promise<ResultadoArchivo> {
-  const archivoId = await tomarArchivo(fila.id, fileId, opciones.meta);
+  const carpeta: CarpetaProceso = opciones.carpeta ?? { proveedorId: carpetaRaizProveedorId(fila), id: null, ruta: null };
+  const archivoId = await tomarArchivo(fila.id, fileId, carpeta, opciones.meta);
   if (!archivoId) throw new DriveProcesandoError();
 
   let nombre = opciones.meta?.nombre ?? '';
+  let meta = opciones.meta;
   let hash: string | null = null;
   let tamano: number | null = null;
   let clasificacion: DriveClasificacion | null = null;
   try {
-    const d = await adaptador.descargar(fileId);
+    const d = await adaptador.descargar(fileId, carpeta.proveedorId);
+    meta = meta ?? d.meta;
     nombre = d.nombre || nombre;
     tamano = d.buffer.length;
     if (tamano > MAX_BYTES_PDF) throw new DriveArchivoDemasiadoGrandeError();
@@ -198,7 +212,12 @@ export async function procesarArchivoDeConexion(
 
     const c = await clasificarPdf(d.buffer, nombre, opciones.concepto);
     clasificacion = c.clasificacion;
-    const comunes = { nombreArchivo: nombre.slice(0, 255), clasificacion, tamanoBytes: tamano, contentHash: hash };
+    // Autor y fecha vienen de la guarda (el mismo `files.get` / `GET item`): sin listar la carpeta para buscarlos.
+    const comunes = {
+      nombreArchivo: nombre.slice(0, 255), clasificacion, tamanoBytes: tamano, contentHash: hash,
+      ...(meta?.modificadoPor ? { modificadoPor: meta.modificadoPor.slice(0, 255) } : {}),
+      ...(meta?.modificadoEn ? { driveModifiedTime: new Date(meta.modificadoEn) } : {}),
+    };
 
     if (c.clasificacion === 'desconocido') {
       await db.update(ledger).set({
@@ -218,7 +237,7 @@ export async function procesarArchivoDeConexion(
       concepto = 'derechos';
       const r = await procesarBufferDeDrive({
         buffer: d.buffer, nombre, fileId, organismoCodigo: fila.organismoCodigo, conexionId: fila.id,
-        modificadoPor: opciones.meta?.modificadoPor ?? null, modificadoEn: opciones.meta?.modificadoEn ?? null,
+        modificadoPor: meta?.modificadoPor ?? null, modificadoEn: meta?.modificadoEn ?? null,
       }, opciones.ctx.derechos);
       derechos = r.resultado;
       procesamientoCuentasId = r.procesamientoId;
