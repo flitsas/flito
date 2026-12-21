@@ -9,6 +9,7 @@ import { flitoProveedores } from './flito-proveedores.js';
 import { permisosRoles } from './permisos.js';
 import { flitoProveedoresSoat } from './soat.js';
 import { organismosTransitoConfig } from './tramites.js';
+import { flitoDriveConexiones } from './flito-drives-secretarias.js';
 
 // OBSOLETO desde la migración 0178 (HU #12169): la fuente de verdad de qué roles existen es la tabla
 // `permisosRoles`, no este tipo. Ninguna columna lo usa ya — `users.role` pasó a varchar(40) con FK
@@ -272,6 +273,8 @@ export const procesamientoCuentas = pgTable('procesamiento_cuentas', {
    * única forma de saber quién lo había subido.
    */
   modificadoPor: varchar('modificado_por', { length: 255 }),
+  /** Épica #15149 (ADR-0067, 0384): la conexión del catálogo de la que vino el consolidado; NULL en lo histórico. */
+  driveConexionId: uuid('drive_conexion_id').references(() => flitoDriveConexiones.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

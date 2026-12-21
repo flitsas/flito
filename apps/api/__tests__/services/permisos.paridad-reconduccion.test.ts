@@ -373,6 +373,24 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /remitentes',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /admin/conexiones',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /admin/conexiones/:id/remitentes',
+      // Épica #15149 (ADR-0067): las de Drives y secretarías nacen en el árbol (0385, `accion.drives_secretarias.*`, a `admin`); no se siembran.
+      // Eran trece; el PR-b retiró `GET /conexiones/:id/archivos` (lo sustituye `POST …/archivos/buscar`).
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts PATCH /conexiones/:id',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/resolver-enlace',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/probar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/resolver-enlace',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/historial',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/historial/:archivoId',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/procesar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts PATCH /conexiones/:id/automatico',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/desactivar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/reactivar',
+      // Épica #15149 (D14, subcarpetas): +3, reutilizan `listar_archivos` (2) y `gestionar`; no se siembran.
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/archivos/buscar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/carpetas/excluidas',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts PUT /conexiones/:id/carpetas/:carpetaId/exclusion',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /config', // 0381
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /config', // 0381
     ]);

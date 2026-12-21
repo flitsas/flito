@@ -945,3 +945,42 @@ export const comprobantesMasivoLimiter = rateLimit({
   keyGenerator: userOrIpKey('comprobantes-masivo:'),
   handler: frenoConRastro('comprobantes-masivo'),
 });
+
+/**
+ * Catálogo de Drives de secretarías (Épica #15149, ADR-0067). `probar` pega contra el proveedor (Google/Graph) y `procesar`
+ * dispara OCR de pago: ambos con tope por usuario. `probar`: 20 por minuto. `procesar`: 30 por 15 minutos. `archivos/buscar`
+ * (D14) lista hasta 2000 elementos del proveedor por llamada y se llama en cada clic de navegación, página, filtro o búsqueda:
+ * 60 por minuto por usuario (1/s sostenido, holgado para navegar a mano) acota la cuota de Google/Graph que comparte con el cron.
+ */
+export const drivesProbarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-probar:'),
+  handler: frenoConRastro('drives-probar'),
+  message: { error: 'Demasiadas pruebas de acceso. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:drives-probar:'),
+});
+
+export const drivesBuscarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-buscar:'),
+  handler: frenoConRastro('drives-buscar'),
+  message: { error: 'Demasiadas consultas a la carpeta. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:drives-buscar:'),
+});
+
+export const drivesProcesarLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-procesar:'),
+  handler: frenoConRastro('drives-procesar'),
+  message: { error: 'Demasiados procesamientos manuales. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:drives-procesar:'),
+});

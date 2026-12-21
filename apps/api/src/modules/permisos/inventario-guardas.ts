@@ -167,6 +167,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
   // Épica #15147 (ADR-0066): ingesta de comprobantes desde Outlook (`exigirFuncion` por ruta, prefijo `outlook_ingesta.`).
   { modulo: 'outlook_ingesta', fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts' },
+  // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (`exigirFuncion` por ruta, prefijo `drives_secretarias.`).
+  { modulo: 'drives_secretarias', fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts' },
 ];
 
 /**
