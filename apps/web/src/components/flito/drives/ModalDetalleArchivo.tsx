@@ -13,7 +13,7 @@ import { FlitTable, FlitTh, FlitTr, flitBtnSecondarySm } from '../../flit/flitPa
 import { drivesSecretariasApi } from '../../../lib/drivesSecretariasApi';
 import {
   ETIQUETA_CLASIFICACION, ETIQUETA_CONCEPTO, ETIQUETA_RESULTADO, ETIQUETA_TRAMITE_RESULTADO, TONO_RESULTADO, fechaCorta, formatoTamano,
-  hrefVerTramite,
+  hrefVerTramite, rutaCompletaCarpeta,
 } from '../../../lib/drivesSecretarias';
 
 export interface ArchivoParaDetalle {
@@ -89,6 +89,7 @@ export default function ModalDetalleArchivo({ conexionId, archivo, onClose, rest
         {d && (
           <>
             <Fichas items={[
+              { etiqueta: 'Carpeta', valor: rutaCompletaCarpeta(d.carpetaRuta) },
               { etiqueta: 'Tamaño', valor: formatoTamano(d.tamanoBytes ?? archivo.tamanoBytes) },
               { etiqueta: 'Modificado', valor: fechaCorta(d.driveModificadoEn ?? archivo.modificadoEn) },
               { etiqueta: 'Clasificación', valor: d.clasificacion ? ETIQUETA_CLASIFICACION[d.clasificacion] : 'Sin clasificar' },

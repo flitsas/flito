@@ -1,5 +1,5 @@
 // Épica #15149 (ADR-0067) — rutas de `/api/flito/drives-secretarias` sobre `createApp()`: guardas por operación (401/403),
-// validación (400 con `campos`, sin repetir secretos), traducción de errores (404/409/413/502/503), las operaciones del bloque 2 (probar, resolver-enlace, archivos, procesar) y que ninguna respuesta cargue secretos. El servicio se sustituye; su lógica la prueba `service.test.ts`.
+// validación (400 con `campos`, sin repetir secretos), traducción de errores (404/409/413/502/503), las operaciones del bloque 2 (probar, resolver-enlace, procesar; el listado viejo `GET …/archivos` se retiró en el PR-b y ya no existe) y que ninguna respuesta cargue secretos. El servicio se sustituye; su lógica la prueba `service.test.ts`.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { testToken } from '../../helpers/auth.js';
@@ -13,7 +13,7 @@ vi.mock('../../../src/shared/redis.js', () => ({
 }));
 const svc = vi.hoisted(() => ({
   listar: vi.fn(), crear: vi.fn(), editar: vi.fn(), auto: vi.fn(), historial: vi.fn(), detalle: vi.fn(),
-  probar: vi.fn(), enlaceLibre: vi.fn(), enlaceConexion: vi.fn(), archivos: vi.fn(), procesar: vi.fn(),
+  probar: vi.fn(), enlaceLibre: vi.fn(), enlaceConexion: vi.fn(), procesar: vi.fn(),
   desactivar: vi.fn(), reactivar: vi.fn(), buscar: vi.fn(), excluidas: vi.fn(), exclusion: vi.fn(),
 }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.carpetas.js', () => ({
@@ -25,7 +25,7 @@ vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.
   return {
     ...real, listarConexiones: svc.listar, crearConexion: svc.crear, editarConexion: svc.editar, configurarAutomatico: svc.auto,
     listarHistorial: svc.historial, obtenerDetalleArchivo: svc.detalle,
-    probarConexion: svc.probar, resolverEnlaceLibre: svc.enlaceLibre, resolverEnlaceDeConexion: svc.enlaceConexion, listarArchivosConexion: svc.archivos,
+    probarConexion: svc.probar, resolverEnlaceLibre: svc.enlaceLibre, resolverEnlaceDeConexion: svc.enlaceConexion,
     desactivarConexion: svc.desactivar, reactivarConexion: svc.reactivar,
   };
 });
@@ -62,7 +62,6 @@ beforeEach(async () => {
   svc.probar.mockResolvedValue({ ok: true, estado: 'activa' });
   svc.enlaceLibre.mockResolvedValue({ driveId: 'D1' });
   svc.enlaceConexion.mockResolvedValue({ driveId: 'D2' });
-  svc.archivos.mockResolvedValue({ archivos: [], total: 0 });
   svc.procesar.mockResolvedValue({ archivoId: ARCHIVO, estado: 'completado', clasificacion: 'derechos', numTramites: 1 });
   svc.desactivar.mockResolvedValue({ ...DTO, estado: 'desactivada' });
   svc.reactivar.mockResolvedValue({ ...DTO, estado: 'activa' });
@@ -81,7 +80,6 @@ const RUTAS: Array<[string, string, object | undefined, string]> = [
   ['post', '/conexiones/resolver-enlace', { url: 'https://1drv.ms/f/s!abc' }, F.gestionar],
   ['post', `/conexiones/${ID}/probar`, {}, F.gestionar],
   ['post', `/conexiones/${ID}/resolver-enlace`, { url: 'https://1drv.ms/f/s!abc' }, F.gestionar],
-  ['get', `/conexiones/${ID}/archivos`, undefined, F.listar],
   ['get', `/conexiones/${ID}/historial`, undefined, F.historial],
   ['get', `/conexiones/${ID}/historial/${ARCHIVO}`, undefined, F.historial],
   ['post', `/conexiones/${ID}/procesar`, { fileId: 'F1' }, F.procesar],
@@ -223,21 +221,21 @@ describe('operaciones del bloque 2', () => {
     expect(r.status).toBe(200);
     expect(svc.enlaceLibre).toHaveBeenCalledWith('https://1drv.ms/f/s!abc', credenciales);
   });
-  it('archivos → 200 con paginación validada (defaults) y la petición para el registro PII', async () => {
-    const r = await llamar(todo, 'get', `/conexiones/${ID}/archivos?limite=10&desde=5`);
-    expect([r.status, r.body]).toEqual([200, { archivos: [], total: 0 }]);
-    expect(svc.archivos).toHaveBeenCalledWith(ID, { limite: 10, desde: 5 }, expect.anything());
+  it('GET …/archivos (listado viejo de la raíz) ya no existe: 404 aun con todas las funciones, y no toca la búsqueda (PR-b)', async () => {
+    for (const ruta of [`/conexiones/${ID}/archivos`, `/conexiones/${ID}/archivos?limite=10&desde=5`]) {
+      expect((await llamar(todo, 'get', ruta)).status, ruta).toBe(404);
+    }
+    expect(svc.buscar).not.toHaveBeenCalled();
   });
   it('procesar → 200 con el DTO (sin trámites ni PII) y el cuerpo validado', async () => {
     const r = await llamar(todo, 'post', `/conexiones/${ID}/procesar`, { fileId: 'F1' });
     expect([r.status, r.body.estado, r.body.archivoId]).toEqual([200, 'completado', ARCHIVO]);
     expect(svc.procesar).toHaveBeenCalledWith(ID, expect.objectContaining({ fileId: 'F1' }), expect.anything());
   });
-  it('validan antes del servicio: enlace fuera de OneDrive, procesar sin fileId y límite excesivo → 400', async () => {
+  it('validan antes del servicio: enlace fuera de OneDrive y procesar sin fileId → 400', async () => {
     expect((await llamar(todo, 'post', '/conexiones/resolver-enlace', { url: 'https://evil.com/x' })).status).toBe(400);
     expect((await llamar(todo, 'post', `/conexiones/${ID}/procesar`, {})).status).toBe(400);
-    expect((await llamar(todo, 'get', `/conexiones/${ID}/archivos?limite=9999`)).status).toBe(400);
-    for (const f of [svc.enlaceLibre, svc.procesar, svc.archivos]) expect(f).not.toHaveBeenCalled();
+    for (const f of [svc.enlaceLibre, svc.procesar]) expect(f).not.toHaveBeenCalled();
   });
   it('errores: 502 con motivo = código corto, 409 procesando, 413, 400 no-PDF y 503 sin configurar; 404 en probar', async () => {
     svc.probar.mockRejectedValueOnce(new E.DriveAccesoDenegadoError('carpeta_no_encontrada'));
@@ -249,8 +247,8 @@ describe('operaciones del bloque 2', () => {
     expect((await llamar(todo, 'post', `/conexiones/${ID}/procesar`, { fileId: 'F1' })).status).toBe(413);
     svc.procesar.mockRejectedValueOnce(new E.DriveArchivoNoPdfError());
     expect((await llamar(todo, 'post', `/conexiones/${ID}/procesar`, { fileId: 'F1' })).body).toMatchObject({ motivo: 'ARCHIVO_NO_PDF' });
-    svc.archivos.mockRejectedValueOnce(new E.DriveSecretariasNoConfiguradoError());
-    expect((await llamar(todo, 'get', `/conexiones/${ID}/archivos`)).status).toBe(503);
+    svc.buscar.mockRejectedValueOnce(new E.DriveSecretariasNoConfiguradoError());
+    expect((await llamar(todo, 'post', `/conexiones/${ID}/archivos/buscar`, {})).status).toBe(503);
     svc.probar.mockRejectedValueOnce(new E.DriveConexionNoEncontradaError());
     expect((await llamar(todo, 'post', `/conexiones/${ID}/probar`, {})).status).toBe(404);
   });

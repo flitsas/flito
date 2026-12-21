@@ -32093,195 +32093,6 @@ paths:
                 required:
                   - error
                   - motivo
-  "/api/flito/drives-secretarias/conexiones/{id}/archivos":
-    get:
-      operationId: get-api-flito-drives-secretarias-conexiones-id-archivos
-      tags:
-        - flito-drives-secretarias
-      summary: "GET /api/flito/drives-secretarias/conexiones/:id/archivos"
-      description: "PDF de la RAÍZ con sus marcas procesado/omitido (`RespuestaArchivosDrive`), paginado. Deja registro PII. Se retira con la UI de subcarpetas (PR-b de la Épica #15149): sustituto `POST /conexiones/:id/archivos/buscar`. Fuente: apps/api/src/modules/flito-drives-secretarias/flito-drives-secretarias.routes.ts. Exige la función: drives_secretarias.conexion.listar_archivos."
-      security:
-        - bearerAuth: []
-      x-flit-funciones:
-        - drives_secretarias.conexion.listar_archivos
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Parámetro id de la ruta.
-          schema:
-            type: string
-      responses:
-        "200":
-          description: Respuesta exitosa.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  archivos:
-                    type: array
-                    items:
-                      "$ref": "#/components/schemas/Forma-20c42fe755"
-                  total:
-                    type: number
-                required:
-                  - archivos
-                  - total
-        "400":
-          description: Petición inválida.
-          content:
-            application/json:
-              schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      campos:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            campo:
-                              type: string
-                            mensaje:
-                              type: string
-                          required:
-                            - campo
-                            - mensaje
-                    required:
-                      - error
-                      - campos
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      motivo:
-                        type: string
-                    required:
-                      - error
-                      - motivo
-        "401":
-          description: No autenticado.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "403":
-          description: Sin permisos.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  funcion:
-                    type: string
-                  motivo:
-                    type: string
-                    enum:
-                      - sin_funcion
-                      - sin_modulo
-                      - no_reconocida
-                      - no_resuelto
-                required:
-                  - error
-                  - funcion
-                  - motivo
-        "404":
-          description: No encontrado.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  motivo:
-                    type: string
-                required:
-                  - error
-                  - motivo
-        "409":
-          description: Conflicto con el estado actual.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  motivo:
-                    type: string
-                required:
-                  - error
-                  - motivo
-        "413":
-          description: Cuerpo demasiado grande.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  motivo:
-                    type: string
-                required:
-                  - error
-                  - motivo
-        "429":
-          description: Límite de peticiones superado.
-          headers:
-            Retry-After:
-              description: Segundos que hay que esperar antes de reintentar.
-              schema:
-                type: integer
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        "500":
-          description: Error interno del servidor.
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        "502":
-          description: Falla del servicio externo.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  motivo:
-                    type: string
-                required:
-                  - error
-                  - motivo
-        "503":
-          description: Servicio no disponible.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  motivo:
-                    type: string
-                required:
-                  - error
-                  - motivo
   "/api/flito/drives-secretarias/conexiones/{id}/archivos/buscar":
     post:
       operationId: post-api-flito-drives-secretarias-conexiones-id-archivos-buscar
@@ -32355,7 +32166,52 @@ paths:
                   archivos:
                     type: array
                     items:
-                      "$ref": "#/components/schemas/Forma-20c42fe755"
+                      type: object
+                      properties:
+                        fileId:
+                          type: string
+                        archivoId:
+                          type:
+                            - string
+                            - "null"
+                        nombre:
+                          type: string
+                        tamanoBytes:
+                          type:
+                            - number
+                            - "null"
+                        modificadoEn:
+                          type:
+                            - string
+                            - "null"
+                        modificadoPor:
+                          type:
+                            - string
+                            - "null"
+                        procesado:
+                          type: boolean
+                        omitido:
+                          type: boolean
+                        estado:
+                          type:
+                            - string
+                            - "null"
+                          enum:
+                            - error
+                            - completado
+                            - procesando
+                            - omitido
+                            - null
+                      required:
+                        - fileId
+                        - archivoId
+                        - nombre
+                        - tamanoBytes
+                        - modificadoEn
+                        - modificadoPor
+                        - procesado
+                        - omitido
+                        - estado
                   total:
                     type: number
                   conteos:
@@ -159649,54 +159505,6 @@ components:
         - motivoSemaforo
         - adquiridoEn
         - sinSoporte
-    Forma-20c42fe755:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        fileId:
-          type: string
-        archivoId:
-          type:
-            - string
-            - "null"
-        nombre:
-          type: string
-        tamanoBytes:
-          type:
-            - number
-            - "null"
-        modificadoEn:
-          type:
-            - string
-            - "null"
-        modificadoPor:
-          type:
-            - string
-            - "null"
-        procesado:
-          type: boolean
-        omitido:
-          type: boolean
-        estado:
-          type:
-            - string
-            - "null"
-          enum:
-            - error
-            - completado
-            - procesando
-            - omitido
-            - null
-      required:
-        - fileId
-        - archivoId
-        - nombre
-        - tamanoBytes
-        - modificadoEn
-        - modificadoPor
-        - procesado
-        - omitido
-        - estado
     Forma-2200c04b5a:
       description: Forma que comparten varias operaciones.
       type: object

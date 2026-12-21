@@ -1049,13 +1049,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/admin/conexiones', codigo: 'outlook_ingesta.conexion.editar_ajena' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/admin/conexiones/:id/remitentes', codigo: 'outlook_ingesta.conexion.editar_ajena' },
   // Épica #15149 (ADR-0067): Drives y secretarías; nacen en el árbol (0385, `accion.drives_secretarias.*`, a `admin`).
+  // `GET /conexiones/:id/archivos` se retiró en el PR-b (lo sustituye `POST …/archivos/buscar`).
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'GET', ruta: '/conexiones', codigo: 'drives_secretarias.conexion.ver' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones', codigo: 'drives_secretarias.conexion.gestionar' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'PATCH', ruta: '/conexiones/:id', codigo: 'drives_secretarias.conexion.gestionar' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/resolver-enlace', codigo: 'drives_secretarias.conexion.gestionar' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/probar', codigo: 'drives_secretarias.conexion.gestionar' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/resolver-enlace', codigo: 'drives_secretarias.conexion.gestionar' },
-  { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'GET', ruta: '/conexiones/:id/archivos', codigo: 'drives_secretarias.conexion.listar_archivos' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'GET', ruta: '/conexiones/:id/historial', codigo: 'drives_secretarias.conexion.ver_historial' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'GET', ruta: '/conexiones/:id/historial/:archivoId', codigo: 'drives_secretarias.conexion.ver_historial' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/procesar', codigo: 'drives_secretarias.conexion.procesar' },

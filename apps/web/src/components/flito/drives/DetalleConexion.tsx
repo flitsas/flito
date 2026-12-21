@@ -51,12 +51,15 @@ export default function DetalleConexion({
   const [pestana, setPestana] = useState<Pestana>(inicial);
   const [detalle, setDetalle] = useState<{ archivo: ArchivoParaDetalle; boton: RefObject<HTMLElement | null> } | null>(null);
   const [refrescoHistorial, setRefrescoHistorial] = useState(0);
+  /** Sube cuando una subcarpeta entra o sale del automático: el bloque Automático relee «No lee: …». */
+  const [refrescoExcluidas, setRefrescoExcluidas] = useState(0);
   const [confirmDesactivar, setConfirmDesactivar] = useState(false);
   const [ocupadoEstado, setOcupadoEstado] = useState(false);
   const ciudad = ciudadOrganismo(conexion.organismoCodigo);
   const desactivada = conexion.estado === 'desactivada';
   const verDetalle = useCallback((archivo: ArchivoParaDetalle, boton: RefObject<HTMLElement | null>) => setDetalle({ archivo, boton }), []);
   const alProcesado = useCallback(() => { setRefrescoHistorial((n) => n + 1); onProcesado(); }, [onProcesado]);
+  const alCambiarExclusion = useCallback(() => setRefrescoExcluidas((n) => n + 1), []);
   const verPestanas = permisos.listarArchivos && permisos.verHistorial;
   const activa: Pestana = pestana === 'archivos' && !permisos.listarArchivos ? 'historial' : pestana === 'historial' && !permisos.verHistorial ? 'archivos' : pestana;
 
@@ -147,7 +150,8 @@ export default function DetalleConexion({
       ]} />
 
       {!desactivada && (
-        <AutomaticoConexion conexion={conexion} puedeGestionar={permisos.gestionar} onActualizada={onActualizada} onNoDisponible={onNoDisponible} />
+        <AutomaticoConexion conexion={conexion} puedeGestionar={permisos.gestionar} puedeVerCarpetas={permisos.listarArchivos}
+          refrescoExcluidas={refresco + refrescoExcluidas} onActualizada={onActualizada} onNoDisponible={onNoDisponible} />
       )}
 
       {!desactivada && (permisos.listarArchivos || permisos.verHistorial) && (
@@ -162,8 +166,10 @@ export default function DetalleConexion({
             {activa === 'archivos' ? 'Archivos' : 'Historial'}
           </h3>
           {activa === 'archivos' ? (
-            <PanelArchivos conexion={conexion} puedeProcesar={permisos.procesar} puedeVerDetalle={permisos.verHistorial} refresco={refresco}
-              onVerDetalle={verDetalle} onAccesoFallido={onAccesoFallido} onNoDisponible={onNoDisponible} onProcesado={alProcesado} />
+            // `key`: otra conexión empieza en su carpeta raíz, sin búsqueda, filtro ni selección de la anterior.
+            <PanelArchivos key={conexion.id} conexion={conexion} puedeProcesar={permisos.procesar} puedeGestionar={permisos.gestionar}
+              puedeVerDetalle={permisos.verHistorial} refresco={refresco} onVerDetalle={verDetalle} onAccesoFallido={onAccesoFallido}
+              onNoDisponible={onNoDisponible} onProcesado={alProcesado} onExclusionCambiada={alCambiarExclusion} />
           ) : (
             <PanelHistorial conexion={conexion} refresco={refresco + refrescoHistorial} onVerDetalle={verDetalle}
               onIrAArchivos={permisos.listarArchivos ? () => setPestana('archivos') : undefined} />

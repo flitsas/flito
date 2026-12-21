@@ -7,7 +7,7 @@ import Paginacion from '../../flit/Paginacion';
 import StatusChip from '../../flit/StatusChip';
 import { FlitEmpty, FlitTable, FlitTh, FlitTr, flitBtnSecondarySm } from '../../flit/flitPageKit';
 import { drivesSecretariasApi } from '../../../lib/drivesSecretariasApi';
-import { ETIQUETA_RESULTADO, TONO_RESULTADO, fechaCorta, resumenHistorial } from '../../../lib/drivesSecretarias';
+import { ETIQUETA_RESULTADO, TONO_RESULTADO, fechaCorta, resumenHistorial, rutaCompletaCarpeta, rutaCortaCarpeta } from '../../../lib/drivesSecretarias';
 import { PanelCargando, PanelError } from './PanelEstado';
 import type { ArchivoParaDetalle } from './ModalDetalleArchivo';
 
@@ -55,7 +55,14 @@ export default function PanelHistorial({ conexion, refresco, onVerDetalle, onIrA
           {carga.items.map((h) => (
             <FlitTr key={h.id}>
               <td className={td} style={{ color: 'var(--color-text-secondary)' }}>{fechaCorta(h.creadoEn)}</td>
-              <td className={`${td} break-all font-semibold`} style={{ color: 'var(--color-text-primary)' }}>{h.nombreArchivo ?? '—'}</td>
+              <td className={`${td} font-semibold`} style={{ color: 'var(--color-text-primary)' }}>
+                <span className="break-all">{h.nombreArchivo ?? '—'}</span>
+                {/* Épica #15149: la carpeta va como segunda línea (sin columna nueva). La corta se ve; el lector oye la completa. */}
+                <span className="block text-xs font-normal" style={{ color: 'var(--color-text-secondary)' }} data-testid="historial-carpeta">
+                  <span aria-hidden="true">{rutaCortaCarpeta(h.carpetaRuta)}</span>
+                  <span className="sr-only">Carpeta: {rutaCompletaCarpeta(h.carpetaRuta)}</span>
+                </span>
+              </td>
               <td className={td}><StatusChip tone={TONO_RESULTADO[h.estado]}>{ETIQUETA_RESULTADO[h.estado]}</StatusChip></td>
               <td className={td} style={{ color: 'var(--color-text-secondary)' }}>{resumenHistorial(h)}</td>
               <td className={`${td} sm:text-right`}><BotonDetalle h={h} onVer={onVerDetalle} /></td>

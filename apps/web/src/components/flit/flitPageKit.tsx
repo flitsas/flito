@@ -50,6 +50,22 @@ function useDesbordaX(ref: RefObject<HTMLElement | null>): boolean {
   return desborda;
 }
 
+/** Igual que `useDesbordaX`, en vertical: solo lo usa la tabla acotada (`altoMax`). */
+function useDesbordaY(ref: RefObject<HTMLElement | null>, activo: boolean): boolean {
+  const [desborda, setDesborda] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !activo) { setDesborda(false); return undefined; }
+    const medir = () => setDesborda(el.scrollHeight > el.clientHeight + 1);
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [ref, activo]);
+  return desborda;
+}
+
 /**
  * Tabla FLIT. El `div` interno desplaza en horizontal, y hasta #11604 no era alcanzable con el
  * teclado: en una tabla de 13 columnas, quien no usa ratón no llegaba a las de la derecha
@@ -94,21 +110,32 @@ function useDesbordaX(ref: RefObject<HTMLElement | null>): boolean {
  * CSS en kit-responsive.css V12). `matriz` la deja en tabla con scroll horizontal también en teléfono:
  * solo para tablas anchas de verdad (reporte de costos, matrices de tarifas, RACI).
  */
-export function FlitTable({ children, label, matriz = false }: { children: ReactNode; label?: string; matriz?: boolean }) {
+export function FlitTable({ children, label, matriz = false, altoMax }: {
+  children: ReactNode; label?: string; matriz?: boolean;
+  /**
+   * Épica #15149: alto máximo de la caja (p. ej. `"min(36rem, 60vh)"`). Solo en modo tabla (≥1024 px): la caja desplaza
+   * en vertical por dentro y el encabezado queda fijo. Debajo de 1024 px la tabla es tarjetas y no lleva scroll interno
+   * (una caja con scroll dentro de una página con scroll es una trampa táctil); el tope lo pone la paginación.
+   */
+  altoMax?: string;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const desborda = useDesbordaX(scrollRef);
+  const desbordaY = useDesbordaY(scrollRef, altoMax !== undefined);
   const tablaRef = useRef<HTMLTableElement>(null);
   useRotulosDeColumna(tablaRef, !matriz);
   return (
     <div
-      className="kit-tabla-flit relative overflow-hidden"
+      className={`kit-tabla-flit relative overflow-hidden${altoMax ? ' kit-tabla-flit--acotada' : ''}`}
       data-kit="tabla"
       data-modo-kit={matriz ? 'matriz' : 'tarjetas-auto'}
     >
       <div
         ref={scrollRef}
-        className="flit-focus-inset overflow-x-auto"
-        tabIndex={desborda ? 0 : undefined}
+        className="kit-tabla-flit__scroll flit-focus-inset overflow-x-auto"
+        style={altoMax ? ({ '--kit-tabla-alto-max': altoMax } as CSSProperties) : undefined}
+        // Una región que desplaza (en X o, acotada, en Y) tiene que poder recorrerse con el teclado.
+        tabIndex={desborda || desbordaY ? 0 : undefined}
         role={label ? 'region' : undefined}
         aria-label={label}
       >

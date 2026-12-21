@@ -4,19 +4,27 @@
 import { useEffect, useId, useState } from 'react';
 import {
   DRIVE_AUTO_HORA_DEFECTO, DRIVE_AUTO_INTERVALO_MAX, DRIVE_AUTO_INTERVALO_MIN, type AutomaticoDriveBody, type DriveAutoModo, type DriveConexionDto,
+  type RespuestaCarpetasExcluidasDrive,
 } from '@operaciones/shared-types';
 import FlitSwitch from '../../flit/FlitSwitch';
 import GradientButton from '../../flit/GradientButton';
 import { FlitField, flitInp } from '../../flit/flitPageKit';
 import { toastError, toastOk } from '../../flit/ToastFlito';
 import { drivesSecretariasApi } from '../../../lib/drivesSecretariasApi';
-import { HORAS_DEL_DIA, errorDeIntervalo, esNoDisponible, textoHora } from '../../../lib/drivesSecretarias';
+import { HORAS_DEL_DIA, errorDeIntervalo, esNoDisponible, resumenExcluidas, textoHora } from '../../../lib/drivesSecretarias';
 
 const secundario = { color: 'var(--color-text-secondary)' } as const;
 const INTERVALO_DEFECTO = 60;
 
-export default function AutomaticoConexion({ conexion, puedeGestionar, onActualizada, onNoDisponible }: {
-  conexion: DriveConexionDto; puedeGestionar: boolean; onActualizada: (c: DriveConexionDto) => void; onNoDisponible: () => void;
+type Excluidas = { fase: 'cargando' } | { fase: 'error' } | { fase: 'lista'; datos: RespuestaCarpetasExcluidasDrive };
+
+export default function AutomaticoConexion({ conexion, puedeGestionar, puedeVerCarpetas, refrescoExcluidas, onActualizada, onNoDisponible }: {
+  conexion: DriveConexionDto; puedeGestionar: boolean;
+  /** Ver las subcarpetas excluidas exige poder listar archivos; sin ese permiso no se pide ni se pinta «No lee: …». */
+  puedeVerCarpetas: boolean;
+  /** Sube cuando una subcarpeta entra o sale del automático (o se pide actualizar). */
+  refrescoExcluidas: number;
+  onActualizada: (c: DriveConexionDto) => void; onNoDisponible: () => void;
 }) {
   const base = useId();
   const pausada = conexion.estado === 'pausada';
@@ -26,6 +34,19 @@ export default function AutomaticoConexion({ conexion, puedeGestionar, onActuali
   const [errIntervalo, setErrIntervalo] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [anuncio, setAnuncio] = useState('');
+  const [excluidas, setExcluidas] = useState<Excluidas>({ fase: 'cargando' });
+  const [nonceExcluidas, setNonceExcluidas] = useState(0);
+
+  // Épica #15149 (decisión 8): una exclusión a nivel 2 no queda invisible desde la raíz.
+  useEffect(() => {
+    if (!puedeVerCarpetas) return undefined;
+    let vivo = true;
+    drivesSecretariasApi.carpetasExcluidas(conexion.id)
+      .then((r) => { if (vivo) setExcluidas({ fase: 'lista', datos: r }); })
+      .catch(() => { if (vivo) setExcluidas({ fase: 'error' }); });
+    return () => { vivo = false; };
+  }, [conexion.id, puedeVerCarpetas, refrescoExcluidas, nonceExcluidas]);
+  const resumen = excluidas.fase === 'lista' ? resumenExcluidas(excluidas.datos.carpetas, excluidas.datos.total) : null;
 
   // Cambió la conexión elegida (o el servidor devolvió otra versión): el borrador vuelve a lo guardado.
   useEffect(() => {
@@ -89,9 +110,20 @@ export default function AutomaticoConexion({ conexion, puedeGestionar, onActuali
           : !puedeGestionar
             ? 'Tu usuario puede ver el automático pero no cambiarlo.'
             : conexion.autoArrancado
-              ? 'Solo se procesan los PDF nuevos de la carpeta.'
-              : 'Al encenderlo por primera vez, lo que ya está en la carpeta se marca como visto y solo se procesará lo nuevo.'}
+              ? 'Lee la carpeta raíz y hasta 2 niveles de subcarpetas, salvo las que excluyas. Solo procesa los PDF nuevos.'
+              : 'Lee la carpeta raíz y hasta 2 niveles de subcarpetas. Al encenderlo por primera vez, lo que ya está ahí se marca como visto y solo se procesará lo nuevo.'}
       </p>
+      {puedeVerCarpetas && resumen && (
+        <p className="m-0 text-xs" style={secundario} data-testid="automatico-no-lee">
+          {resumen.tipo === 'rutas' ? <><b className="font-semibold">No lee:</b> {resumen.texto}</> : resumen.texto}
+        </p>
+      )}
+      {puedeVerCarpetas && excluidas.fase === 'error' && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 text-xs" style={secundario}>
+          No se pudo saber qué subcarpetas no lee.
+          <GradientButton variant="ghost" size="sm" onClick={() => { setExcluidas({ fase: 'cargando' }); setNonceExcluidas((n) => n + 1); }}>Reintentar</GradientButton>
+        </p>
+      )}
 
       {conexion.automatico && puedeGestionar && !pausada && (
         <div className="flex flex-col gap-3">
