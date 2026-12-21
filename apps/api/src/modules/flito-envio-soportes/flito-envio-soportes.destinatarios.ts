@@ -1,6 +1,6 @@
-// Épica #14712 (ADR-0060 + delta D2) — resolución Para/CC por fila de config. Orígenes combinables: cada origen
-// (comprador principal, correos de la compañía, texto libre) va a Para o a CC según la config. Función pura (tests P1);
-// la carga desde BD vive en el motor.
+// Épica #14712 (ADR-0060 + delta D2) + Bug #15200 — resolución Para/CC por fila de config. Orígenes combinables:
+// comprador, compañía, libre y organismo (correos OT del catálogo). Función pura (tests P1); la carga desde BD vive
+// en el motor.
 import { isValidEmail } from '../../services/email.js';
 import type {
   DestinatarioEnvioSoportes, OrigenDestinatarioEnvioSoportes,
@@ -17,6 +17,11 @@ export interface FuentesDestinatariosEnvio {
   /** `compradorPrincipal.correo` (orden 0) — NO `correo_gestor`. */
   correoComprador: string | null;
   correosCompania: readonly string[];
+  /**
+   * Correos de organismos de tránsito (`organismos_transito_config.correo_envio_soportes`) ya filtrados:
+   * null/inválidos omitidos en la carga. Bug #15200.
+   */
+  correosOrganismos?: readonly string[];
 }
 
 export interface DestinatariosResueltos {
@@ -29,7 +34,7 @@ const normalizar = (email: string): string => email.trim().toLowerCase();
 
 /**
  * Para primero y luego CC; un correo repetido se queda con el primer rol que lo pidió, así que si choca gana Para.
- * Correos inválidos se omiten (no fallan aquí: el motor mira `para.length`).
+ * Correos inválidos se omiten (no fallan aquí: el motor mira `para.length`). OT sin correo no aporta (no bloquea).
  */
 export function resolverDestinatarios(
   config: ConfigDestinatariosEnvio,
@@ -46,7 +51,8 @@ export function resolverDestinatarios(
     for (const origen of origenes) {
       if (origen === 'comprador') poner(fuentes.correoComprador, 'comprador', rol);
       else if (origen === 'compania') for (const c of fuentes.correosCompania) poner(c, 'compania', rol);
-      else for (const c of libres) poner(c, 'libre', rol);
+      else if (origen === 'libre') for (const c of libres) poner(c, 'libre', rol);
+      else if (origen === 'organismo') for (const c of fuentes.correosOrganismos ?? []) poner(c, 'organismo', rol);
     }
   };
   volcar(config.paraOrigenes, config.paraLibres, 'para');

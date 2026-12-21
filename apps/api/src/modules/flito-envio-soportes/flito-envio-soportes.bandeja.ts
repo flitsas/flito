@@ -1,5 +1,5 @@
 // Épica #14712 (bloque 4) + Bug #15151 — bandeja de envíos (UX §2): un trámite por fila de las compañías con
-// config abierta. Los estados de soporte son del CATÁLOGO completo (presentes), no de `c.tipos_soporte`: la
+// config abierta (N programaciones plegadas, Bug #15200). Los estados de soporte son del CATÁLOGO completo (presentes), no de `c.tipos_soporte`: la
 // config solo manda el automático; el manual elige ≥1 tipo presente. Filtros en el body (placa / ID FLIT no van
 // en la query, AGENTS.md §14). Sin correos en la respuesta: del comprador solo el booleano «sin correo».
 //
@@ -30,6 +30,22 @@ export function patronContiene(texto: string): string {
   return `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
+/**
+ * Bug #15200 — las N programaciones abiertas de la compañía plegadas en UNA fila (un JOIN directo repetiría cada
+ * trámite N veces): estado `activa` si alguna lo está, si no `en_prueba`, si no `pausada`; `pide_comprador` si alguna
+ * lo lleva en Para o CC. `HAVING` deja fuera a las compañías sin ninguna abierta.
+ */
+const configsPlegadasSql = (): SQL => sql`
+        JOIN LATERAL (
+          SELECT CASE WHEN bool_or(cfg.estado = 'activa') THEN 'activa'
+                      WHEN bool_or(cfg.estado = 'en_prueba') THEN 'en_prueba'
+                      ELSE 'pausada' END AS estado,
+                 bool_or('comprador' = ANY(cfg.para_origenes) OR 'comprador' = ANY(cfg.cc_origenes)) AS pide_comprador
+            FROM flito_envio_soportes_config cfg
+           WHERE cfg.compania_id = t.compania_id AND cfg.vigente_hasta IS NULL
+          HAVING count(*) > 0
+        ) c ON true`;
+
 /** CTE `seg`: una fila por trámite con sus estados y su segmento, con los filtros que no son de segmento. */
 export function sentenciaBaseBandeja(f: Omit<BodyBuscarBandeja, 'pagina' | 'tamano' | 'segmento'>): SQL {
   const estados = estadosSoporteCatalogoSql()
@@ -51,14 +67,14 @@ export function sentenciaBaseBandeja(f: Omit<BodyBuscarBandeja, 'pagina' | 'tama
              ${sql.join(estados, sql`, `)},
              ${listoManualSql()} AS listo,
              ${firmaPresentesSql()} AS firma,
-             (('comprador' = ANY(c.para_origenes) OR 'comprador' = ANY(c.cc_origenes))
+             (c.pide_comprador
                AND (cpr.correo IS NULL OR position('@' IN cpr.correo) = 0)) AS sin_correo_comprador,
              oc.created_at AS en_cola_desde, oc.proximo_intento_en,
              ur.created_at AS ue_fecha, ur.resultado AS ue_resultado, ur.origen AS ue_origen, ur.modo AS ue_modo,
              ur.codigo AS ue_codigo, ur.solicitado_por AS ue_por_id, up.name AS ue_por_nombre,
              ur.reemplazo AS ue_reemplazo
         FROM flito_tramites t
-        JOIN flito_envio_soportes_config c ON c.compania_id = t.compania_id AND c.vigente_hasta IS NULL
+        ${configsPlegadasSql()}
         JOIN clients cl ON cl.id = t.compania_id${lateralesSoportesCatalogo()}
         LEFT JOIN LATERAL (
           SELECT cp.correo FROM flito_compradores cp WHERE cp.tramite_id = t.id ORDER BY cp.orden, cp.id LIMIT 1

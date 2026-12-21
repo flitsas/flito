@@ -5,18 +5,21 @@
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type {
   CampoConfigEnvioSoportes, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
-  ConfigEnvioSoportesDto, EstadoConfigEnvioSoportes, HistorialConfigEnvioSoportesRespuesta, PersonaRefEnvioSoportes,
+  ConfigEnvioSoportesDto, EliminarProgramacionEnvioSoportesRespuesta, EstadoConfigEnvioSoportes,
+  HistorialConfigEnvioSoportesRespuesta, PersonaRefEnvioSoportes,
   UsuarioPruebaEnvioSoportes, UsuariosPruebaEnvioSoportesRespuesta,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { clients, flitoEnvioSoportesConfig, users } from '../../db/schema.js';
+import { clients, organismosTransitoConfig, users } from '../../db/schema.js';
 import {
-  configAbierta, fijarConfigEnvioSoportes, historialConfig, horasDeConfig, tiposDeConfig,
+  configAbiertaPorId, configsAbiertas, eliminarProgramacionEnvioSoportes, fijarConfigEnvioSoportes, historialConfig,
+  horasDeConfig, tiposDeConfig,
   type ConfigEnvioSoportes, type DatosConfigEnvioSoportes,
 } from './flito-envio-soportes.config.js';
+import { filasDe } from './flito-envio-soportes.elegibilidad.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
 import { proximoSlotBogota } from './flito-envio-soportes.horas.js';
-import type { BodyGuardarConfig } from './flito-envio-soportes.esquemas.js';
+import type { BodyCrearProgramacion, BodyGuardarConfig } from './flito-envio-soportes.esquemas.js';
 
 /** Tope del selector de compañías (UX §3.2: la lista filtra en el cliente). Clientes vigentes y activos. */
 export const MAX_COMPANIAS_SELECTOR_ENVIO_SOPORTES = 500;
@@ -42,7 +45,9 @@ export function aConfigDto(c: ConfigEnvioSoportes, gente: Map<number, PersonaCon
     ? { id: prueba.id, nombre: prueba.nombre, correo: prueba.correo ?? '' } : null;
   return {
     id: c.id,
+    lineaId: c.lineaId,
     companiaId: c.companiaId,
+    nombre: c.nombre ?? null,
     estado: c.estado,
     tiposSoporte: tiposDeConfig(c),
     horas: [...horasDeConfig(c)].sort((a, b) => a - b),
@@ -50,6 +55,7 @@ export function aConfigDto(c: ConfigEnvioSoportes, gente: Map<number, PersonaCon
     ccOrigenes: [...(c.ccOrigenes ?? [])],
     paraLibres: [...(c.paraLibres ?? [])],
     ccLibres: [...(c.ccLibres ?? [])],
+    organismosCodigos: [...(c.organismosCodigos ?? [])],
     asuntoPlantilla: c.asuntoPlantilla,
     empaquetadoManualDefecto: c.empaquetadoManualDefecto ?? 'un_correo_por_tramite',
     usuarioPrueba,
@@ -58,6 +64,7 @@ export function aConfigDto(c: ConfigEnvioSoportes, gente: Map<number, PersonaCon
     vigenteHasta: iso(c.vigenteHasta),
     fijadoPor: ref(c.fijadoPorId != null ? gente.get(c.fijadoPorId) : undefined),
     cerradoPor: ref(c.cerradoPorId != null ? gente.get(c.cerradoPorId) : undefined),
+    motivoCierre: c.motivoCierre ?? null,
   };
 }
 
@@ -68,21 +75,31 @@ async function compania(companiaId: number): Promise<{ id: number; nombre: strin
   return { id: c.id, nombre: c.nombre, correos: c.correos ?? [] };
 }
 
-/** Próximo envío automático: solo con la config en marcha (activa | en_prueba). */
-export function proximoEnvio(c: Pick<ConfigEnvioSoportes, 'estado' | 'horas'> | null, ahora: Date): string | null {
-  if (!c || c.estado === 'pausada') return null;
-  return proximoSlotBogota(horasDeConfig(c), ahora).toISOString();
+/** Próximo slot entre programaciones en marcha (activa | en_prueba); el más cercano. */
+export function proximoEnvio(
+  configs: readonly Pick<ConfigEnvioSoportes, 'estado' | 'horas'>[],
+  ahora: Date,
+): string | null {
+  let mejor: Date | null = null;
+  for (const c of configs) {
+    if (c.estado === 'pausada') continue;
+    const p = proximoSlotBogota(horasDeConfig(c), ahora);
+    if (!mejor || p < mejor) mejor = p;
+  }
+  return mejor ? mejor.toISOString() : null;
 }
 
 export async function leerConfigCompania(companiaId: number, ahora: Date = new Date()): Promise<ConfigCompaniaEnvioSoportesRespuesta> {
   const cia = await compania(companiaId);
-  const vigente = await configAbierta(companiaId);
-  const gente = vigente ? await personas([vigente.usuarioPruebaId, vigente.fijadoPorId, vigente.cerradoPorId]) : new Map();
+  const abiertas = await configsAbiertas(companiaId);
+  const gente = await personas(abiertas.flatMap((c) => [c.usuarioPruebaId, c.fijadoPorId, c.cerradoPorId]));
+  const programaciones = abiertas.map((c) => aConfigDto(c, gente));
   return {
     compania: { id: cia.id, nombre: cia.nombre },
     correosCompania: cia.correos,
-    vigente: vigente ? aConfigDto(vigente, gente) : null,
-    proximoEnvio: proximoEnvio(vigente, ahora),
+    vigente: programaciones[0] ?? null,
+    programaciones,
+    proximoEnvio: proximoEnvio(abiertas, ahora),
   };
 }
 
@@ -100,7 +117,7 @@ async function validarUsuarioPrueba(id: number | null): Promise<void> {
 }
 
 /** Datos de la versión a partir del body (sin `versionBaseId`): horas ascendentes, el resto tal cual. */
-export function datosDesdeBody(b: BodyGuardarConfig): DatosConfigEnvioSoportes {
+export function datosDesdeBody(b: BodyGuardarConfig | BodyCrearProgramacion): DatosConfigEnvioSoportes {
   return {
     estado: b.estado,
     tiposSoporte: [...b.tiposSoporte],
@@ -109,6 +126,8 @@ export function datosDesdeBody(b: BodyGuardarConfig): DatosConfigEnvioSoportes {
     ccOrigenes: [...b.ccOrigenes],
     paraLibres: [...b.paraLibres],
     ccLibres: [...b.ccLibres],
+    organismosCodigos: b.organismosCodigos ? [...b.organismosCodigos] : undefined,
+    nombre: b.nombre !== undefined ? b.nombre : undefined,
     asuntoPlantilla: b.asuntoPlantilla,
     empaquetadoManualDefecto: b.empaquetadoManualDefecto ?? 'un_correo_por_tramite',
     usuarioPruebaId: b.usuarioPruebaId,
@@ -125,14 +144,38 @@ export function validarOrigenCompania(datos: Pick<DatosConfigEnvioSoportes, 'par
   }
 }
 
-/** PUT — guarda una versión NUEVA (cierra la vigente). Nueva = `en_prueba` (A2). 409 si otro guardó antes. */
+/** Los códigos OT de la programación deben existir en el catálogo (correo opcional: OT sin correo no bloquea). */
+export async function validarOrganismosCodigos(codigos: readonly string[] | undefined): Promise<void> {
+  if (!codigos || codigos.length === 0) return;
+  const filas = await db.select({ codigo: organismosTransitoConfig.codigo })
+    .from(organismosTransitoConfig).where(inArray(organismosTransitoConfig.codigo, [...codigos]));
+  const ok = new Set(filas.map((f) => f.codigo));
+  const faltan = codigos.filter((c) => !ok.has(c));
+  if (faltan.length > 0) {
+    throw new FlitoEnvioSoportesError(
+      `Organismo(s) de tránsito no encontrado(s): ${faltan.join(', ')}`,
+      'DATOS_INVALIDOS', 422,
+    );
+  }
+}
+
+async function prepararYValidar(
+  companiaId: number,
+  body: BodyGuardarConfig | BodyCrearProgramacion,
+): Promise<{ cia: { id: number; nombre: string; correos: string[] }; datos: DatosConfigEnvioSoportes }> {
+  const cia = await compania(companiaId);
+  const datos = datosDesdeBody(body);
+  validarOrigenCompania(datos, cia.correos);
+  await validarUsuarioPrueba(body.usuarioPruebaId);
+  await validarOrganismosCodigos(datos.organismosCodigos ?? body.organismosCodigos);
+  return { cia, datos };
+}
+
+/** PUT /config/:companiaId — compat: edita la única abierta (o alta si no hay). Con N abiertas → 422. */
 export async function guardarConfigCompania(entrada: {
   companiaId: number; body: BodyGuardarConfig; userId: number; ahora?: Date;
 }): Promise<ConfigCompaniaEnvioSoportesRespuesta> {
-  const cia = await compania(entrada.companiaId);
-  const datos = datosDesdeBody(entrada.body);
-  validarOrigenCompania(datos, cia.correos);
-  await validarUsuarioPrueba(entrada.body.usuarioPruebaId);
+  const { datos } = await prepararYValidar(entrada.companiaId, entrada.body);
   await fijarConfigEnvioSoportes({
     companiaId: entrada.companiaId, datos, userId: entrada.userId, ahora: entrada.ahora,
     versionBaseId: entrada.body.versionBaseId,
@@ -140,22 +183,45 @@ export async function guardarConfigCompania(entrada: {
   return leerConfigCompania(entrada.companiaId, entrada.ahora);
 }
 
+/** POST /config/:companiaId/programaciones — alta de línea (A2 `en_prueba`). */
+export async function crearProgramacionCompania(entrada: {
+  companiaId: number; body: BodyCrearProgramacion; userId: number; ahora?: Date;
+}): Promise<ConfigCompaniaEnvioSoportesRespuesta> {
+  const { datos } = await prepararYValidar(entrada.companiaId, entrada.body);
+  await fijarConfigEnvioSoportes({
+    companiaId: entrada.companiaId, datos, userId: entrada.userId, ahora: entrada.ahora, altaLinea: true,
+  });
+  return leerConfigCompania(entrada.companiaId, entrada.ahora);
+}
+
+/** PUT /config/:companiaId/programaciones/:configId — edita esa línea (hermanas intactas). */
+export async function guardarProgramacionCompania(entrada: {
+  companiaId: number; configId: string; body: BodyGuardarConfig; userId: number; ahora?: Date;
+}): Promise<ConfigCompaniaEnvioSoportesRespuesta> {
+  const { datos } = await prepararYValidar(entrada.companiaId, entrada.body);
+  await fijarConfigEnvioSoportes({
+    companiaId: entrada.companiaId, datos, userId: entrada.userId, ahora: entrada.ahora,
+    configId: entrada.configId,
+    versionBaseId: entrada.body.versionBaseId ?? entrada.configId,
+  });
+  return leerConfigCompania(entrada.companiaId, entrada.ahora);
+}
+
 /**
- * POST /estado — pausar, poner en prueba o activar: versión nueva con el resto igual a la vigente. `elegible_desde`
- * lo decide `resolverVersionConfig` (solo se mueve en la primera activación tras la prueba). Pedir el estado que ya
- * tiene no escribe (idempotente).
+ * POST /estado — pausar / prueba / activar anclado a `versionBaseId` (abierta de la línea).
+ * Idempotente si ya tiene ese estado.
  */
 export async function cambiarEstadoConfig(entrada: {
   companiaId: number; versionBaseId: string; estado: EstadoConfigEnvioSoportes; userId: number; ahora?: Date;
 }): Promise<ConfigCompaniaEnvioSoportesRespuesta> {
-  const abierta = await configAbierta(entrada.companiaId);
-  if (!abierta) throw new FlitoEnvioSoportesError('La compañía no tiene configuración de envío', 'no_encontrado', 404);
-  if (abierta.id !== entrada.versionBaseId) {
-    throw new FlitoEnvioSoportesError('Alguien guardó otra versión de esta configuración mientras editabas', 'conflicto', 409);
+  const abierta = await configAbiertaPorId(entrada.versionBaseId);
+  if (!abierta || abierta.companiaId !== entrada.companiaId) {
+    throw new FlitoEnvioSoportesError('Programación no encontrada', 'no_encontrado', 404);
   }
   if (abierta.estado !== entrada.estado) {
     await fijarConfigEnvioSoportes({
-      companiaId: entrada.companiaId, userId: entrada.userId, ahora: entrada.ahora, versionBaseId: entrada.versionBaseId,
+      companiaId: entrada.companiaId, userId: entrada.userId, ahora: entrada.ahora,
+      configId: abierta.id, versionBaseId: entrada.versionBaseId,
       datos: {
         estado: entrada.estado,
         tiposSoporte: abierta.tiposSoporte,
@@ -164,6 +230,8 @@ export async function cambiarEstadoConfig(entrada: {
         ccOrigenes: abierta.ccOrigenes,
         paraLibres: abierta.paraLibres,
         ccLibres: abierta.ccLibres,
+        organismosCodigos: abierta.organismosCodigos,
+        nombre: abierta.nombre,
         asuntoPlantilla: abierta.asuntoPlantilla,
         empaquetadoManualDefecto: abierta.empaquetadoManualDefecto,
         usuarioPruebaId: abierta.usuarioPruebaId,
@@ -171,6 +239,19 @@ export async function cambiarEstadoConfig(entrada: {
     });
   }
   return leerConfigCompania(entrada.companiaId, entrada.ahora);
+}
+
+/**
+ * POST /config/:companiaId/programaciones/:configId/eliminar — cierra la línea sin sucesora y cancela su cola.
+ * Devuelve la config de la compañía ya sin ella + cuántos correos en cola se cancelaron.
+ */
+export async function eliminarProgramacionCompania(entrada: {
+  companiaId: number; configId: string; versionBaseId: string; userId: number; ahora?: Date;
+}): Promise<EliminarProgramacionEnvioSoportesRespuesta & { lineaId: string; cerradaId: string }> {
+  await compania(entrada.companiaId);
+  const r = await eliminarProgramacionEnvioSoportes(entrada);
+  const config = await leerConfigCompania(entrada.companiaId, entrada.ahora);
+  return { ...config, correosCancelados: r.correosCancelados, lineaId: r.lineaId, cerradaId: r.cerradaId };
 }
 
 const mismoConjunto = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined): boolean => {
@@ -192,14 +273,20 @@ export function camposCambiados(previa: ConfigEnvioSoportes, actual: ConfigEnvio
     cambios.push('empaquetadoManualDefecto');
   }
   if ((previa.usuarioPruebaId ?? null) !== (actual.usuarioPruebaId ?? null)) cambios.push('usuarioPrueba');
+  if ((previa.nombre ?? null) !== (actual.nombre ?? null)) cambios.push('nombre');
+  if (!mismoConjunto(previa.organismosCodigos ?? [], actual.organismosCodigos ?? [])) cambios.push('organismos');
   return cambios;
 }
 
-/** Historial: de la más reciente a la más vieja; pide una de más para el «qué cambió» de la última devuelta. */
-export async function historialConfigCompania(companiaId: number, limite = 50): Promise<HistorialConfigEnvioSoportesRespuesta> {
+/** Historial: de la más reciente a la más vieja; opcional `lineaId`. */
+export async function historialConfigCompania(
+  companiaId: number,
+  limite = 50,
+  lineaId?: string,
+): Promise<HistorialConfigEnvioSoportesRespuesta> {
   await compania(companiaId);
   const tope = Math.min(Math.max(limite, 1), 100);
-  const filas = await historialConfig(companiaId, tope + 1);
+  const filas = await historialConfig(companiaId, tope + 1, lineaId);
   const gente = await personas(filas.flatMap((f) => [f.usuarioPruebaId, f.fijadoPorId, f.cerradoPorId]));
   return {
     versiones: filas.slice(0, tope).map((f, i) => {
@@ -209,16 +296,23 @@ export async function historialConfigCompania(companiaId: number, limite = 50): 
   };
 }
 
-/** Selector de compañías (UX §3.2): clientes vigentes y activos + estado de su config abierta. Sin PII. */
+/**
+ * Selector de compañías (UX §3.2): una fila por cliente. Con N programaciones abiertas, el `estado` es el de la
+ * abierta más reciente (DISTINCT ON). Sin PII.
+ */
 export async function listarCompaniasConfig(): Promise<CompaniasConfigEnvioSoportesRespuesta> {
-  const filas = await db.select({ id: clients.id, nombre: clients.name, estado: flitoEnvioSoportesConfig.estado })
-    .from(clients)
-    .leftJoin(flitoEnvioSoportesConfig, and(
-      eq(flitoEnvioSoportesConfig.companiaId, clients.id), isNull(flitoEnvioSoportesConfig.vigenteHasta)))
-    .where(and(isNull(clients.deletedAt), eq(clients.active, true)))
-    .orderBy(asc(clients.name), asc(clients.id))
-    .limit(MAX_COMPANIAS_SELECTOR_ENVIO_SOPORTES);
-  const companias = filas.map((f) => ({ id: f.id, nombre: f.nombre, estado: f.estado ?? null }));
+  const filas = filasDe(await db.execute(sql`
+    SELECT c.id, c.name AS nombre,
+           (SELECT cfg.estado FROM flito_envio_soportes_config cfg
+             WHERE cfg.compania_id = c.id AND cfg.vigente_hasta IS NULL
+             ORDER BY cfg.vigente_desde DESC LIMIT 1) AS estado
+      FROM clients c
+     WHERE c.deleted_at IS NULL AND c.active = true
+     ORDER BY c.name ASC, c.id ASC
+     LIMIT ${MAX_COMPANIAS_SELECTOR_ENVIO_SOPORTES}`));
+  const companias = filas.map((f) => ({
+    id: Number(f.id), nombre: String(f.nombre), estado: (f.estado as EstadoConfigEnvioSoportes | null) ?? null,
+  }));
   const configuradas = companias.filter((c) => c.estado !== null).length;
   return {
     companias,

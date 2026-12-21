@@ -20,6 +20,8 @@ export interface OrganismoConfigDto {
   /** Presente si hay logo subido a MinIO (la UI muestra «quitar»). */
   logoStorageKey: string | null;
   activo: boolean;
+  /** Bug #15200: correo para envío de soportes (origen organismo). Null = sin correo. */
+  correoEnvioSoportes: string | null;
   userCount: number;
   updatedAt: string | null;
 }
@@ -34,10 +36,12 @@ function mergeRow(catalog: OrganismoTransito, row?: {
   logoUrl: string | null;
   logoStorageKey: string | null;
   activo: boolean;
+  correoEnvioSoportes?: string | null;
   updatedAt: Date;
 } | null, userCount = 0): OrganismoConfigDto {
   const storageKey = row?.logoStorageKey ?? null;
   const externo = row?.logoUrl ?? null;
+  const correo = row?.correoEnvioSoportes?.trim() || null;
   return {
     codigo: catalog.codigo,
     nombre: catalog.nombre,
@@ -48,6 +52,7 @@ function mergeRow(catalog: OrganismoTransito, row?: {
     logoUrlExterno: externo,
     logoStorageKey: storageKey,
     activo: row?.activo ?? true,
+    correoEnvioSoportes: correo,
     userCount,
     updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
   };
@@ -102,7 +107,13 @@ export async function getOrganismoConfig(codigo: string): Promise<OrganismoConfi
 
 export async function upsertOrganismoConfig(
   codigo: string,
-  data: { alias?: string | null; logoUrl?: string | null; activo?: boolean },
+  data: {
+    alias?: string | null;
+    logoUrl?: string | null;
+    activo?: boolean;
+    /** `null` o vacío borra el correo. Omitido = no tocar. */
+    correoEnvioSoportes?: string | null;
+  },
 ): Promise<OrganismoConfigDto | null> {
   if (!isKnownOrganismoCodigo(codigo)) return null;
 
@@ -110,11 +121,15 @@ export async function upsertOrganismoConfig(
     alias?: string | null;
     logoUrl?: string | null;
     activo?: boolean;
+    correoEnvioSoportes?: string | null;
     updatedAt: Date;
   } = { updatedAt: new Date() };
   if (data.alias !== undefined) patch.alias = data.alias?.trim() || null;
   if (data.logoUrl !== undefined) patch.logoUrl = data.logoUrl?.trim() || null;
   if (data.activo !== undefined) patch.activo = data.activo;
+  if (data.correoEnvioSoportes !== undefined) {
+    patch.correoEnvioSoportes = data.correoEnvioSoportes?.trim() || null;
+  }
 
   await db.insert(organismosTransitoConfig)
     .values({
@@ -122,6 +137,7 @@ export async function upsertOrganismoConfig(
       alias: patch.alias ?? null,
       logoUrl: patch.logoUrl ?? null,
       activo: patch.activo ?? true,
+      correoEnvioSoportes: patch.correoEnvioSoportes ?? null,
       updatedAt: patch.updatedAt,
     })
     .onConflictDoUpdate({

@@ -35,9 +35,11 @@ vi.mock('../../src/db/client.js', () => ({
   getPoolStats: vi.fn(),
 }));
 const configAbiertaMock = vi.fn();
+const configAbiertaPorIdMock = vi.fn();
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js', async (orig) => ({
   ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js')>()),
   configAbierta: (...a: unknown[]) => configAbiertaMock(...a),
+  configAbiertaPorId: (...a: unknown[]) => configAbiertaPorIdMock(...a),
 }));
 const soportesDeTramiteMock = vi.fn();
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.elegibilidad.js', async (orig) => ({
@@ -80,9 +82,10 @@ const motor = await import('../../src/modules/flito-envio-soportes/flito-envio-s
 
 const TRAMITE = '11111111-1111-4111-8111-111111111111';
 const config = (over: Record<string, unknown> = {}) => ({
-  id: 'cfg-1', companiaId: 7, estado: 'activa', tiposSoporte: ['soat'], horas: [8, 14],
-  paraOrigenes: ['comprador'], ccOrigenes: [], paraLibres: [], ccLibres: [], usuarioPruebaId: 9,
-  asuntoPlantilla: 'Soportes {placa}', elegibleDesde: new Date('2026-12-01T00:00:00Z'), ...over,
+  id: 'cfg-1', lineaId: 'cfg-1', companiaId: 7, estado: 'activa', tiposSoporte: ['soat'], horas: [8, 14],
+  paraOrigenes: ['comprador'], ccOrigenes: [], paraLibres: [], ccLibres: [], organismosCodigos: [],
+  usuarioPruebaId: 9, asuntoPlantilla: 'Soportes {placa}',
+  elegibleDesde: new Date('2026-12-01T00:00:00Z'), ...over,
 });
 const tramite = (tamanoBytes = 1000) => ({
   tramiteId: TRAMITE, companiaId: 7, placa: 'ABC123', idFlit: 'FL2-0042', tipoTramite: 'Traspaso', compania: 'Demo S.A.S.',
@@ -91,7 +94,8 @@ const tramite = (tamanoBytes = 1000) => ({
   }]]),
 });
 const fila = (over: Record<string, unknown> = {}) => ({
-  id: 'o1', tramiteId: TRAMITE, companiaId: 7, origenCola: 'automatico' as const, firmaSoportes: 'f', intentos: 0, version: 2,
+  id: 'o1', tramiteId: TRAMITE, companiaId: 7, configId: 'cfg-1', origenCola: 'automatico' as const,
+  firmaSoportes: 'f', intentos: 0, version: 2,
   solicitadoPorId: null, tiposSoporte: null, destinatariosOverride: null, tramitesAgrupados: null, ...over,
 });
 const AHORA = new Date('2026-12-10T13:30:00Z'); // 08:30 Bogotá
@@ -105,7 +109,9 @@ beforeEach(() => {
   fromMock.mockReturnValue('soportes@flit.co');
   habilitadoMock.mockResolvedValue(true);
   smtpMock.mockReturnValue(true);
-  configAbiertaMock.mockResolvedValue(config());
+  const cfg = config();
+  configAbiertaMock.mockResolvedValue(cfg);
+  configAbiertaPorIdMock.mockResolvedValue(cfg);
   soportesDeTramiteMock.mockResolvedValue(tramite());
   sendEmailMock.mockResolvedValue({ ok: true, messageId: 'm-1' });
 });
@@ -165,6 +171,7 @@ describe('envío real', () => {
   });
   it('asunto: el motor pasa placa, ID FLIT, compañía y tipo de trámite del trámite que envía (misma lectura, sin N+1)', async () => {
     configAbiertaMock.mockResolvedValue(config({ asuntoPlantilla: '{compania} | {tipoTramite} {tramite} | {placa}' }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ asuntoPlantilla: '{compania} | {tipoTramite} {tramite} | {placa}' }));
     selectQueue.push([{ correo: 'comprador@x.co' }]);
     await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
     expect(sendEmailMock.mock.calls[0][0].subject).toBe('Demo S.A.S. | Traspaso FL2-0042 | ABC123 - 10/12/2026');
@@ -199,6 +206,7 @@ describe('envío real', () => {
   });
   it('config pausada entre la toma y el envío → la fila queda pendiente sin gastar intento', async () => {
     configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ estado: 'pausada' }));
     expect((await motor.procesarFilaEnvioSoportes(fila({ intentos: 2 }), 'soportes@flit.co', AHORA)).codigo).toBe('config_pausada');
     expect(sets.at(-1)).not.toHaveProperty('estado');
     expect(sets.at(-1)).not.toHaveProperty('intentos');
@@ -209,9 +217,11 @@ describe('bloque 5 — reenvío manual: Para/CC ACTUALES y mismo camino de regis
   it('fila de reenvío: no la frena la idempotencia por firma y sale a los destinatarios de la config abierta AL ENVIAR', async () => {
     executeMock.mockResolvedValue([{ si: 1 }]); // ya hubo un envío real con esta misma firma
     // La config cambió después del primer envío: ahora Para = otro correo libre y CC = correos de la compañía.
-    configAbiertaMock.mockResolvedValue(config({
+    const cfgReenvio = config({
       paraOrigenes: ['libre'], paraLibres: ['nuevo@x.co'], ccOrigenes: ['compania'],
-    }));
+    });
+    configAbiertaMock.mockResolvedValue(cfgReenvio);
+    configAbiertaPorIdMock.mockResolvedValue(cfgReenvio);
     selectQueue.push([{ correos: ['ops@x.co'] }]);
     const r = await motor.procesarFilaEnvioSoportes(fila({ origenCola: 'reenvio', solicitadoPorId: 9 }), 'soportes@flit.co', AHORA);
     expect(r.codigo).toBe('enviado');
@@ -255,6 +265,7 @@ describe('reintentos (D7)', () => {
 describe('D2 — en_prueba', () => {
   it('solo al usuario de prueba, asunto «[PRUEBA]», acta modo prueba; no consulta comprador ni compañía', async () => {
     configAbiertaMock.mockResolvedValue(config({ estado: 'en_prueba', paraOrigenes: ['comprador'], ccOrigenes: ['compania'] }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ estado: 'en_prueba', paraOrigenes: ['comprador'], ccOrigenes: ['compania'] }));
     selectQueue.push([{ email: 'prueba@flit.co' }]);
     expect((await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA)).codigo).toBe('enviado');
     const envio = sendEmailMock.mock.calls[0][0];
@@ -278,6 +289,7 @@ describe('D2 — «Probar envío» (anti-relé)', () => {
   });
   it('B2-6: con la config PAUSADA también se puede probar (decisión de David) → envío al usuario de prueba guardado', async () => {
     configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ estado: 'pausada' }));
     selectQueue.push([{ email: 'prueba@flit.co' }]);
     const r = await motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 });
     expect(r).toMatchObject({ ok: true, codigo: 'enviado' });
@@ -288,6 +300,7 @@ describe('D2 — «Probar envío» (anti-relé)', () => {
   });
   it('sin usuario de prueba en la config → 422 sin enviar', async () => {
     configAbiertaMock.mockResolvedValue(config({ usuarioPruebaId: null }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ usuarioPruebaId: null }));
     await expect(motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 }))
       .rejects.toMatchObject({ status: 422, code: 'sin_usuario_prueba' });
     expect(sendEmailMock).not.toHaveBeenCalled();
@@ -308,12 +321,14 @@ describe('D2 — «Probar envío» (anti-relé)', () => {
 describe('encolado manual', () => {
   it('config pausada → 422', async () => {
     configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ estado: 'pausada' }));
     await expect(motor.encolarManual({
       companiaId: 7, tramiteIds: [TRAMITE], tiposSoporte: ['soat'], userId: 1,
     })).rejects.toMatchObject({ status: 422, code: 'config_pausada' });
   });
   it('sin config pero con Para en el body → evalúa solo los tipos pedidos', async () => {
     configAbiertaMock.mockResolvedValue(null);
+    configAbiertaPorIdMock.mockResolvedValue(null);
     const cola = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js');
     const encolarMock = vi.spyOn(cola, 'encolarEnvioSoportes').mockResolvedValue({ insertado: true, id: 'o-new' });
     vi.spyOn(cola, 'hayPendienteEnvioSoportes').mockResolvedValue(false);
@@ -330,6 +345,7 @@ describe('encolado manual', () => {
   it('empaquetado un_correo_varios_tramites → una fila outbox con tramitesAgrupados', async () => {
     const t2 = '22222222-2222-4222-8222-222222222222';
     configAbiertaMock.mockResolvedValue(null);
+    configAbiertaPorIdMock.mockResolvedValue(null);
     const cola = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js');
     const encolarMock = vi.spyOn(cola, 'encolarEnvioSoportes').mockResolvedValue({ insertado: true, id: 'o-agr' });
     vi.spyOn(cola, 'hayPendienteEnvioSoportes').mockResolvedValue(false);
@@ -359,6 +375,7 @@ describe('encolado manual', () => {
   it('empaquetado un_correo_por_tramite (default) → una fila outbox por trámite', async () => {
     const t2 = '22222222-2222-4222-8222-222222222222';
     configAbiertaMock.mockResolvedValue(null);
+    configAbiertaPorIdMock.mockResolvedValue(null);
     const cola = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js');
     const encolarMock = vi.spyOn(cola, 'encolarEnvioSoportes').mockResolvedValue({ insertado: true, id: 'o-n' });
     vi.spyOn(cola, 'hayPendienteEnvioSoportes').mockResolvedValue(false);
@@ -384,6 +401,7 @@ describe('encolado manual', () => {
 describe('Q6 — en_prueba también gobierna el envío MANUAL', () => {
   it('fila manual con la config en_prueba → solo al usuario de prueba, «[PRUEBA]», acta modo prueba (no cuenta como enviado al cliente)', async () => {
     configAbiertaMock.mockResolvedValue(config({ estado: 'en_prueba', paraOrigenes: ['comprador'], ccOrigenes: ['compania'] }));
+    configAbiertaPorIdMock.mockResolvedValue(config({ estado: 'en_prueba', paraOrigenes: ['comprador'], ccOrigenes: ['compania'] }));
     selectQueue.push([{ email: 'prueba@flit.co' }]);
     const r = await motor.procesarFilaEnvioSoportes(fila({ origenCola: 'manual', solicitadoPorId: 77 }), 'soportes@flit.co', AHORA);
     expect(r.codigo).toBe('enviado');

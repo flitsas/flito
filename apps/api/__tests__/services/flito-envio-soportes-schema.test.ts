@@ -18,9 +18,7 @@ const plano = SQL_0345.replace(/\s+/g, ' ');
 
 describe('config con historial (D2)', () => {
   const cfg = getTableConfig(flitoEnvioSoportesConfig);
-  it('una sola abierta por compañía (índice único parcial vigente_hasta IS NULL)', () => {
-    const uq = cfg.indexes.find((i) => i.config.name === 'uq_flito_envio_soportes_config_abierta');
-    expect(uq?.config.unique).toBe(true);
+  it('0345: una sola abierta por compañía (histórico; 0386 la sustituye por línea)', () => {
     expect(plano).toContain('ON flito_envio_soportes_config (compania_id) WHERE vigente_hasta IS NULL');
   });
   it('estados activa | en_prueba | pausada, y en_prueba exige usuario de prueba', () => {
@@ -68,23 +66,73 @@ describe('config con historial (D2)', () => {
   });
 });
 
-describe('corridas (D2/D7)', () => {
-  it('UNIQUE (compañía, día, hora)', () => {
+describe('corridas (D2/D7 → #15200)', () => {
+  it('UNIQUE (config_id, día, hora) tras 0386', () => {
     const uq = getTableConfig(flitoEnvioSoportesCorridas).indexes.find((i) => i.config.name === 'uq_flito_envio_soportes_corridas_slot');
     expect(uq?.config.unique).toBe(true);
-    expect(plano).toContain('ON flito_envio_soportes_corridas (compania_id, dia, hora)');
+    expect(uq?.config.columns.map((c) => ('name' in c ? c.name : String(c)))).toEqual(
+      expect.arrayContaining(['config_id', 'dia', 'hora']),
+    );
   });
 });
 
-describe('outbox (D1/D3)', () => {
+describe('outbox (D1/D3 → #15200)', () => {
   const cfg = getTableConfig(flitoEnvioSoportesOutbox);
-  it('solo referencias: firma, sin correos ni soporte_ids ni config_id', () => {
+  it('referencias + config_id nullable; sin correos ni soporte_ids', () => {
     const cols = cfg.columns.map((c) => c.name);
-    expect(cols).toEqual(expect.arrayContaining(['tramite_id', 'compania_id', 'firma_soportes', 'reconocido_en', 'reconocido_por_id']));
-    for (const fuera of ['destinatarios', 'soporte_ids', 'config_id']) expect(cols).not.toContain(fuera);
+    expect(cols).toEqual(expect.arrayContaining([
+      'tramite_id', 'compania_id', 'config_id', 'firma_soportes', 'reconocido_en', 'reconocido_por_id',
+    ]));
+    for (const fuera of ['destinatarios', 'soporte_ids']) expect(cols).not.toContain(fuera);
   });
-  it('una pendiente viva por (trámite, compañía)', () => {
-    expect(plano).toContain("ON flito_envio_soportes_outbox (tramite_id, compania_id) WHERE estado = 'pendiente'");
+  it('uniques parciales pendiente con/sin config_id', () => {
+    const nombres = cfg.indexes.map((i) => i.config.name);
+    expect(nombres).toContain('uq_flito_envio_soportes_outbox_pendiente_config');
+    expect(nombres).toContain('uq_flito_envio_soportes_outbox_pendiente_manual');
+  });
+});
+
+describe('Bug #15200 multi-programación OT (0386)', () => {
+  const SQL_0386 = readFileSync(fileURLToPath(new URL(
+    '../../src/db/migrations/0386_flito_envio_soportes_multi_programacion_ot.sql', import.meta.url)), 'utf8');
+  const plano0386 = SQL_0386.replace(/--.*$/gm, '').replace(/\s+/g, ' ');
+  const cfg = getTableConfig(flitoEnvioSoportesConfig);
+
+  it('línea_id, nombre, organismos_codigos en Drizzle y SQL', () => {
+    const cols = cfg.columns.map((c) => c.name);
+    expect(cols).toEqual(expect.arrayContaining(['linea_id', 'nombre', 'organismos_codigos']));
+    expect(cfg.columns.find((c) => c.name === 'linea_id')?.notNull).toBe(true);
+    expect(plano0386).toContain('ADD COLUMN IF NOT EXISTS linea_id uuid');
+    expect(plano0386).toContain('ADD COLUMN IF NOT EXISTS organismos_codigos text[]');
+    expect(plano0386).toContain('SET linea_id = id');
+  });
+  it('unique abierta por linea_id; drop del unique por compañía', () => {
+    const uq = cfg.indexes.find((i) => i.config.name === 'uq_flito_envio_soportes_config_linea_abierta');
+    expect(uq?.config.unique).toBe(true);
+    expect(cfg.indexes.map((i) => i.config.name)).not.toContain('uq_flito_envio_soportes_config_abierta');
+    expect(plano0386).toContain('DROP INDEX IF EXISTS uq_flito_envio_soportes_config_abierta');
+    expect(plano0386).toContain('uq_flito_envio_soportes_config_linea_abierta');
+  });
+  it('orígenes incluyen organismo + CHECK organismos', () => {
+    expect(cfg.checks.map((c) => c.name)).toContain('ck_flito_envio_soportes_config_organismos');
+    expect(plano0386).toContain("'organismo'");
+    expect(plano0386).toContain('ck_flito_envio_soportes_config_organismos');
+  });
+  it('outbox config_id + corridas por config + idempotencia registro', () => {
+    expect(plano0386).toContain('ADD COLUMN IF NOT EXISTS config_id uuid');
+    expect(plano0386).toContain('uq_flito_envio_soportes_outbox_pendiente_config');
+    expect(plano0386).toContain('uq_flito_envio_soportes_outbox_pendiente_manual');
+    expect(plano0386).toContain('ON flito_envio_soportes_corridas (config_id, dia, hora)');
+    expect(plano0386).toContain('idx_flito_envio_soportes_reg_idempotencia_config');
+  });
+  it('correo OT en organismos_transito_config', () => {
+    expect(plano0386).toContain('ADD COLUMN IF NOT EXISTS correo_envio_soportes varchar(254)');
+  });
+  it('idempotente y sin BEGIN/COMMIT de transacción (DO $$ BEGIN…EXCEPTION ok)', () => {
+    // El runner envuelve el archivo; no debe haber tx explícita. `DO $$ BEGIN … EXCEPTION` sí es válido.
+    expect(SQL_0386).not.toMatch(/^\s*BEGIN\s*;/m);
+    expect(SQL_0386).not.toMatch(/^\s*COMMIT\s*;/m);
+    expect(SQL_0386).toMatch(/IF NOT EXISTS/i);
   });
 });
 

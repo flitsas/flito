@@ -105,6 +105,8 @@ export const organismosTransitoConfig = pgTable('organismos_transito_config', {
   // Épica #15021 (ADR-0062, 0359): el mensajero pasa por este organismo. `false` = sus documentos «llegan por correo»
   // (situación derivada al leer, sin fila de exclusión) y el envío los rechaza con `organismo_fuera_de_ruta`.
   logisticaEnRuta: boolean('logistica_en_ruta').notNull().default(true),
+  /** Bug #15200 / ADR-0066: correo del OT para envío de soportes (origen `organismo`). Null/vacío = sin correo. */
+  correoEnvioSoportes: varchar('correo_envio_soportes', { length: 254 }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

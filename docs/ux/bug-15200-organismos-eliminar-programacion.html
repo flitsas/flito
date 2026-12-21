@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta Bug 15200 · Organismos incluidos y Eliminar programación</title>
+<!-- Maqueta DESCARTABLE de revisión (adiris, modo slim). No es código de producto.
+     Calca tokens de apps/web/src/styles (kit-variables.css, tokens.css) y piezas de components/flit/
+     (FlitCard, FlitField/flitInp, StatusChip, InlineAlert, GradientButton, FlitModal, ToastFlito). -->
+<style>
+  @font-face { font-family: 'Poppins'; font-weight: 400; src: url('../../apps/web/public/fonts/poppins-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 500; src: url('../../apps/web/public/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 600; src: url('../../apps/web/public/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 700; src: url('../../apps/web/public/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
+  :root {
+    --kit-azul: #557eff; --kit-azul-hover: #4669e0; --kit-tinta: #162744; --kit-linea: #a9c9fc; --kit-fondo: #e6f0ff;
+    --kit-hover: #e1ebfb; --kit-gris: #546b7d; --kit-naranja-boton: #d44100; --kit-rojo-texto: #c10000;
+    --kit-naranja-texto: #bd3a00; --kit-verde-texto: #4f7121; --kit-velo: #557eff80;
+    --color-surface-elevated: #ffffff; --color-text-primary: #162744; --color-text-secondary: #4a5878;
+    --color-border: #dfe5ed; --color-action: #557eff;
+    --chip-activo: color-mix(in srgb, var(--kit-azul) 10%, #fff);
+    --chip-warn: color-mix(in srgb, #ff4e00 10%, #fff);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Poppins, system-ui, sans-serif; color: var(--color-text-primary); background: var(--kit-fondo); font-size: 14px; line-height: 1.45; }
+  .lienzo { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: grid; gap: 28px; }
+  .rotulo { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); margin: 0 0 8px; }
+  .nota { font-size: 12px; color: var(--color-text-secondary); margin: 6px 0 0; }
+  .card { background: var(--color-surface-elevated); border: 1px solid var(--kit-linea); border-radius: 14px; padding: 22px; }
+  h2 { font-size: 16px; margin: 0; } h3 { font-size: 14px; margin: 0; }
+  .sec { color: var(--color-text-secondary); }
+  .xs { font-size: 12px; } .sm { font-size: 14px; }
+  .legend { font-size: 14px; font-weight: 700; padding: 0; margin: 0 0 2px; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .entre { justify-content: space-between; }
+  .inp { width: 100%; height: 40px; border: 1px solid var(--color-border); border-radius: 9px; padding: 0 12px 0 38px; font: inherit; color: inherit; background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%234a5878' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center; }
+  .inp:hover { border-color: var(--kit-azul); }
+  :focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+  .lbl { display: block; font-size: 12px; font-weight: 600; margin: 0 0 6px; }
+  /* Chip de seleccionado: contorno azul suave, ✕ como botón propio */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 12px; border-radius: 999px; border: 1px solid var(--kit-linea);
+    background: var(--chip-activo); font-size: 13px; font-weight: 500; max-width: 100%; }
+  .chip span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip.warn { background: var(--chip-warn); border-color: #f3b593; }
+  .chip .marca { font-size: 11px; font-weight: 600; color: var(--kit-naranja-texto); white-space: nowrap; }
+  .chip button { width: 26px; height: 26px; border-radius: 999px; border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; font-size: 15px; line-height: 1; display: grid; place-items: center; }
+  .chip button:hover { background: #fff; color: var(--color-text-primary); }
+  .lista { border: 1px solid var(--color-border); border-radius: 9px; max-height: 312px; overflow-y: auto; }
+  .op { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; min-height: 52px; cursor: pointer; border-bottom: 1px solid var(--color-border); }
+  .op:last-child { border-bottom: 0; }
+  .op:hover { background: var(--kit-hover); }
+  .op input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--kit-azul); flex: none; }
+  .op.off { cursor: not-allowed; opacity: .55; } .op.off:hover { background: transparent; }
+  .op .n { font-weight: 500; } .op .d { display: block; font-size: 12px; color: var(--color-text-secondary); word-break: break-all; }
+  .sc { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .sc::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .sc.warn { background: var(--chip-warn); color: var(--kit-naranja-texto); }
+  .sc.info { background: var(--chip-activo); color: #3550c8; }
+  .alerta { border-radius: 9px; padding: 10px 14px; font-size: 13px; border: 1px solid; }
+  .alerta.warn { background: #fff4ee; border-color: #f3b593; } .alerta.danger { background: #fff1f1; border-color: #f0a3a3; }
+  .alerta.info { background: #f1f5ff; border-color: var(--kit-linea); }
+  .alerta strong { display: block; }
+  .err { color: var(--kit-rojo-texto); font-weight: 600; font-size: 12px; margin: 4px 0 0; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 24px; border-radius: 999px; border: 0;
+    font: 600 14px Poppins, sans-serif; color: #fff; background: var(--kit-azul); cursor: pointer; white-space: nowrap; transition: filter .12s; }
+  .btn:hover { filter: brightness(.9); }
+  .btn.tinta { background: var(--kit-tinta); } .btn.alerta-b { background: var(--kit-naranja-boton); }
+  .btn.ghost { background: transparent; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px; padding: 0 12px; }
+  .btn.ghost:hover { background: var(--kit-hover); filter: none; }
+  .btn.sm { height: 36px; padding: 0 16px; font-size: 13px; }
+  .btn.cont { background: #fff; color: var(--color-action); border: 1px solid var(--color-border); }
+  .btn.cont:hover { background: var(--kit-hover); border-color: var(--kit-azul); filter: none; }
+  .esq { height: 14px; border-radius: 6px; background: linear-gradient(90deg, #e9eef6, #f4f7fb, #e9eef6); }
+  .grid2 { display: grid; gap: 20px; grid-template-columns: 1fr; }
+  @media (min-width: 1024px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+  .grid3 { display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 768px) { .grid3 { grid-template-columns: repeat(3, 1fr); } }
+  .movil { width: 375px; border: 1px solid var(--kit-linea); border-radius: 22px; padding: 14px; background: #fff; }
+  .fichas { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .ficha { background: #e9f0fe; border-radius: 9px; padding: 10px 12px; }
+  .ficha b { display: block; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--color-text-secondary); font-weight: 600; }
+  .ficha span { font-weight: 600; }
+  .modal-velo { position: relative; background: var(--kit-velo); border-radius: 14px; padding: 40px 16px; display: grid; place-items: center; backdrop-filter: blur(5px); }
+  .modal { width: 100%; max-width: 448px; background: #fff; border: 1px solid var(--kit-linea); border-radius: 18px; padding: 26px 24px 22px; position: relative; }
+  .modal .x { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 999px; border: 0; background: transparent; font-size: 18px; cursor: pointer; color: var(--color-text-secondary); }
+  .modal .x:hover { background: var(--kit-hover); }
+  .modal .ico { width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 999px; background: var(--chip-warn); display: grid; place-items: center; color: var(--kit-naranja-texto); font-size: 24px; font-weight: 700; }
+  .modal h2 { text-align: center; color: var(--kit-azul); font-size: 22px; margin-bottom: 14px; }
+  .modal ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+  .toast { display: flex; align-items: flex-start; gap: 12px; max-width: 380px; background: #f7fbef; border: 1px solid #b9d98f; border-radius: 12px; padding: 12px 14px; font-size: 13px; }
+  .toast .ok { width: 24px; height: 24px; border-radius: 999px; background: #8cc63f; color: #fff; display: grid; place-items: center; flex: none; font-weight: 700; }
+  .toast button { margin-left: auto; border: 0; background: transparent; font-size: 16px; cursor: pointer; width: 28px; height: 28px; border-radius: 999px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pie { display: flex; flex-direction: column-reverse; gap: 8px; }
+  @media (min-width: 640px) { .pie { flex-direction: row; justify-content: space-between; align-items: center; } }
+  .marco-estado { background: #fff; border: 1px dashed var(--kit-linea); border-radius: 12px; padding: 14px; }
+</style>
+</head>
+<body>
+<main class="lienzo">
+
+  <header>
+    <p class="rotulo">Bug #15200 · /flito/envios/config · maqueta descartable (slim)</p>
+    <h1 style="font-size:22px;margin:0;color:var(--kit-azul)">Organismos incluidos + Eliminar programación</h1>
+    <p class="nota">A — selector de organismos (lleno, interactivo). B — sus estados. C — móvil 375 px. D — tarjeta con «Eliminar programación». E — confirmación. F — toast.</p>
+  </header>
+
+  <!-- ============ A. Selector lleno ============ -->
+  <section aria-labelledby="t-a">
+    <p class="rotulo" id="t-a">A · Selector de organismos — lleno (escritorio, dentro del editor)</p>
+    <div class="card">
+      <h2>TESLA — Derechos a OT</h2>
+      <p class="sm sec" style="margin:4px 0 18px">… (Soportes, Envío manual y la matriz de Destinatarios siguen igual; «Organismos de tránsito» está en CC) …</p>
+
+      <fieldset id="org" aria-describedby="org-conteo ayuda-org">
+        <div class="fila entre">
+          <legend class="legend">Organismos incluidos</legend>
+          <button type="button" class="btn cont sm" id="quitar-todos">Quitar todos</button>
+        </div>
+        <p id="org-conteo" class="sm" aria-live="polite" style="margin:2px 0 10px"></p>
+
+        <ul class="chips" id="chips" aria-label="Organismos elegidos"></ul>
+
+        <div style="margin-top:14px">
+          <label class="lbl" for="buscar-org">Buscar organismo</label>
+          <input id="buscar-org" class="inp" type="search" autocomplete="off" placeholder="Nombre, alias o código (p. ej. 05266)"
+                 aria-controls="lista-org" aria-describedby="org-resultados">
+          <p id="org-resultados" class="xs sec" aria-live="polite" style="margin:6px 0 6px"></p>
+        </div>
+        <div class="lista" id="lista-org" role="group" aria-label="Organismos de tránsito"></div>
+        <p id="ayuda-org" class="xs sec" style="margin:8px 0 0">Se fijan al guardar. Un organismo sin correo se omite en el envío automático; en el envío manual puedes escribir el Para a mano.</p>
+      </fieldset>
+    </div>
+  </section>
+
+  <!-- ============ B. Estados ============ -->
+  <section aria-labelledby="t-b">
+    <p class="rotulo" id="t-b">B · Estados del selector</p>
+    <div class="grid3">
+      <div class="marco-estado">
+        <p class="rotulo">Cargando</p>
+        <p class="legend">Organismos incluidos</p>
+        <div role="status" aria-label="Cargando organismos" style="display:grid;gap:10px;margin-top:10px">
+          <div class="esq" style="height:40px;border-radius:9px"></div>
+          <div class="esq"></div><div class="esq" style="width:80%"></div><div class="esq" style="width:90%"></div>
+        </div>
+      </div>
+      <div class="marco-estado">
+        <p class="rotulo">Error</p>
+        <p class="legend">Organismos incluidos</p>
+        <div class="alerta danger" role="alert" style="margin-top:10px">
+          <strong>No se pudo cargar la lista de organismos.</strong>
+          Lo que ya tenías elegido se conserva. Revisa tu conexión y vuelve a intentarlo.
+          <div style="margin-top:10px"><button class="btn tinta sm" type="button">Reintentar</button></div>
+        </div>
+        <ul class="chips" style="margin-top:10px" aria-label="Organismos elegidos">
+          <li class="chip"><span class="t">Código 05266</span><button type="button" aria-label="Quitar organismo 05266">✕</button></li>
+          <li class="chip"><span class="t">Código 11001</span><button type="button" aria-label="Quitar organismo 11001">✕</button></li>
+        </ul>
+      </div>
+      <div class="marco-estado">
+        <p class="rotulo">Vacío (no hay organismos en el sistema)</p>
+        <p class="legend">Organismos incluidos</p>
+        <p class="sm" style="margin:10px 0 0">No hay organismos de tránsito configurados, así que no puedes elegir ninguno.</p>
+        <p class="sm sec" style="margin:6px 0 0">Créalos en <a href="#" style="color:var(--color-action);font-weight:600">Tránsito → Organismos</a> y vuelve aquí. Mientras tanto, la fila «Organismos de tránsito» queda en «No se usa».</p>
+      </div>
+      <div class="marco-estado">
+        <p class="rotulo">Búsqueda sin resultados</p>
+        <label class="lbl" for="b2">Buscar organismo</label>
+        <input id="b2" class="inp" type="search" value="Tunja">
+        <div class="lista" style="margin-top:8px;padding:16px 14px">
+          <p class="sm" style="margin:0"><strong>Ningún organismo coincide con «Tunja».</strong></p>
+          <p class="xs sec" style="margin:4px 0 8px">Prueba con el código DIVIPOLA o una parte del nombre. Si no existe, créalo en Tránsito → Organismos.</p>
+          <button class="btn ghost sm" type="button">Limpiar búsqueda</button>
+        </div>
+      </div>
+      <div class="marco-estado">
+        <p class="rotulo">Tope alcanzado (50)</p>
+        <p class="sm" style="margin:0 0 8px"><strong>50 de 63 elegidos</strong> · 12 sin correo (se omitirán)</p>
+        <div class="alerta warn" role="status">
+          <strong>Llegaste al máximo de 50 organismos.</strong>
+          Quita uno para elegir otro.
+        </div>
+        <div class="lista" style="margin-top:8px">
+          <label class="op off"><input type="checkbox" disabled aria-describedby="tope-x"><span><span class="n">Tránsito de Tunja</span><span class="d">15001 · soportes.tunja@ejemplo.gov.co</span></span></label>
+        </div>
+        <span id="tope-x" class="sr">Máximo de 50 organismos alcanzado</span>
+      </div>
+      <div class="marco-estado">
+        <p class="rotulo">Error de validación al guardar</p>
+        <p class="legend">Organismos incluidos</p>
+        <p class="sm" style="margin:2px 0 8px">Ninguno elegido todavía.</p>
+        <input class="inp" type="search" aria-invalid="true" style="border-color:var(--kit-rojo-texto)" placeholder="Nombre, alias o código (p. ej. 05266)">
+        <p class="err">Elige al menos un organismo de tránsito, o marca «No se usa».</p>
+      </div>
+      <div class="marco-estado">
+        <p class="rotulo">Organismo elegido que ya no existe</p>
+        <ul class="chips" aria-label="Organismos elegidos">
+          <li class="chip warn"><span class="t">Código 05999</span><span class="marca">· ya no está en la lista</span><button type="button" aria-label="Quitar organismo 05999, que ya no está en la lista">✕</button></li>
+        </ul>
+        <p class="xs sec" style="margin:8px 0 0">Se quitó de Tránsito → Organismos después de guardar esta programación. Quítalo o se guardará igual y no recibirá nada.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ C. Móvil ============ -->
+  <section aria-labelledby="t-c">
+    <p class="rotulo" id="t-c">C · Móvil (375 px)</p>
+    <div class="movil">
+      <p class="legend">Organismos incluidos</p>
+      <p class="sm" style="margin:2px 0 10px"><strong>3 de 48 elegidos</strong> · 1 sin correo (se omitirá al enviar)</p>
+      <ul class="chips" aria-label="Organismos elegidos">
+        <li class="chip"><span class="t">Tránsito de Envigado</span><button type="button" aria-label="Quitar Tránsito de Envigado">✕</button></li>
+        <li class="chip warn"><span class="t">Movilidad de Medellín</span><span class="marca">· sin correo</span><button type="button" aria-label="Quitar Movilidad de Medellín (sin correo)">✕</button></li>
+        <li class="chip"><span class="t">Tránsito de Itagüí</span><button type="button" aria-label="Quitar Tránsito de Itagüí">✕</button></li>
+      </ul>
+      <button type="button" class="btn cont sm" style="margin-top:10px;width:100%">Quitar todos</button>
+      <label class="lbl" for="bm" style="margin-top:14px">Buscar organismo</label>
+      <input id="bm" class="inp" type="search" placeholder="Nombre, alias o código">
+      <p class="xs sec" style="margin:6px 0">48 organismos</p>
+      <div class="lista" style="max-height:240px">
+        <label class="op"><input type="checkbox"><span><span class="n">Tránsito de Barranquilla</span><span class="d">08001 <span class="sc warn">Sin correo · se omite al enviar</span></span></span></label>
+        <label class="op"><input type="checkbox"><span><span class="n">Tránsito de Bello</span><span class="d">05088 · soportes.bello@ejemplo.gov.co</span></span></label>
+        <label class="op"><input type="checkbox" checked><span><span class="n">Tránsito de Envigado</span><span class="d">05266 · soportes.envigado@ejemplo.gov.co</span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ D. Tarjeta con Eliminar ============ -->
+  <section aria-labelledby="t-d">
+    <p class="rotulo" id="t-d">D · Lectura: tarjeta de programación con «Eliminar programación»</p>
+    <div class="card">
+      <div class="fila entre" style="align-items:flex-start;margin-bottom:6px">
+        <div><h2>TESLA</h2><p class="sm" style="margin:4px 0 0">2 programaciones abiertas · Correos de la compañía: soportes@compania-ejemplo.com</p></div>
+        <div class="fila"><button class="btn tinta sm" type="button">Historial</button><button class="btn" type="button">Nueva programación</button></div>
+      </div>
+      <p class="rotulo" style="margin-top:14px">Derechos a OT (prueba Bug 15200)</p>
+      <div style="border:1px solid var(--color-border);border-radius:9px;padding:16px;display:grid;gap:14px">
+        <div class="fila entre" style="align-items:flex-start">
+          <div>
+            <h3 class="fila">Derechos a OT (prueba Bug 15200) <span class="sc info">En prueba</span></h3>
+            <p class="sm" style="margin:4px 0 0">Vigente desde 18 de dic de 2026, 1:07 p. m. · Operaciones FLIT</p>
+          </div>
+          <button class="btn tinta" type="button">Pausar</button>
+        </div>
+        <div class="alerta info">En prueba: todo sale solo a Operaciones FLIT, con «[PRUEBA]» en el asunto.</div>
+        <div class="fichas">
+          <div class="ficha"><b>Soportes</b><span>SOAT · Impuesto vehicular · Derecho de tránsito</span></div>
+          <div class="ficha"><b>Para</b><span>Correo del trámite</span></div>
+          <div class="ficha"><b>CC</b><span>Correos de la compañía (1) · 3 organismos de tránsito</span></div>
+          <div class="ficha"><b>Horas</b><span>8:00 a. m. (1 al día)</span></div>
+        </div>
+        <div class="pie">
+          <button class="btn ghost" type="button" aria-haspopup="dialog">Eliminar programación</button>
+          <button class="btn" type="button">Editar programación</button>
+        </div>
+      </div>
+      <p class="nota">«Eliminar programación» va en el pie, a la izquierda, como GradientButton <code>ghost</code>: misma altura que «Editar», lejos de la primaria y sin competir con ella. El peso de alerta vive en la confirmación (E).</p>
+    </div>
+  </section>
+
+  <!-- ============ E. Modal ============ -->
+  <section aria-labelledby="t-e">
+    <p class="rotulo" id="t-e">E · Confirmación (FlitModal) — caso general y última programación</p>
+    <div class="grid2">
+      <div class="modal-velo">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m1-t" aria-describedby="m1-d">
+          <button class="x" type="button" aria-label="Cerrar">✕</button>
+          <div class="ico" aria-hidden="true">!</div>
+          <h2 id="m1-t">Eliminar programación</h2>
+          <div id="m1-d" class="sm">
+            <p style="margin:0">Vas a eliminar <strong>«Derechos a OT (prueba Bug 15200)»</strong> de TESLA.</p>
+            <ul>
+              <li>Desde ya no sale ningún correo de esta programación, ni automático ni a mano.</li>
+              <li><strong>Los correos que tenga en cola se cancelan</strong> y no se envían.</li>
+              <li>Su historial se conserva en «Historial de la configuración».</li>
+              <li>Las otras programaciones de TESLA no se tocan.</li>
+            </ul>
+            <p class="sec" style="margin:12px 0 0">No se puede deshacer. Si solo quieres detenerla un tiempo, usa <strong>Pausar</strong>: lo que está en cola se queda esperando.</p>
+          </div>
+          <div class="fila" style="justify-content:flex-end;margin-top:18px">
+            <button class="btn tinta" type="button" autofocus>Cancelar</button>
+            <button class="btn alerta-b" type="button">Eliminar programación</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-velo">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m2-t" aria-describedby="m2-d">
+          <button class="x" type="button" aria-label="Cerrar" disabled>✕</button>
+          <div class="ico" aria-hidden="true">!</div>
+          <h2 id="m2-t">Eliminar programación</h2>
+          <div id="m2-d" class="sm">
+            <p style="margin:0">Vas a eliminar <strong>«Programación»</strong> de MOBILIZE LEASE CO.</p>
+            <div class="alerta warn" style="margin-top:10px"><strong>Es la única programación de MOBILIZE LEASE CO.</strong>Después no saldrá ningún soporte automático para esta compañía hasta que crees otra.</div>
+            <ul>
+              <li><strong>Los correos que tenga en cola se cancelan</strong> y no se envían.</li>
+              <li>Su historial se conserva en «Historial de la configuración».</li>
+            </ul>
+            <div class="alerta danger" role="alert" style="margin-top:12px"><strong>No se pudo eliminar la programación.</strong>No cambió nada. Revisa tu conexión y vuelve a intentarlo.</div>
+          </div>
+          <div class="fila" style="justify-content:flex-end;margin-top:18px">
+            <button class="btn tinta" type="button">Cancelar</button>
+            <button class="btn alerta-b" type="button">Eliminar programación</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="nota">Derecha: variante «última programación» con el error de red en línea (el modal no se cierra). Durante la petición el botón dice «Eliminando…», ambos botones y la ✕ quedan deshabilitados (<code>cierreBloqueado</code>).</p>
+  </section>
+
+  <!-- ============ F. Toast ============ -->
+  <section aria-labelledby="t-f">
+    <p class="rotulo" id="t-f">F · Toast tras eliminar</p>
+    <div class="fila" style="align-items:flex-start;gap:16px">
+      <div class="toast" role="status"><span class="ok" aria-hidden="true">✓</span>
+        <span>Programación «Derechos a OT (prueba Bug 15200)» de TESLA eliminada. Se cancelaron 3 correos en cola.</span>
+        <button type="button" aria-label="Cerrar aviso">✕</button></div>
+      <div class="toast" role="status"><span class="ok" aria-hidden="true">✓</span>
+        <span>Programación 2 de TESLA eliminada. No tenía correos en cola.</span>
+        <button type="button" aria-label="Cerrar aviso">✕</button></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Datos de ejemplo (códigos DIVIPOLA reales de municipios; correos ficticios @ejemplo.gov.co).
+  const ORG = [
+    ['08001','Tránsito de Barranquilla',null],['05088','Tránsito de Bello','soportes.bello@ejemplo.gov.co'],
+    ['11001','Secretaría de Movilidad de Bogotá',null],['68001','Dirección de Tránsito de Bucaramanga','soportes.bga@ejemplo.gov.co'],
+    ['76001','Secretaría de Tránsito de Cali',null],['13001','Departamento de Tránsito de Cartagena',null],
+    ['25175','Tránsito de Chía','soportes.chia@ejemplo.gov.co'],['25214','Tránsito de Cota',null],
+    ['05266','Tránsito de Envigado','soportes.envigado@ejemplo.gov.co'],['25286','Tránsito de Funza','soportes.funza@ejemplo.gov.co'],
+    ['05360','Tránsito de Itagüí','soportes.itagui@ejemplo.gov.co'],['17001','Tránsito de Manizales',null],
+    ['05001','Secretaría de Movilidad de Medellín',null],['66001','Instituto de Movilidad de Pereira',null],
+    ['05615','Tránsito de Rionegro','soportes.rionegro@ejemplo.gov.co'],['05631','Tránsito de Sabaneta','soportes.sabaneta@ejemplo.gov.co'],
+    ['25754','Tránsito de Soacha',null],
+  ];
+  const TOTAL = 48, MAX = 50;
+  let sel = ['05266','05001','05360'];
+  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const $ = (id) => document.getElementById(id);
+  const porCodigo = (c) => ORG.find((o) => o[0] === c);
+  function pintar() {
+    const sinCorreo = sel.filter((c) => !porCodigo(c)?.[2]).length;
+    $('org-conteo').innerHTML = sel.length === 0 ? 'Ninguno elegido todavía.'
+      : `<strong>${sel.length} de ${TOTAL} elegidos</strong>` + (sinCorreo ? ` · ${sinCorreo} sin correo (se omitirá${sinCorreo>1?'n':''} al enviar)` : '');
+    $('quitar-todos').hidden = sel.length < 2;
+    $('chips').innerHTML = sel.map((c) => {
+      const o = porCodigo(c); const n = o ? o[1] : `Código ${c}`; const sin = o && !o[2];
+      return `<li class="chip${sin?' warn':''}"><span class="t">${n}</span>${sin?'<span class="marca">· sin correo</span>':''}<button type="button" data-q="${c}" aria-label="Quitar ${n}${sin?' (sin correo)':''}">✕</button></li>`;
+    }).join('');
+    const q = norm($('buscar-org').value.trim());
+    const vis = ORG.filter((o) => !q || norm(`${o[1]} ${o[0]}`).includes(q));
+    $('org-resultados').textContent = q ? `${vis.length} de ${TOTAL} organismos coinciden` : `${TOTAL} organismos (se muestran ${ORG.length} en la maqueta)`;
+    $('lista-org').innerHTML = vis.length ? vis.map((o) => {
+      const on = sel.includes(o[0]);
+      return `<label class="op"><input type="checkbox" data-c="${o[0]}" ${on?'checked':''}><span><span class="n">${o[1]}</span>`
+        + `<span class="d">${o[0]}${o[2] ? ' · ' + o[2] : ' <span class="sc warn">Sin correo · se omite al enviar</span>'}</span></span></label>`;
+    }).join('') : `<div style="padding:16px 14px"><p class="sm" style="margin:0"><strong>Ningún organismo coincide con «${$('buscar-org').value}».</strong></p></div>`;
+  }
+  $('buscar-org').addEventListener('input', pintar);
+  $('lista-org').addEventListener('change', (e) => {
+    const c = e.target.dataset.c; if (!c) return;
+    sel = e.target.checked ? [...sel, c].slice(0, MAX) : sel.filter((x) => x !== c); pintar();
+    $('lista-org').querySelector(`[data-c="${c}"]`)?.focus();
+  });
+  $('chips').addEventListener('click', (e) => {
+    const c = e.target.dataset.q; if (!c) return;
+    const i = sel.indexOf(c); sel = sel.filter((x) => x !== c); pintar();
+    const bs = $('chips').querySelectorAll('button'); (bs[Math.min(i, bs.length - 1)] ?? $('buscar-org')).focus();
+  });
+  $('quitar-todos').addEventListener('click', () => { sel = []; pintar(); $('buscar-org').focus(); });
+  pintar();
+</script>
+</body>
+</html>

@@ -31,6 +31,8 @@ interface OrganismoConfig {
   /** Presente si hay logo subido a MinIO. */
   logoStorageKey: string | null;
   activo: boolean;
+  /** Bug #15200: correo OT para envío de soportes (UI del campo en bloque F). */
+  correoEnvioSoportes: string | null;
   userCount: number;
   updatedAt: string | null;
 }
@@ -220,12 +222,16 @@ export default function TransitoOrganismos() {
 
 type EditTab = 'general' | 'plantilla' | 'autogestion';
 
+const RE_CORREO_OT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function EditModal({ row, editable, onClose, onSaved, onReload }: { row: Fila; editable: boolean; onClose: () => void; onSaved: () => void; onReload: () => void }) {
   const [tab, setTab] = useState<EditTab>('general');
   const [cfg, setCfg] = useState<OrganismoConfig>(row);
   const [alias, setAlias] = useState(row.alias ?? '');
   // logoUrlExterno: URL legacy editable; el logo subido vive aparte (cfg.logoStorageKey).
   const [logoUrlExterno, setLogoUrlExterno] = useState(row.logoUrlExterno ?? '');
+  const [correoEnvio, setCorreoEnvio] = useState(row.correoEnvioSoportes ?? '');
+  const [errorCorreo, setErrorCorreo] = useState<string | null>(null);
   const [activo, setActivo] = useState(row.activo);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -233,12 +239,19 @@ function EditModal({ row, editable, onClose, onSaved, onReload }: { row: Fila; e
   const submitGeneral = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    const correoTrim = correoEnvio.trim();
+    if (correoTrim && (correoTrim.length > 254 || !RE_CORREO_OT.test(correoTrim))) {
+      setErrorCorreo('Escribe un correo válido o déjalo vacío.');
+      return;
+    }
+    setErrorCorreo(null);
     setSubmitting(true);
     try {
       await api.put(`/transito/organismos-config/${row.codigo}`, {
         alias: alias.trim() || null,
         logoUrl: logoUrlExterno.trim() || null,
         activo,
+        correoEnvioSoportes: correoTrim || null,
       });
       toast.success('Organismo actualizado');
       onSaved();
@@ -312,10 +325,35 @@ function EditModal({ row, editable, onClose, onSaved, onReload }: { row: Fila; e
 
       {tab === 'general' && (
         <form onSubmit={submitGeneral} className="space-y-4">
-          <label className={ETIQUETA}>
+          <label className={ETIQUETA} htmlFor="org-alias">
             Alias (nombre corto en bandeja)
-            <input className={`${inputCls} mt-1`} maxLength={120} value={alias} onChange={(e) => setAlias(e.target.value)} placeholder={row.ciudad} />
+            <input id="org-alias" className={`${inputCls} mt-1`} maxLength={120} value={alias} onChange={(e) => setAlias(e.target.value)} placeholder={row.ciudad} />
           </label>
+          <div>
+            <label className={ETIQUETA} htmlFor="org-correo-envio">
+              Correo (envío de soportes)
+            </label>
+            <input
+              id="org-correo-envio"
+              type="email"
+              className={`${inputCls} mt-1`}
+              maxLength={254}
+              value={correoEnvio}
+              autoComplete="off"
+              aria-invalid={errorCorreo ? true : undefined}
+              aria-describedby={errorCorreo ? 'org-correo-envio-error' : 'org-correo-envio-ayuda'}
+              onChange={(e) => { setCorreoEnvio(e.target.value); if (errorCorreo) setErrorCorreo(null); }}
+              placeholder="opcional"
+              disabled={!editable || submitting}
+            />
+            {errorCorreo ? (
+              <p id="org-correo-envio-error" role="alert" className="mt-1 text-xs font-semibold text-[var(--kit-rojo-texto)]">{errorCorreo}</p>
+            ) : (
+              <p id="org-correo-envio-ayuda" className="nota mt-1 text-[var(--color-text-tertiary)]">
+                Opcional. Si falta, el envío manual permite escribir el destinatario a mano.
+              </p>
+            )}
+          </div>
           <div className={BLOQUE}>
             <p className="mb-2 text-sm font-semibold text-[var(--color-text-secondary)]">Logo subido</p>
             <div className="flex items-center gap-3">
