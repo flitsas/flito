@@ -11,7 +11,7 @@
 //   por nombre va en el CUERPO de `POST …/archivos/buscar` (puede llevar placa o cédula: AGENTS §14). Sin funciones nuevas.
 //
 // Errores: 400 (cuerpo/params/query; con `campos` cuando se sabe cuáles; `ARCHIVO_NO_PDF`; `CARPETA_RAIZ`) · 403 (sin la operación) ·
-// 404 `CONEXION_NO_ENCONTRADA` / `ARCHIVO_NO_ENCONTRADO` / `CARPETA_NO_ENCONTRADA` · 409 `CONEXION_DUPLICADA` / `ARCHIVO_PROCESANDO` · 413 `ARCHIVO_DEMASIADO_GRANDE` · 429 (probar/procesar) ·
+// 404 `CONEXION_NO_ENCONTRADA` / `ARCHIVO_NO_ENCONTRADO` / `CARPETA_NO_ENCONTRADA` · 409 `CONEXION_DUPLICADA` / `ARCHIVO_PROCESANDO` · 413 `ARCHIVO_DEMASIADO_GRANDE` · 429 (probar/procesar/archivos-buscar) ·
 // 502 (el proveedor rechazó el acceso o no respondió; `motivo` = código corto, nunca el cuerpo del proveedor) · 503 `no_disponible`
 // (identidad global o llave sin configurar).
 // La lógica vive en `flito-drives-secretarias.service.ts` (catálogo) y `flito-drives-secretarias.carpetas.ts` (árbol).
@@ -19,7 +19,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import type { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
-import { drivesProbarLimiter, drivesProcesarLimiter } from '../../shared/middleware/rateLimiter.js';
+import { drivesBuscarLimiter, drivesProbarLimiter, drivesProcesarLimiter } from '../../shared/middleware/rateLimiter.js';
 import { DrivesEncKeyError } from './flito-drives-secretarias.cifrado.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveArchivoNoEncontradoError, DriveArchivoNoPdfError,
@@ -175,7 +175,7 @@ router.get('/conexiones/:id/archivos', exigirFuncion('drives_secretarias.conexio
  * `BuscarArchivosDriveBody` → `RespuestaBuscarArchivosDrive` (D14): una carpeta (raíz si falta `carpetaId`), sus subcarpetas y una
  * página de sus PDF, con filtro de estado y búsqueda por nombre en el CUERPO. Lectura por POST (AGENTS §14). Deja registro PII.
  */
-router.post('/conexiones/:id/archivos/buscar', exigirFuncion('drives_secretarias.conexion.listar_archivos'),
+router.post('/conexiones/:id/archivos/buscar', exigirFuncion('drives_secretarias.conexion.listar_archivos'), drivesBuscarLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     const p = validar(paramsConexionSchema, req.params, res);
     if (!p) return;

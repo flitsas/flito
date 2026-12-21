@@ -4,13 +4,16 @@
 // `fetch` se sustituye: no hay red ni credenciales reales.
 // D14 (subcarpetas): `listarHijos` separa carpetas/PDF y descarta `remoteItem`; una subcarpeta vale solo si su ruta está DENTRO de
 // la de la raíz (la hermana `/Raiz2` no), con UN refresco de la ruta raíz; la guarda exige mismo `driveId`, padre y ruta.
+// La comparación es por SEGMENTOS decodificados uno a uno: la hermana `Raiz%2Fx` no pasa y un segmento mal codificado rechaza.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.stubGlobal('fetch', fetchMock);
 
 import { env } from '../../../src/config/env.js';
-import { ajustesAdaptadores, crearAdaptador, MAX_BYTES_PDF } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.adapters.js';
+import {
+  ajustesAdaptadores, crearAdaptador, MAX_BYTES_PDF, rutaDentroDeRaiz, segmentosDeRuta,
+} from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.adapters.js';
 import { cifrarCredenciales } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.cifrado.js';
 import {
   DriveAccesoDenegadoError, DriveArchivoDemasiadoGrandeError, DriveDatosInvalidosError, DriveSecretariasNoConfiguradoError,
@@ -184,7 +187,29 @@ describe('listarHijos (D14)', () => {
       .mockResolvedValueOnce(json({ id: 'CARPETA1', name: 'Nuevo nombre', parentReference: { path: '/drives/DRIVE1/root:' } }));
     const a = await crearAdaptador(fila(), { rutaRaiz: RAIZ });
     expect((await a.listarHijos('SUB', { maxElementos: 2000 })).fueraDeRaiz).toBe(false);
-    expect(a.rutaRaizConocida()).toBe('/drives/DRIVE1/root:/Nuevo nombre');
+    // La ruta se guarda CRUDA (el nombre codificado como el `path` de Graph); se compara por segmentos decodificados.
+    expect(a.rutaRaizConocida()).toBe('/drives/DRIVE1/root:/Nuevo%20nombre');
+  });
+  it('carpeta HERMANA con barra codificada (`Raiz%2Fx`): un solo segmento «Raiz/x» ≠ «Raiz» → fuera de la raíz', async () => {
+    fetchMock.mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({ value: [item('1', 'a.pdf', { parentReference: { id: 'SUB', driveId: 'DRIVE1', path: '/drives/DRIVE1/root:/Raiz%2Fx' } })] }))
+      .mockResolvedValueOnce(json({ id: 'CARPETA1', name: 'Raiz', parentReference: { path: '/drives/DRIVE1/root:' } }));
+    const r = await (await crearAdaptador(fila(), { rutaRaiz: RAIZ })).listarHijos('SUB', { maxElementos: 2000 });
+    expect(r.fueraDeRaiz).toBe(true);
+    expect(urls().filter((u) => u.includes('/items/CARPETA1?'))).toHaveLength(1);
+  });
+  it('subcarpeta legítima con espacios y tildes codificados (raíz guardada sin codificar): dentro, sin llamada extra', async () => {
+    const hijo = { parentReference: { id: 'SUB', driveId: 'DRIVE1', path: '/drives/DRIVE1/root:/Secretar%C3%ADa%20Tr%C3%A1nsito/2026%20Diciembre' } };
+    fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ value: [item('1', 'a.pdf', hijo)] }));
+    const r = await (await crearAdaptador(fila(), { rutaRaiz: '/drives/DRIVE1/root:/Secretaría Tránsito' })).listarHijos('SUB', { maxElementos: 2000 });
+    expect(r.fueraDeRaiz).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it('segmento mal codificado (`%E0%A4%A`) en la ruta de la subcarpeta → fuera de la raíz (falla cerrada)', async () => {
+    fetchMock.mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({ value: [item('1', 'a.pdf', { parentReference: { id: 'SUB', driveId: 'DRIVE1', path: `${RAIZ}/%E0%A4%A` } })] }))
+      .mockResolvedValueOnce(json({ id: 'CARPETA1', name: 'Raiz', parentReference: { path: '/drives/DRIVE1/root:' } }));
+    expect((await (await crearAdaptador(fila(), { rutaRaiz: RAIZ })).listarHijos('SUB', { maxElementos: 2000 })).fueraDeRaiz).toBe(true);
   });
   it('subcarpeta vacía: la ruta sale de UN `GET item` de la carpeta', async () => {
     fetchMock.mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ value: [] }))
@@ -200,6 +225,32 @@ describe('listarHijos (D14)', () => {
     }
     const r = await (await crearAdaptador(fila())).listarHijos('CARPETA1', { maxElementos: 2000 });
     expect(r).toMatchObject({ truncado: true, paginas: 10 });
+  });
+});
+
+describe('rutaDentroDeRaiz (segmentos decodificados uno a uno)', () => {
+  it.each([
+    ['la propia raíz', RAIZ, true],
+    ['subcarpeta', `${RAIZ}/2026/Dic`, true],
+    ['subcarpeta con espacios y tildes codificados', `${RAIZ}/Tr%C3%A1mites%20SOAT`, true],
+    ['barra final en la raíz', `${RAIZ}/2026`, true],
+    ['hermana `/Raiz2`', '/drives/DRIVE1/root:/Raiz2', false],
+    ['hermana con barra codificada `Raiz%2Fx`', '/drives/DRIVE1/root:/Raiz%2Fx', false],
+    ['hermana con barra codificada en minúscula `Raiz%2fx`', '/drives/DRIVE1/root:/Raiz%2fx/y', false],
+    ['el padre de la raíz', '/drives/DRIVE1/root:', false],
+    ['otro drive', '/drives/DRIVE2/root:/Raiz/2026', false],
+    ['segmento mal codificado', `${RAIZ}/100%`, false],
+    ['vacía', '', false],
+  ])('%s → %s', (_n, ruta, esperado) => {
+    expect(rutaDentroDeRaiz(ruta, _n === 'barra final en la raíz' ? `${RAIZ}/` : RAIZ)).toBe(esperado);
+  });
+  it('raíz mal codificada → nada está dentro; la raíz codificada y la cruda comparan igual', () => {
+    expect(rutaDentroDeRaiz(`${RAIZ}/x`, '/drives/DRIVE1/root:/Ra%iz')).toBe(false);
+    expect(rutaDentroDeRaiz('/drives/DRIVE1/root:/Mi%20Carpeta/x', '/drives/DRIVE1/root:/Mi Carpeta')).toBe(true);
+  });
+  it('segmentosDeRuta: parte ANTES de decodificar; `null` si un segmento no decodifica', () => {
+    expect(segmentosDeRuta('/a/Raiz%2Fx/')).toEqual(['', 'a', 'Raiz/x']);
+    expect(segmentosDeRuta('/a/%ZZ')).toBeNull();
   });
 });
 

@@ -1,13 +1,15 @@
 // Épica #15149 (ADR-0067 D14) — registro de carpetas y navegación manual (RN-DRVK-1…5): carpeta de otra conexión → 404, alta
 // pendiente (regla 2), migas y ruta truncada, la raíz no se excluye, reincluir vuelve pendiente el subárbol, lista P1 (filtro,
-// búsqueda sin tildes, página, total, conteos, truncado), OneDrive fuera de la raíz → 404, registro PII sin nombres en el log.
+// búsqueda sin tildes, página, total, conteos, truncado), OneDrive fuera de la raíz → 404, registro PII sin nombres en el log,
+// desligue de hijas ausentes tras un listado completo (RN-DRVK-6; truncado no borra).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from 'express';
 
 const h = vi.hoisted(() => {
-  const colas = { select: [] as unknown[], insert: [] as unknown[], execute: [] as unknown[] };
+  const colas = { select: [] as unknown[], insert: [] as unknown[], execute: [] as unknown[], delete: [] as unknown[] };
   const llamadas = {
     set: [] as Record<string, unknown>[], values: [] as unknown[], conflicto: [] as unknown[], execute: [] as unknown[],
+    borrado: [] as unknown[],
   };
   const cadena = (resultado: unknown) => {
     const t: Record<string, unknown> = {};
@@ -23,7 +25,11 @@ const h = vi.hoisted(() => {
     select: vi.fn(() => sacar(colas.select)),
     insert: vi.fn(() => sacar(colas.insert)),
     update: vi.fn(() => cadena([])),
-    delete: vi.fn(() => cadena([])),
+    delete: vi.fn(() => {
+      const t = cadena(colas.delete.length > 0 ? colas.delete.shift() : []);
+      t.where = (w: unknown) => { llamadas.borrado.push(w); return t; };
+      return t;
+    }),
     execute: vi.fn(async (q: unknown) => { llamadas.execute.push(q); return colas.execute.length > 0 ? colas.execute.shift() : []; }),
   };
   db.transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db));
@@ -43,13 +49,17 @@ vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.
   ...(await orig<object>()), crearAdaptador: h.crearAdaptador,
 }));
 
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import {
-  asegurarRaiz, buscarArchivos, fijarExclusion, filaDeCarpeta, filtroDeEstado, hijaNacePendiente, listarExcluidas,
+  asegurarRaiz, buscarArchivos, desligarAusentes, fijarExclusion, filaDeCarpeta, filtroDeEstado, hijaNacePendiente, listarExcluidas,
   normalizarBusqueda, rutaDeCadena, upsertHijas, type FilaCarpeta,
 } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.carpetas.js';
 import { DriveCarpetaNoEncontradaError, DriveCarpetaRaizError } from '../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.errors.js';
 
 const req = {} as Request;
+/** SQL y parámetros de una condición `where` capturada. */
+const aSql = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
 const AHORA = new Date('2035-03-01T10:00:00.000Z');
 const CX = '0b9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e11';
 const conexion = (extra: Record<string, unknown> = {}) => ({
@@ -62,8 +72,9 @@ const carpeta = (extra: Partial<FilaCarpeta> = {}): FilaCarpeta => ({
 const pdf = (fileId: string, nombre: string) => ({ fileId, nombre, tamanoBytes: 10, modificadoEn: AHORA.toISOString(), creadoEn: null, modificadoPor: 'Ana' });
 
 beforeEach(() => {
-  h.colas.select.length = 0; h.colas.insert.length = 0; h.colas.execute.length = 0;
+  h.colas.select.length = 0; h.colas.insert.length = 0; h.colas.execute.length = 0; h.colas.delete.length = 0;
   h.llamadas.set.length = 0; h.llamadas.values.length = 0; h.llamadas.conflicto.length = 0; h.llamadas.execute.length = 0;
+  h.llamadas.borrado.length = 0;
   for (const f of [h.audit, h.pii, h.cargarFila, h.cargarFilaActiva, h.listarHijos, h.crearAdaptador]) f.mockReset();
   for (const k of ['select', 'insert', 'update', 'delete', 'execute', 'transaction']) (h.db[k] as ReturnType<typeof vi.fn>).mockClear();
   h.cargarFilaActiva.mockResolvedValue(conexion());
@@ -106,6 +117,28 @@ describe('registro (RN-DRVK-1/2)', () => {
     await expect(upsertHijas(conexion() as never, carpeta({ conexionId: 'otra' }), [{ carpetaId: 'A', nombre: 'a', modificadoEn: null }]))
       .rejects.toBeInstanceOf(DriveCarpetaNoEncontradaError);
     expect(h.db.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('desligue (RN-DRVK-6)', () => {
+  const padre = carpeta({ id: 'S', proveedorCarpetaId: 'PS', padreId: 'R0', profundidad: 1 });
+  const hija = (id: string) => ({ carpetaId: id, nombre: 'x', modificadoEn: null });
+  it('listado COMPLETO: borra las hijas de ESTE padre y conexión cuyo id del proveedor no vino (el CASCADE se lleva su subárbol)', async () => {
+    h.colas.delete.push([{ id: 'VIEJA' }]);
+    expect(await desligarAusentes(padre, [hija('A'), hija('B'), hija('A')], false)).toBe(1);
+    const { sql, params } = aSql(h.llamadas.borrado[0]);
+    expect(sql).toMatch(/"conexion_id" = \$1 and "flito_drive_carpetas"\."padre_id" = \$2 and "flito_drive_carpetas"\."proveedor_carpeta_id" not in \(\$3, \$4\)/);
+    expect(params).toEqual([CX, 'S', 'A', 'B']);
+  });
+  it('listado completo SIN subcarpetas: borra todas las hijas registradas del padre (sin NOT IN)', async () => {
+    await desligarAusentes(padre, [], false);
+    const { sql, params } = aSql(h.llamadas.borrado[0]);
+    expect(sql).not.toMatch(/not in/);
+    expect(params).toEqual([CX, 'S']);
+  });
+  it('listado TRUNCADO: no borra nada (falla segura, no se pierden exclusiones)', async () => {
+    expect(await desligarAusentes(padre, [hija('A')], true)).toBe(0);
+    expect(h.db.delete).not.toHaveBeenCalled();
   });
 });
 
@@ -164,6 +197,16 @@ describe('buscarArchivos (P1)', () => {
     expect(entrada).toMatchObject({ camposAccedidos: ['nombre_archivo', 'modificado_por', 'nombre_carpeta'] });
     expect(JSON.stringify(entrada)).not.toMatch(/acta|Resoluci/);
   });
+  it('RN-DRVK-6: listado completo desliga las hijas ausentes de la carpeta listada; truncado no borra nada', async () => {
+    preparar();
+    await buscarArchivos(CX, { limite: 25, desde: 0 }, req);
+    expect(h.db.delete).toHaveBeenCalledTimes(1);
+    expect(aSql(h.llamadas.borrado[0]).params).toEqual([CX, 'R0', 'S1']);
+    (h.db.delete as ReturnType<typeof vi.fn>).mockClear();
+    preparar({ truncado: true });
+    await buscarArchivos(CX, { limite: 25, desde: 0 }, req);
+    expect(h.db.delete).not.toHaveBeenCalled();
+  });
   it('carpetaId de otra conexión → 404 sin llamar al proveedor', async () => {
     h.colas.select.push([carpeta()], []);
     await expect(buscarArchivos(CX, { carpetaId: 'c0a8f4f0-6f0a-4a39-9d5c-6f2a8c1b7e22', limite: 25, desde: 0 }, req))
@@ -174,6 +217,7 @@ describe('buscarArchivos (P1)', () => {
     preparar({ fueraDeRaiz: true });
     await expect(buscarArchivos(CX, { limite: 25, desde: 0 }, req)).rejects.toBeInstanceOf(DriveCarpetaNoEncontradaError);
     expect(h.db.insert).not.toHaveBeenCalled();
+    expect(h.db.delete).not.toHaveBeenCalled();
     expect(h.pii).not.toHaveBeenCalled();
   });
   it('subcarpeta dentro de una excluida: sus hijas salen `excluidaPorAncestro`', async () => {

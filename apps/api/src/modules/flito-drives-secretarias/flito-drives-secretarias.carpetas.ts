@@ -16,9 +16,17 @@
  *   (RN-DRVC-8 regla 6). Idempotente. `audit()` con el uuid, sin el nombre.
  * RN-DRVK-5 · Migas con CTE recursiva acotada a {@link MAX_SALTOS} saltos (un registro desfasado por carpetas movidas podría
  *   formar un ciclo transitorio: el tope lo corta).
+ * RN-DRVK-6 · Desligue (S2, sin llamadas extra al proveedor): cuando el SERVIDOR lista una carpeta del registro de forma COMPLETA
+ *   (sin `truncado`, sin `fueraDeRaiz`), las hijas registradas bajo ella que no aparecieron en ese listado se BORRAN del registro
+ *   (`desligarAusentes`). La FK `padre_id ON DELETE CASCADE` se lleva su subárbol y el ledger conserva `carpeta_ruta` (su
+ *   `carpeta_id` pasa a NULL). Su uuid deja de existir: `buscar`, `procesar` y `exclusion` responden 404 `CARPETA_NO_ENCONTRADA`.
+ *   Aplica al navegar (`buscarArchivos`) y al recorrido del automático. Listado truncado, cortado o fallido → no se borra nada
+ *   (falla segura: un listado parcial no hace perder exclusiones). Efecto aceptado: una carpeta que sale y vuelve renace como
+ *   nueva (RN-DRVK-2) y pierde su marca de exclusión; su contenido ya tiene fila en el ledger por `fileId`, así que no se
+ *   reprocesa. Una carpeta MOVIDA a otro padre ya listado cambia de `padre_id` en el upsert y no la toca el desligue del viejo.
  */
 import type { Request } from 'express';
-import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import {
   DRIVE_EXCLUIDAS_TOPE, DRIVE_SUBCARPETAS_TOPE,
   type DriveArchivoDto, type DriveArchivoEstado, type DriveArchivoFiltroEstado, type DriveCarpetaDto,
@@ -118,6 +126,24 @@ export async function upsertHijas(conexion: ConexionSellos, padre: FilaCarpeta, 
   return out;
 }
 
+/**
+ * RN-DRVK-6: borra del registro las hijas de `padre` que NO están en `presentes` (ids del proveedor del listado COMPLETO que el
+ * servidor acaba de hacer). Con `truncado` no hace nada (falla segura). El CASCADE se lleva el subárbol. Devuelve cuántas borró.
+ * Log: solo uuids del registro y el conteo (Ley 1581).
+ */
+export async function desligarAusentes(padre: FilaCarpeta, presentes: CarpetaDriveMeta[], truncado: boolean): Promise<number> {
+  if (truncado) return 0;
+  const ids = [...new Set(presentes.map((h) => h.carpetaId).filter((id) => !!id))];
+  const borradas = await db.delete(reg).where(and(
+    eq(reg.conexionId, padre.conexionId), eq(reg.padreId, padre.id),
+    ids.length ? notInArray(reg.proveedorCarpetaId, ids) : undefined,
+  )).returning({ id: reg.id });
+  if (borradas.length) {
+    log.info({ conexionId: padre.conexionId, carpetaId: padre.id, desligadas: borradas.length }, 'subcarpetas fuera del árbol desligadas del registro');
+  }
+  return borradas.length;
+}
+
 /** La fila `carpetaId` SOLO si es de esa conexión; si no, 404 `CARPETA_NO_ENCONTRADA`. */
 export async function filaDeCarpeta(conexionId: string, carpetaId: string): Promise<FilaCarpeta> {
   const [f] = await db.select().from(reg).where(and(eq(reg.id, carpetaId), eq(reg.conexionId, conexionId))).limit(1);
@@ -214,6 +240,7 @@ export async function buscarArchivos(conexionId: string, c: ConsultaArchivos, re
   }
   await guardarRutaRaiz(raiz, adaptador);
   const hijas = await upsertHijas(fila, carpeta, r.carpetas);
+  await desligarAusentes(carpeta, r.carpetas, r.truncado);
   const estados = await estadosDelLedger(conexionId, r.pdfs.map((a) => a.fileId));
 
   const q = c.q ? normalizarBusqueda(c.q) : null;

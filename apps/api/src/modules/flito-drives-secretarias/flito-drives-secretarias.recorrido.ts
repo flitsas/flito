@@ -13,13 +13,15 @@
  *   carpeta y se sigue. La saltada cuenta como leída para la ronda (no bloquea el sello).
  * RN-DRVR-5 · `completo` (precondición del sello, RN-DRVC-8 regla 5): se listó la raíz y todo el nivel 1 no excluido sin corte, y
  *   en el registro no queda ninguna carpeta de profundidad 1–2 vista en este barrido, fuera de subárbol excluido, que nunca se listó.
+ * RN-DRVR-6 · Desligue (RN-DRVK-6): todo listado COMPLETO de una carpeta del registro (raíz y niveles 1–2; sin `truncado` ni
+ *   `fueraDeRaiz`) borra del registro las hijas que ya no aparecen. Un listado fallido o truncado no borra nada.
  * Ley 1581: el log lleva ids de conexión/registro y conteos; nunca nombres de carpeta ni ids del proveedor.
  */
 import { inArray, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { flitoDriveCarpetas, type flitoDriveConexiones } from '../../db/schema.js';
 import type { ArchivoDriveMeta, DriveAdapter } from './flito-drives-secretarias.adapters.js';
-import { rutaDeCadena, upsertHijas, type FilaCarpeta } from './flito-drives-secretarias.carpetas.js';
+import { desligarAusentes, rutaDeCadena, upsertHijas, type FilaCarpeta } from './flito-drives-secretarias.carpetas.js';
 import { DriveAccesoDenegadoError } from './flito-drives-secretarias.errors.js';
 
 /** Niveles bajo la raíz que lee el automático (decisión 2). */
@@ -114,6 +116,7 @@ export async function recorrerArbol(
   };
   const modNivel1 = new Map(r0.carpetas.map((c) => [c.carpetaId, c.modificadoEn]));
   const nivel1 = (await upsertHijas(conexion, raiz, r0.carpetas, ahora)).sort(porModificacionDesc(modNivel1));
+  await desligarAusentes(raiz, r0.carpetas, r0.truncado);
   const nivel2: Array<{ fila: FilaCarpeta; padre: FilaCarpeta }> = [];
 
   /** Lista una subcarpeta. `false` = hay que cortar el recorrido. */
@@ -139,6 +142,8 @@ export async function recorrerArbol(
     paginas += r.paginas;
     leidas.push(c.id);
     if (r.fueraDeRaiz) { saltadas++; return true; }
+    // El nivel 2 no registra a sus hijas (no baja), pero su listado completo sí dice cuáles ya no están.
+    await desligarAusentes(c, r.carpetas, r.truncado);
     const pdfs = recortar(r.pdfs);
     const ruta = rutaDeCadena(padre ? [raiz, padre, c] : [raiz, c]);
     subcarpetas.push({ fila: c, ruta, pdfs, truncado: r.truncado, recortado: pdfs.length < r.pdfs.length });

@@ -147,11 +147,34 @@ export async function probarListando(adaptador: Pick<DriveAdapter, 'listarPdfs'>
 }
 
 /**
- * ¿La ruta de Graph `ruta` está dentro de `rutaRaiz`? La barra evita aceptar la hermana (`/Raiz2` no está dentro de `/Raiz`).
+ * Segmentos de una ruta CRUDA de Graph, cada uno decodificado por separado (se parte por `/` ANTES de decodificar: un `%2F` queda
+ * dentro de su segmento y no fabrica otro). Las barras finales sobran. `null` si algún segmento no decodifica (URI mal formada).
+ */
+export function segmentosDeRuta(ruta: string): string[] | null {
+  const crudos = ruta.split('/');
+  while (crudos.length > 1 && crudos[crudos.length - 1] === '') crudos.pop();
+  const out: string[] = [];
+  for (const s of crudos) {
+    try {
+      out.push(decodeURIComponent(s));
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+
+/**
+ * ¿La ruta cruda de Graph `ruta` está dentro de `rutaRaiz` (también cruda)? Los segmentos de la raíz deben ser PREFIJO EXACTO de
+ * los de la ruta: `/Raiz2` no está dentro de `/Raiz`, ni la hermana `Raiz%2Fx` (un solo segmento «Raiz/x»). Un segmento mal
+ * codificado en cualquiera de las dos rechaza (falla cerrada).
  */
 export function rutaDentroDeRaiz(ruta: string | null | undefined, rutaRaiz: string | null | undefined): boolean {
   if (!ruta || !rutaRaiz) return false;
-  return ruta === rutaRaiz || ruta.startsWith(`${rutaRaiz}/`);
+  const r = segmentosDeRuta(ruta);
+  const raiz = segmentosDeRuta(rutaRaiz);
+  if (!r || !raiz || r.length < raiz.length) return false;
+  return raiz.every((s, i) => s === r[i]);
 }
 
 type FilaConexion = typeof flitoDriveConexiones.$inferSelect;

@@ -15,7 +15,8 @@
  *
  * D14 (subcarpetas): `listarHijos` separa PDF y carpetas y descarta todo `remoteItem` (accesos directos y carpetas compartidas de
  * otro drive): no se siguen nunca. Como la app de Entra puede ver más que la carpeta compartida, una subcarpeta solo vale si su
- * `parentReference.path` está DENTRO de la ruta de la raíz (`rutaDentroDeRaiz`; comparación sobre la ruta decodificada). Si no casa,
+ * `parentReference.path` está DENTRO de la ruta de la raíz (`rutaDentroDeRaiz`: segmento a segmento, cada uno decodificado por
+ * separado; un segmento mal codificado rechaza). Si no casa,
  * se refresca la ruta de la raíz UNA vez (renombre) y se recompara. La guarda de `metaArchivo`/`descargar` exige además el mismo
  * `driveId` y el padre directo indicado.
  */
@@ -177,16 +178,6 @@ const esPdfGraph = (i: ItemGraph): boolean =>
 /** Carpeta navegable: `folder` sin `remoteItem` (un acceso directo a otra carpeta NO abre su contenido). */
 const esCarpetaGraph = (i: ItemGraph): boolean => !!i.folder && !i.remoteItem && !!i.id;
 
-/** Graph devuelve `path` codificado y no siempre igual que `encodeURIComponent`: se compara la ruta decodificada. */
-function normalizarRuta(r: string | null | undefined): string | null {
-  if (!r) return null;
-  try {
-    return decodeURIComponent(r);
-  } catch {
-    return r;
-  }
-}
-
 const aMeta = (i: ItemGraph): ArchivoDriveMeta => ({
   fileId: i.id!, nombre: i.name ?? '', tamanoBytes: typeof i.size === 'number' ? i.size : null,
   modificadoEn: i.lastModifiedDateTime ?? null,
@@ -199,31 +190,33 @@ export function crearAdaptadorOnedrive(fila: FilaAdaptable, semilla: SemillaAdap
   const { onedriveDriveId: driveId, onedriveItemId: carpetaId } = fila;
   if (!driveId || !carpetaId) throw new DriveAccesoDenegadoError('carpeta_no_encontrada');
   const cred = credencialesDeConexionOnedrive(fila);
-  /** Ruta (decodificada) de la raíz: la del registro, la que trae el listado de la raíz o la de un `GET item` (≤ 1 llamada). */
-  let rutaRaiz: string | null = normalizarRuta(semilla.rutaRaiz);
-  let rutaRaizCruda: string | null = semilla.rutaRaiz ?? null;
+  /**
+   * Ruta CRUDA (tal como la da Graph) de la raíz: la del registro, la que trae el listado de la raíz o la de un `GET item` (≤ 1
+   * llamada). Nunca se decodifica entera: `rutaDentroDeRaiz` decodifica segmento a segmento al comparar.
+   */
+  let rutaRaiz: string | null = semilla.rutaRaiz ?? null;
 
   /** Ruta de UNA carpeta (la que tendrían sus hijos en `parentReference.path`): 1 llamada. */
   async function rutaDeCarpeta(itemId: string): Promise<string | null> {
     const i = await graphJson<ItemGraph>(cred, `${BASE_GRAPH}/drives/${enc(driveId!)}/items/${enc(itemId)}?$select=${SELECT_CARPETA}`);
     if (i.root !== undefined && i.root !== null) return `/drives/${driveId}/root:`;
     if (!i.parentReference?.path || !i.name) return null;
-    return `${i.parentReference.path}/${i.name}`;
+    // `path` llega codificado; el nombre no: se codifica para que la ruta entera compare por segmentos (un `%` o `/` del nombre
+    // no puede fabricar otro segmento).
+    return `${i.parentReference.path}/${enc(i.name)}`;
   }
 
   async function refrescarRutaRaiz(): Promise<string | null> {
-    rutaRaizCruda = await rutaDeCarpeta(carpetaId!);
-    rutaRaiz = normalizarRuta(rutaRaizCruda);
+    rutaRaiz = await rutaDeCarpeta(carpetaId!);
     return rutaRaiz;
   }
 
   /** ¿`ruta` (de Graph) está dentro de la raíz? Si no casa, refresca la ruta de la raíz UNA vez y recompara. */
   async function dentroDeRaiz(ruta: string | null | undefined): Promise<boolean> {
-    const r = normalizarRuta(ruta);
-    if (!r) return false;
+    if (!ruta) return false;
     const conocida = rutaRaiz;
-    if (conocida && rutaDentroDeRaiz(r, conocida)) return true;
-    return rutaDentroDeRaiz(r, await refrescarRutaRaiz());
+    if (conocida && rutaDentroDeRaiz(ruta, conocida)) return true;
+    return rutaDentroDeRaiz(ruta, await refrescarRutaRaiz());
   }
 
   /** Guarda de un archivo: PDF del mismo drive, padre directo = la carpeta indicada y, si no es la raíz, ruta dentro de la raíz. */
@@ -270,7 +263,7 @@ export function crearAdaptadorOnedrive(fila: FilaAdaptable, semilla: SemillaAdap
       let fueraDeRaiz = false;
       if (carpetaProveedorId === carpetaId) {
         // El listado de la raíz trae su ruta exacta (gratis): se guarda para las comprobaciones siguientes.
-        if (rutaPadre) { rutaRaizCruda = rutaPadre; rutaRaiz = normalizarRuta(rutaPadre); }
+        if (rutaPadre) rutaRaiz = rutaPadre;
       } else {
         // Carpeta vacía: sin hijos que traigan la ruta → 1 `GET item`.
         fueraDeRaiz = !(await dentroDeRaiz(rutaPadre ?? await rutaDeCarpeta(carpetaProveedorId)));
@@ -283,7 +276,7 @@ export function crearAdaptadorOnedrive(fila: FilaAdaptable, semilla: SemillaAdap
       return { ...aMeta(await metaGuardada(fileId, carpetaProveedorId)), fileId };
     },
 
-    rutaRaizConocida: () => rutaRaizCruda,
+    rutaRaizConocida: () => rutaRaiz,
 
     async descargar(fileId, carpetaProveedorId) {
       const meta = await metaGuardada(fileId, carpetaProveedorId);

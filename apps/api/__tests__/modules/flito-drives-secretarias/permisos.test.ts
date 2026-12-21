@@ -104,9 +104,10 @@ describe('guardas de las rutas', () => {
   ])('%s %s exige %s', (metodo, ruta, codigo) => {
     expect(RUTAS).toContain(`router.${metodo}('${ruta}', exigirFuncion('${codigo}')`);
   });
-  it('probar, resolver enlace y procesar llevan freno por usuario', () => {
+  it('probar, resolver enlace, procesar y archivos/buscar llevan freno por usuario', () => {
     expect(RUTAS).toContain("exigirFuncion('drives_secretarias.conexion.gestionar'), drivesProbarLimiter,");
     expect(RUTAS).toContain("exigirFuncion('drives_secretarias.conexion.procesar'), drivesProcesarLimiter,");
+    expect(RUTAS).toContain("router.post('/conexiones/:id/archivos/buscar', exigirFuncion('drives_secretarias.conexion.listar_archivos'), drivesBuscarLimiter,");
   });
 });
 

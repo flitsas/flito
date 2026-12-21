@@ -1,11 +1,13 @@
 // Épica #15149 (ADR-0067 D14) — recorrido del árbol (RN-DRVR-1…5): profundidad ≤ 2, la excluida no se baja, topes y orden de
 // ronda, 429 corta sin tocar el estado, 403/404 salta la carpeta y sigue, la raíz propaga su fallo y `completo` para el sello.
+// RN-DRVR-6: cada listado completo (raíz, nivel 1 y nivel 2) desliga las hijas ausentes; fallido o fuera de la raíz, no.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   execute: vi.fn(),
   set: vi.fn(),
   upsert: vi.fn(),
+  desligar: vi.fn(),
 }));
 
 vi.mock('../../../src/db/client.js', () => ({
@@ -16,6 +18,7 @@ vi.mock('../../../src/db/client.js', () => ({
 }));
 vi.mock('../../../src/modules/flito-drives-secretarias/flito-drives-secretarias.carpetas.js', () => ({
   upsertHijas: h.upsert,
+  desligarAusentes: h.desligar,
   rutaDeCadena: (c: Array<{ nombre: string }>) => (c.length <= 1 ? null : c.map((e) => e.nombre).join(' › ')),
 }));
 
@@ -67,6 +70,7 @@ beforeEach(() => {
   adaptador.listarHijos.mockClear();
   h.set.mockReset();
   h.execute.mockReset().mockResolvedValue([]);
+  h.desligar.mockReset().mockResolvedValue(0);
   h.upsert.mockReset().mockImplementation(async (_cx: unknown, padre: FilaCarpeta, hijas: Array<{ carpetaId: string }>) =>
     hijas.map((c) => {
       profundidad[c.carpetaId] = padre.profundidad + 1;
@@ -99,6 +103,29 @@ describe('recorrerArbol — profundidad y exclusión', () => {
     arbol = { RAIZ: { carpetas: ['A'] }, A: { carpetas: ['A1', 'A2'] } };
     await recorrerArbol(conexion, adaptador, raiz(), AHORA);
     expect(listado).toEqual(['RAIZ', 'A', 'A1']);
+  });
+});
+
+describe('recorrerArbol — desligue (RN-DRVR-6)', () => {
+  const desligados = () => h.desligar.mock.calls.map(([padre, hijas, truncado]: [FilaCarpeta, Array<{ carpetaId: string }>, boolean]) =>
+    [padre.proveedorCarpetaId, hijas.map((c) => c.carpetaId), truncado]);
+  it('cada carpeta listada (raíz, nivel 1 y nivel 2) pasa su listado al desligue con su `truncado`', async () => {
+    arbol = { RAIZ: { carpetas: ['A'] }, A: { carpetas: ['B'], truncado: true }, B: { carpetas: ['C'] } };
+    await recorrerArbol(conexion, adaptador, raiz(), AHORA);
+    expect(desligados()).toEqual([['RAIZ', ['A'], false], ['A', ['B'], true], ['B', ['C'], false]]);
+  });
+  it('subcarpeta fallida (403/404 o 429) o FUERA de la raíz: no se desliga nada bajo ella', async () => {
+    arbol = {
+      RAIZ: { carpetas: ['A', 'B', 'C'] }, A: { error: new DriveAccesoDenegadoError('acceso_denegado') }, B: { fueraDeRaiz: true },
+      C: { error: new DriveAccesoDenegadoError('proveedor_no_disponible') },
+    };
+    await recorrerArbol(conexion, adaptador, raiz(), AHORA);
+    expect(desligados()).toEqual([['RAIZ', ['A', 'B', 'C'], false]]);
+  });
+  it('el fallo de la RAÍZ no desliga nada', async () => {
+    arbol = { RAIZ: { error: new DriveAccesoDenegadoError('proveedor_no_disponible') } };
+    await expect(recorrerArbol(conexion, adaptador, raiz(), AHORA)).rejects.toBeInstanceOf(DriveAccesoDenegadoError);
+    expect(h.desligar).not.toHaveBeenCalled();
   });
 });
 
