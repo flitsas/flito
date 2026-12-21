@@ -89,8 +89,13 @@ describe('DTO y listado: nunca credenciales', () => {
     h.colas.select.push([fila()]);
     await listarConexiones(false);
     expect(h.llamadas.where).toHaveLength(1);
-    expect(JSON.stringify(h.llamadas.where[0], (_k, v) => (typeof v === 'bigint' ? String(v) : v)))
-      .toContain('desactivada');
+    // El SQL de Drizzle referencia su tabla (ciclo): se serializa saltando lo ya visto.
+    const vistos = new WeakSet<object>();
+    expect(JSON.stringify(h.llamadas.where[0], (_k, v: unknown) => {
+      if (typeof v === 'bigint') return String(v);
+      if (v && typeof v === 'object') { if (vistos.has(v)) return undefined; vistos.add(v); }
+      return v;
+    })).toContain('desactivada');
     h.llamadas.where.length = 0;
     h.colas.select.push([fila()]);
     await listarConexiones(true);

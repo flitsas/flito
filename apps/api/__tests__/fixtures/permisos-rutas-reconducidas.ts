@@ -1059,6 +1059,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'GET', ruta: '/conexiones/:id/historial/:archivoId', codigo: 'drives_secretarias.conexion.ver_historial' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/procesar', codigo: 'drives_secretarias.conexion.procesar' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'PATCH', ruta: '/conexiones/:id/automatico', codigo: 'drives_secretarias.conexion.gestionar' },
+  { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/desactivar', codigo: 'drives_secretarias.conexion.gestionar' },
+  { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/reactivar', codigo: 'drives_secretarias.conexion.gestionar' },
   // 0381: la configuración global (`accion.comprobantes_outlook.configurar`, a `admin`).
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
