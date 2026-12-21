@@ -307,7 +307,7 @@ jobs:
   deploy-gitops:
     name: Deploy ${{ needs.setup.outputs.env_name }} (GitOps)
     if: |
-      always() &&
+      !cancelled() &&
       (github.ref_name == 'develop' || github.ref_name == 'staging' || github.ref_name == 'release') &&
       needs.setup.result == 'success' &&
       needs.build-api.result == 'success' &&
