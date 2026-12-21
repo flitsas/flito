@@ -3,8 +3,10 @@
  * a `cargarLote` con el origen `correo`. Lo dispara `flito-outlook-ingesta.cron.ts`; aquí no hay temporizadores.
  *
  * RN-OUT-7 · Qué conexiones tocan: `estado = 'activa'` y (`last_poll_at` nulo o vencido por `intervalo_minutos`). Desde dónde se lee:
- *   `last_poll_at` (o `historico_desde` la primera vez) MENOS un colchón de 2 min de solape; el solape nunca duplica porque la
- *   idempotencia (RN-OUT-9) lo absorbe.
+ *   `last_poll_at` (o `historico_desde` la primera vez) MENOS un colchón de 30 min de solape (`COLCHON_SOLAPE_MS`): Microsoft 365
+ *   retiene minutos los correos externos con adjunto y los entrega con su `receivedDateTime` original, así que un colchón corto
+ *   los dejaba fuera de la ventana. El solape nunca duplica porque la idempotencia (RN-OUT-9) lo absorbe. Un correo retenido más
+ *   de 30 min se sigue perdiendo (límite conocido).
  * RN-OUT-8 · Quién entra: con lista de remitentes, SOLO los de la lista de la conexión (correo exacto o `@dominio`, en minúsculas);
  *   con la lista VACÍA, TODOS los remitentes (cambio de la Épica #15147 sobre ADR-0066: decisión de la persona del 2026-12-21,
  *   que aceptó por escrito el riesgo de que, sin DMARC, un From falsificado auto-aplique un comprobante). En ambos modos un mensaje
@@ -19,7 +21,8 @@
  * RN-OUT-10 · Lotes: un mensaje con más de 5 PDF nuevos se entrega en varios `loteId` (`cargarLote` topa 5 por envío).
  * RN-OUT-11 · Actor: el dueño del buzón (`users`). Si está inactivo o borrado, la conexión se pausa (`usuario_inactivo`) sin llamar a Graph.
  * RN-OUT-12 · Resultado por conexión: éxito → `last_poll_at` = INICIO de su lectura y `last_error_code` nulo (si los topes cortaron la
- *   lectura, solo hasta el último mensaje tratado); `AUTH_REVOCADA` → `pausada_auth` + código corto, sin reintentos hasta reconectar;
+ *   lectura, último mensaje tratado + colchón, topado en el inicio y nunca hacia atrás: la próxima lectura arranca en lo
+ *   último tratado y el solape de 30 min no la atasca); `AUTH_REVOCADA` → `pausada_auth` + código corto, sin reintentos hasta reconectar;
  *   `TRANSITORIO` → log y nada más (ni estado ni `last_poll_at`): el próximo latido reintenta. Una conexión que falla no frena a las demás.
  *   Un archivo que `cargarLote` no pudo GUARDAR (S3/BD) cuenta como transitorio: frena el avance para no perder el mensaje.
  * RN-OUT-13 · Rotación: si Entra devuelve un refresh token nuevo se re-cifra con un `aad_nonce` NUEVO y se guarda (solo si la conexión
@@ -49,8 +52,15 @@ import { OutlookNoConfiguradoError } from './flito-outlook-ingesta.errors.js';
 
 const log = loggerFor('flito-outlook-ingesta.ingesta');
 
-/** Solape con la lectura anterior (RN-OUT-7). */
-export const COLCHON_SOLAPE_MS = 2 * 60_000;
+/**
+ * Solape con la lectura anterior (RN-OUT-7): se lee desde `last_poll_at` MENOS este colchón.
+ * 30 min y no 2 porque Microsoft 365 retiene los correos EXTERNOS con adjunto (Safe Attachments) varios minutos antes de
+ * ponerlos en la Bandeja, y al entregarlos conservan su `receivedDateTime` de llegada al servidor: con 2 min, un comprobante
+ * que llegó a las 11:36 y apareció a las 11:44 ya caía antes de la ventana y se perdía para siempre (Épica #15147, DEV
+ * 2026-12-21). La relectura no duplica: la absorbe la idempotencia (RN-OUT-9, ledger por mensaje + adjunto).
+ * Límite conocido: un correo retenido MÁS de 30 min tras su `receivedDateTime` se sigue perdiendo.
+ */
+export const COLCHON_SOLAPE_MS = 30 * 60_000;
 /** `cargarLote` topa 5 archivos por envío (RN-OUT-10). */
 export const PDFS_POR_LOTE = 5;
 /** Conexiones por latido (las más atrasadas primero). */
@@ -287,8 +297,11 @@ export async function ingerirConexion(c: ConexionDue, inicio: Date, limiteTick: 
 
     let avance: Date | null = inicio;
     if (cortado) {
-      // Los topes cortaron la lectura: solo se avanza hasta lo tratado, y nunca hacia atrás.
-      const hasta = ultimoTratado ? new Date(Math.min(Date.parse(ultimoTratado), inicio.getTime())) : null;
+      // Los topes cortaron la lectura (RN-OUT-12). El próximo `desde` es `avance − COLCHON`, así que se guarda
+      // `último tratado + COLCHON` (topado en el inicio): la próxima lectura arranca justo en lo último tratado (no se salta
+      // nada posterior) y, si se trató algo más allá del `desde` de hoy, arranca estrictamente después (no se atasca releyendo
+      // el mismo tramo cuando el solape tiene más mensajes que los topes). Nunca hacia atrás; sin nada tratado, no se toca.
+      const hasta = ultimoTratado ? new Date(Math.min(Date.parse(ultimoTratado) + COLCHON_SOLAPE_MS, inicio.getTime())) : null;
       avance = hasta && (!c.lastPollAt || hasta > c.lastPollAt) ? hasta : null;
     }
     await repoIngesta.marcarExito(c, avance);
