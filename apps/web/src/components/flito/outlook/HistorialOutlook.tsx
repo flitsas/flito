@@ -1,6 +1,7 @@
 // Épica #15147 — Historial de correos procesados en «Desde Outlook».
 // Paginación fija (sin scroll infinito). Celdas truncadas + `table-fixed` para no forzar
-// scroll horizontal: el asunto y el remitente caben en el ancho de la página.
+// scroll horizontal: el asunto y el remitente caben en el ancho de la página. Ninguna celda
+// desborda a la vecina (`overflow-hidden`); la fecha va en dos líneas (día / hora).
 import { useEffect, useState } from 'react';
 import {
   HISTORIAL_OUTLOOK_LIMITE_DEFECTO,
@@ -14,15 +15,47 @@ import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr } from '../../flit/flitP
 import { outlookApi } from '../../../lib/outlookApi';
 
 const LIMITE = HISTORIAL_OUTLOOK_LIMITE_DEFECTO;
-const td = 'px-3 py-2 align-top text-sm';
+const td = 'px-3 py-2 align-top text-sm overflow-hidden';
 const truncar = `${td} max-w-0 truncate`;
+/** Correos procesados antes del 21-dic-2026: FLITO aún no guardaba remitente ni asunto. */
+const SIN_DATO_TITULO = 'Procesado antes de que FLITO guardara remitente y asunto.';
 
-function fechaCorta(iso: string): string {
+const FMT_DIA = new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
+const FMT_HORA = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit' });
+
+/** Día y hora por separado: en una sola línea («21 dic 2026, 9:28 a. m.») no cabe en la columna. El día se arma
+ *  con las partes porque `es-CO` lo escribe largo («21 de dic de 2026») → «21 dic 2026». */
+function fechaPartes(iso: string): { dia: string; hora: string } | null {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('es-CO', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
+  if (Number.isNaN(d.getTime())) return null;
+  const parte = (t: Intl.DateTimeFormatPartTypes) => FMT_DIA.formatToParts(d).find((p) => p.type === t)?.value ?? '';
+  return { dia: `${parte('day')} ${parte('month').replace(/\.$/, '')} ${parte('year')}`, hora: FMT_HORA.format(d) };
+}
+
+function CeldaFecha({ iso }: { iso: string }) {
+  const p = fechaPartes(iso);
+  if (!p) return <span style={{ color: 'var(--color-text-secondary)' }}>—</span>;
+  return (
+    <time dateTime={iso} className="block">
+      <span className="block truncate" style={{ color: 'var(--color-text-primary)' }}>{p.dia}</span>
+      <span className="block truncate text-xs" style={{ color: 'var(--color-text-secondary)' }}>{p.hora}</span>
+    </time>
+  );
+}
+
+/** Remitente o asunto: el valor truncado (completo en `title`) o «Sin dato» atenuado si no se guardó. */
+function CeldaTexto({ valor }: { valor: string | null | undefined }) {
+  const v = valor?.trim();
+  return v ? (
+    <td className={truncar} style={{ color: 'var(--color-text-primary)' }} title={v}>{v}</td>
+  ) : (
+    <td className={truncar} title={SIN_DATO_TITULO}>
+      {/* Terciario y no secundario: en el kit 2026 el secundario es la misma tinta que el primario (no atenúa).
+          Medido: ≈ 5,5:1 sobre la fila clara y ≈ 8:1 sobre la oscura → cumple 4.5:1. Poppins se sirve sin cara
+          itálica y el kit pone `font-synthesis: none`: aquí se permite la oblicua sintética solo para este rótulo. */}
+      <span className="italic [font-synthesis:style]" style={{ color: 'var(--color-text-tertiary)' }}>Sin dato</span>
+    </td>
+  );
 }
 
 const ETIQUETA_RESULTADO: Record<HistorialCorreoOutlookDto['resultado'], string> = {
@@ -61,7 +94,7 @@ export default function HistorialOutlook() {
         Correos procesados
       </h2>
       <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-        Los correos de remitentes permitidos cuyos PDF entraron a la cola. Una página a la vez.
+        Los correos cuyos PDF entraron a la cola. Una página a la vez.
       </p>
 
       {error ? (
@@ -79,7 +112,7 @@ export default function HistorialOutlook() {
       ) : filas.length === 0 ? (
         <FlitEmpty>
           <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>Aún no hay correos procesados.</p>
-          <p className="mt-1">Cuando FLITO lea PDF de tus remitentes permitidos, aparecerán aquí.</p>
+          <p className="mt-1">Cuando FLITO tome PDF de tu bandeja de entrada, aparecerán aquí.</p>
         </FlitEmpty>
       ) : (
         <>
@@ -88,25 +121,21 @@ export default function HistorialOutlook() {
             <FlitTable label="Historial de correos procesados desde Outlook">
               <thead>
                 <tr>
-                  <FlitTh className="w-[9.5rem]">Fecha</FlitTh>
-                  <FlitTh className="w-[18%]">Remitente</FlitTh>
+                  <FlitTh className="w-[8rem]">Fecha</FlitTh>
+                  <FlitTh className="w-[30%]">Remitente</FlitTh>
                   <FlitTh>Asunto</FlitTh>
                   <FlitTh className="w-[4.5rem]">PDFs</FlitTh>
-                  <FlitTh className="w-[7rem]">Resultado</FlitTh>
+                  <FlitTh className="w-[8.5rem]">Resultado</FlitTh>
                 </tr>
               </thead>
               <tbody>
                 {filas.map((f) => (
                   <FlitTr key={f.mensajeId}>
-                    <td className={`${td} whitespace-nowrap`} style={{ color: 'var(--color-text-secondary)' }}>
-                      <time dateTime={f.fecha}>{fechaCorta(f.fecha)}</time>
+                    <td className={td}>
+                      <CeldaFecha iso={f.fecha} />
                     </td>
-                    <td className={truncar} style={{ color: 'var(--color-text-primary)' }} title={f.remitente || undefined}>
-                      {f.remitente || '—'}
-                    </td>
-                    <td className={truncar} style={{ color: 'var(--color-text-primary)' }} title={f.asunto || undefined}>
-                      {f.asunto || '—'}
-                    </td>
+                    <CeldaTexto valor={f.remitente} />
+                    <CeldaTexto valor={f.asunto} />
                     <td className={`${td} tabular-nums`} style={{ color: 'var(--color-text-secondary)' }}>
                       {f.pdfs}
                     </td>
