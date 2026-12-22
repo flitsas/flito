@@ -64,6 +64,7 @@ const TRAMITE = '5a3c4c2e-0f9b-4e6e-9a1d-2c3b4a5d6e7f';
 const candidato = () => ({
   tramiteId: TRAMITE, idFlit: 'FLIT-1', placa: 'ABC123', vin: null, tipoTramite: 'MATRICULA', empresa: 'Acme', flitEstado: 'Aprobado',
   soatId: 'soat-1', soatEstado: 'solicitado', impuestoEstado: null, derechoId: null, liquidacionId: null,
+  impuestosAutogestionable: true, organismoCodigo: '11001', organismoAutogestiona: false,
   docTramiteDigital: false, docLogistica: false, docServiciosAdicionales: false, createdAt: new Date('2026-09-01T00:00:00Z'),
 });
 const LOTE = '9c1d4d5e-3b7a-4c2e-9f0a-1b2c3d4e5f60';

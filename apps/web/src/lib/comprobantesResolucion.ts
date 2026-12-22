@@ -71,9 +71,10 @@ export const FALTA_LABEL: Record<Exclude<FaltaComprobante, 'sin_sello'>, string>
   revisar: 'Leído, falta tu confirmación',
 };
 
-const ADMISION_TITULO: Record<Exclude<AdmisionConcepto, 'admite'>, string> = {
+export const ADMISION_TITULO: Record<Exclude<AdmisionConcepto, 'admite'>, string> = {
   ya_pagado: FALTA_LABEL.ya_pagado,
   no_gestionado: 'El trámite no gestiona este concepto',
+  sin_registro: 'FLITO no tiene el impuesto de este trámite',
   estado_no_permitido: 'El estado del trámite no lo permite',
   liquidado: 'El trámite ya está liquidado',
   ya_documentado: 'El trámite ya tiene otro comprobante',
@@ -81,6 +82,7 @@ const ADMISION_TITULO: Record<Exclude<AdmisionConcepto, 'admite'>, string> = {
 const ADMISION_PASO: Record<Exclude<AdmisionConcepto, 'admite'>, string> = {
   ya_pagado: 'Ábrelo para adjuntarlo como documentación o descártalo.',
   no_gestionado: 'Cambia el concepto o ábrelo para adjuntarlo como documentación.',
+  sin_registro: 'Regístralo en el detalle del trámite o ábrelo para adjuntarlo como documentación.',
   estado_no_permitido: 'Podrás aplicarlo cuando el trámite avance.',
   liquidado: 'Reversa la liquidación y vuelve a aplicar.',
   ya_documentado: 'Ábrelo para adjuntarlo como documentación o descártalo.',
@@ -153,7 +155,7 @@ export function evaluarFila(c: ComprobanteListaDto, b: Borrador): Evaluacion {
   const parecidos = respuesta && !respuesta.error ? respuesta.parecidos : r?.sugeridos ?? [];
   const sugeridas = hay.length ? [] : [...new Set(parecidos.flatMap((t) => (t.placa ? [t.placa] : [])))].slice(0, MAX_SUGERIDAS);
   const admision = elegido && b.concepto ? elegido.admite?.[b.concepto] ?? null : null;
-  // Impuesto sin registro sí se intenta: el API puede darlo de alta (#15068).
+  // Un impuesto `no_gestionado` sí se intenta: el API puede darlo de alta (#15068). Con `sin_registro` nunca puede.
   const aplicable = admision === 'admite' || (admision === 'no_gestionado' && b.concepto === 'impuesto');
   const causa = aplicable ? causasDe(r?.seguro, { tramite: elegido, concepto: b.concepto, esPago: true })[0] ?? b.causasApi[0] ?? null : null;
   const tocado = b.q !== inicial.q || b.concepto !== c.concepto;
@@ -182,13 +184,15 @@ export function textosFila(c: ComprobanteListaDto, b: Borrador, ev: Evaluacion, 
   if (b.pideMotivo && ev.faltaMotivo) return { titulo: 'Falta el motivo', paso: '' };
   if (ev.aplicable && (tocado || (b.pideMotivo && ev.causa))) return { titulo: 'Listo para aplicar', paso: '' };
   const bloqueo = ev.admision && ev.admision !== 'admite' && !ev.aplicable ? ev.admision : null;
-  const titulo = tocado && bloqueo ? ADMISION_TITULO[bloqueo] : textoFalta(c);
+  // `falta` no distingue el impuesto sin registro: esa razón se dice también con la fila sin tocar.
+  const titulo = bloqueo && (tocado || bloqueo === 'sin_registro') ? ADMISION_TITULO[bloqueo] : textoFalta(c);
   return { titulo, paso: pasoSiguiente(c, b, ev, bloqueo, puede) };
 }
 
 function pasoSiguiente(c: ComprobanteListaDto, b: Borrador, ev: Evaluacion, bloqueo: Exclude<AdmisionConcepto, 'admite'> | null, puede: { buscar: boolean; releer: boolean }): string {
   if (ev.elegido) {
     if (!b.concepto) return 'Elige el concepto.';
+    if (bloqueo === 'sin_registro' && c.esPago === false) return 'Ábrelo para adjuntarlo como documentación.';
     if (bloqueo) return ADMISION_PASO[bloqueo];
     if (c.resolucion?.falta === 'otro_recibo') return 'Compáralos y aplica solo uno.';
     if (ev.causa === 'sin_sello') return 'Si ya se pagó, aplícalo y escribe el motivo.';
@@ -236,7 +240,7 @@ export function textoErrorFila(e: unknown, idFlit: string): string {
   switch (errorComprobante(e)?.codigo) {
     case 'tramite_liquidado': return `La liquidación de ${idFlit} está sellada. Reversa la liquidación y vuelve a aplicar.`;
     case 'valor_ya_documentado': return `${idFlit} ya tiene otro comprobante de este concepto. Abre el detalle para reemplazarlo.`;
-    case 'ya_pagado': case 'destino_no_admite': return `${idFlit} no admite este pago.`;
+    case 'ya_pagado': case 'destino_no_admite': return `${idFlit} no admite este pago. Cambia el concepto o ábrelo para adjuntarlo como documentación.`;
     default: return 'No se pudo aplicar. Vuelve a intentarlo.';
   }
 }

@@ -221,7 +221,7 @@ export function hrefVerTramite(tramite: { placa: string | null } | null): string
 
 /** Copy de `AdmisionConcepto` (slim §2): sufijo de las opciones del select y 2.ª línea del combobox. */
 export const ADMISION_LABEL: Record<AdmisionConcepto, string> = {
-  admite: 'admite', ya_pagado: 'ya pagado', no_gestionado: 'no gestionado',
+  admite: 'admite', ya_pagado: 'ya pagado', no_gestionado: 'no gestionado', sin_registro: 'sin registro',
   estado_no_permitido: 'estado no permitido', liquidado: 'liquidado', ya_documentado: 'ya documentado',
 };
 

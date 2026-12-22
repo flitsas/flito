@@ -60,6 +60,7 @@ describe('falta — la primera que se cumpla, con el cruce vigente', () => {
     ['ya_pagado', { vigentes: [candidato('ya_pagado')] }],
     ['no_admite', { vigentes: [candidato('no_gestionado')] }],
     ['no_admite', { ...IMPUESTO, vigentes: [candidato('estado_no_permitido', 'impuesto')] }],
+    ['no_admite', { ...IMPUESTO, vigentes: [candidato('sin_registro', 'impuesto')] }],
     ['sin_sello', IMPUESTO],
     ['una_lectura', { l: { evidencia: evidencia({ local: null }) } }],
     ['una_lectura', { l: { evidencia: null } }],
@@ -93,6 +94,7 @@ const filaLista = (n: number, over: Record<string, unknown> = {}) => ({
 });
 const filaTramite = (over: Record<string, unknown> = {}) => ({
   tramiteId: uuid(500), idFlit: 'FLIT-500', placa: PLACA, vin: 'VIN-SECRETO', tipoTramite: 'TRASPASO', empresa: 'Acme', flitEstado: 'Aprobado', soatId: null, soatEstado: null,
+  impuestosAutogestionable: false, organismoCodigo: '11001', organismoAutogestiona: false,
   impuestoEstado: null, derechoId: null, liquidacionId: null, docTramiteDigital: false, docLogistica: false, createdAt: new Date(), ...over,
 });
 /** El orden en que `listar` pregunta por `flito_comprobantes`: total, página, en espera y lecturas. */

@@ -15,7 +15,7 @@ import { CARGA_MASIVA_MAX_ARCHIVOS } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, ADMIN_USER, AUDITOR_USER, FINANCIERA_USER, FUNCIONES_POR_ROL } from '../helpers/auth';
 import { correrAxe, esperarSinViolacionesGraves } from '../helpers/axe';
-import { colaDemo, pendiente, simularCola, T } from '../helpers/comprobantesPendientes';
+import { colaDemo, pendiente, simularCola, T, tramite } from '../helpers/comprobantesPendientes';
 
 const RUTA = '/flito/comprobantes';
 const PDF_DOS_PAGINAS = fileURLToPath(new URL('../fixtures/soporte-dos-paginas.pdf', import.meta.url));
@@ -2219,10 +2219,11 @@ test.describe('Bug #15217 · Revisar uno tras otro', () => {
     await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
     await page.keyboard.press('Alt+s');
     await expect(d).toHaveAccessibleName(/impuesto_dic_12\.pdf/);
-    await expect(d).toContainText('Quedan 5 por revisar'); // saltar no resuelve
+    await expect(d).toContainText('Quedan 4 por revisar'); // el saltado ya no cuenta
     await expect(d).toContainText('Segunda lectura:JWK 780');
     await page.keyboard.press('Alt+s');
     await expect(d).toHaveAccessibleName(/recibo_dic_17\.pdf/);
+    await expect(d).toContainText('Quedan 3 por revisar');
     await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
     await page.keyboard.press('Enter');
     // Sin sello: el foco va al motivo; con él, Enter aplica.
@@ -2238,7 +2239,10 @@ test.describe('Bug #15217 · Revisar uno tras otro', () => {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(combobox(d)).toHaveValue('FLIT-20512 · TRM905');
-    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
+    // Los otros dos se saltaron: es el último por ver, pero todavía se puede saltar.
+    await expect(d).toContainText('Es el último por revisar');
+    await expect(d.getByRole('button', { name: 'Saltar' })).toBeVisible();
+    await expect(d.getByRole('button', { name: 'Aplicar', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     // Solo quedan los dos saltados: termina y lo dice.
     await expect(d).toHaveCount(0);
@@ -2435,5 +2439,230 @@ test.describe('Bug #15217 · en la revisión, la falta de sello solo propone pag
     await expect(pago).toBeChecked();
     await expect(d.getByLabel('No tiene sello de pago. ¿Por qué lo aplicas como pago?')).toBeFocused();
     expect(s.cuerpos.aplicar).toHaveLength(0);
+  });
+});
+
+test.describe('Bug #15217 · un impuesto que FLITO no puede registrar', () => {
+  const SIN_REGISTRO = tramite(20561, 'ZZA101', 'Traspaso', { impuesto: 'sin_registro' });
+  const POR_ALTA = tramite(20562, 'ZZB202', 'Traspaso', { impuesto: 'no_gestionado' });
+  const recibo = (n: number, nombre: string, t: typeof T.a, extra: Partial<Parameters<typeof pendiente>[0]> = {}) =>
+    pendiente({ n, nombre, lote: 1, concepto: 'impuesto', valor: 845000, placa: t.placa, falta: 'no_admite', candidatos: [t], ...extra });
+  const NO_ES_PAGO = { falta: 'sin_sello' as const, seguro: { placa: 'ZZA101', concepto: 'impuesto' as const, esPago: false, sinSello: true, selloNegado: true }, mas: { esPago: false } };
+  const TITULO = 'FLITO no tiene el impuesto de este trámite';
+  const tramites = [SIN_REGISTRO, POR_ALTA];
+  test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER); });
+
+  /** Mutantes: tratar `sin_registro` como `no_gestionado` (ofrece un «Aplicar» que siempre falla); dejar de aplicar los dos. */
+  test('la fila no ofrece «Aplicar» y dice qué hacer, según sea un pago o no; con otro concepto sí se aplica; `no_gestionado` sigue aplicándose', async ({ page }) => {
+    const s = await simularCola(page, { tramites, filas: [recibo(1, 'recibo-1.pdf', SIN_REGISTRO), recibo(2, 'recibo-2.pdf', SIN_REGISTRO, NO_ES_PAGO), recibo(3, 'por-alta.pdf', POR_ALTA)] });
+    await page.goto(RUTA);
+    const pago = filaDe(page, 'recibo-1.pdf');
+    await expect(pago).toContainText(TITULO);
+    await expect(pago).toContainText('Regístralo en el detalle del trámite o ábrelo para adjuntarlo como documentación.');
+    await expect(pago).not.toContainText('El trámite no admite este concepto');
+    await expect(pago.getByRole('button', { name: /^Aplicar/ })).toHaveCount(0);
+
+    const noEsPago = filaDe(page, 'recibo-2.pdf');
+    await expect(noEsPago).toContainText(TITULO);
+    await expect(noEsPago).toContainText('Ábrelo para adjuntarlo como documentación.');
+    await expect(noEsPago).not.toContainText('Regístralo');
+    await expect(noEsPago.getByRole('button', { name: /^Aplicar/ })).toHaveCount(0);
+
+    await pago.getByLabel('Concepto de recibo-1.pdf').selectOption('derecho');
+    await expect(pago).toContainText('Listo para aplicar');
+    await expect(pago.getByRole('button', { name: /^Aplicar/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Aplicar por-alta.pdf' }).click();
+    await expect(filaDe(page, 'por-alta.pdf')).toHaveCount(0);
+    expect(s.cuerpos.aplicar).toEqual([{ tramiteId: POR_ALTA.tramiteId, concepto: 'impuesto', esPago: true }]);
+  });
+
+  /** Mutantes: avisar solo tras el 409; proponer pago y pedir el motivo de un pago imposible; dos «Adjuntar como documentación» a la vez. */
+  test('el detalle lo avisa antes de enviar y ofrece adjuntar; lo que no es un pago queda como documentación, sin pedir motivo', async ({ page }) => {
+    const s = await simularCola(page, { tramites, filas: [recibo(1, 'recibo-1.pdf', SIN_REGISTRO), recibo(2, 'recibo-2.pdf', SIN_REGISTRO, NO_ES_PAGO)],
+      alAplicar: (_c, b) => (b.esPago ? { status: 409, body: { error: 'x', codigo: 'destino_no_admite', detalle: 'no tiene impuesto', puedeAdjuntar: true } } : undefined) });
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Revisar uno tras otro' }).click();
+    const d = page.getByRole('dialog', { name: /^Comprobante · / });
+    await expect(d).toHaveAccessibleName(/recibo-1\.pdf/);
+    const aviso = d.getByRole('status').filter({ hasText: TITULO });
+    await expect(aviso).toContainText(`${TITULO}. Regístralo en el detalle del trámite o adjunta este documento como documentación.`);
+    await expect(d.getByRole('combobox', { name: 'Concepto' }).locator('option:checked')).toHaveText('Impuesto · sin registro');
+    const adjuntar = d.getByRole('button', { name: 'Adjuntar como documentación' });
+    await adjuntar.click();
+    await expect(d.getByRole('radio', { name: 'Documentación del trámite' })).toBeChecked();
+    await expect(aviso).toHaveCount(0);
+    expect(s.cuerpos.aplicar).toEqual([]);
+    // Quien insiste recibe la respuesta del API en lugar del aviso, no los dos.
+    await d.getByRole('radio', { name: 'Comprobante de pago' }).check();
+    await expect(aviso).toBeVisible();
+    await d.getByRole('button', { name: 'Aplicar y seguir' }).click();
+    await expect(d.getByRole('alert')).toContainText('no admite Impuesto como pago');
+    await expect(aviso).toHaveCount(0);
+    await expect(adjuntar).toHaveCount(1);
+    await adjuntar.click();
+
+    await expect(d).toHaveAccessibleName(/recibo-2\.pdf/);
+    await expect(d.getByRole('radio', { name: 'Documentación del trámite' })).toBeChecked();
+    await expect(d.getByLabel(/¿Por qué/)).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Adjuntar', exact: true })).toBeFocused();
+    expect(s.cuerpos.aplicar.map((b) => b.esPago)).toEqual([true, false]);
+  });
+
+  /** Mutantes: quedarse en la fila cuando el API ofrece adjuntar; decir solo «no admite este pago», sin qué hacer. */
+  test('si el API lo rechaza al aplicar: con puedeAdjuntar se abre el detalle y se explica; sin él, la fila dice qué hacer', async ({ page }) => {
+    await simularCola(page, { tramites, filas: [recibo(1, 'con-salida.pdf', POR_ALTA), recibo(2, 'sin-salida.pdf', POR_ALTA)],
+      alAplicar: (c) => ({ status: 409, body: { error: 'texto interno', codigo: 'destino_no_admite', detalle: 'no tiene impuesto', puedeAdjuntar: c.archivo.nombre === 'con-salida.pdf' } }) });
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Aplicar con-salida.pdf' }).click();
+    const d = page.getByRole('dialog', { name: /con-salida\.pdf/ });
+    await expect(d.getByRole('alert')).toContainText('FLIT-20562 no admite Impuesto como pago: no tiene impuesto. Puedes adjuntar este documento como documentación del trámite.');
+    await expect(d.getByRole('button', { name: 'Adjuntar como documentación' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Aplicar sin-salida.pdf' }).click();
+    await expect(filaDe(page, 'sin-salida.pdf').getByRole('alert')).toHaveText('FLIT-20562 no admite este pago. Cambia el concepto o ábrelo para adjuntarlo como documentación.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});
+
+test.describe('Bug #15217 · «Quedan N por revisar» descuenta lo saltado', () => {
+  const docs = (deLote1: number, deLote2 = 0) => Array.from({ length: deLote1 + deLote2 }, (_, i) =>
+    pendiente({ n: i + 1, nombre: `doc-${i + 1}.pdf`, lote: i < deLote1 ? 1 : 2, concepto: 'derecho', valor: 1000 * (i + 1), placa: 'HBN264', falta: 'una_lectura', candidatos: [T.concepto] }));
+  const revisar = (page: Page) => page.getByRole('button', { name: 'Revisar uno tras otro' }).click();
+  test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER); });
+
+  /** Mutantes: contar lo saltado; quitar «Saltar» en el último por ver; no empezar de cero; contar como saltado uno ya descartado. */
+  test('baja al saltar; el último por ver se puede saltar y termina; saltado todo se empieza de cero; lo saltado que se resuelve deja de restar', async ({ page }) => {
+    await simularCola(page, { filas: docs(3) });
+    await page.goto(RUTA);
+    await revisar(page);
+    const d = page.getByRole('dialog', { name: /^Comprobante · / });
+    await expect(d).toHaveAccessibleName(/doc-1\.pdf/);
+    await expect(d).toContainText('Quedan 3 por revisar');
+    await d.getByRole('button', { name: 'Saltar' }).click();
+    await expect(d).toHaveAccessibleName(/doc-2\.pdf/);
+    await expect(d).toContainText('Quedan 2 por revisar');
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveAccessibleName(/doc-3\.pdf/);
+    await expect(d).toContainText('Es el último por revisar');
+    await expect(d.getByRole('button', { name: 'Aplicar', exact: true })).toBeFocused();
+    await expect(d.getByRole('button', { name: 'Saltar' })).toBeVisible();
+    await expect(d.getByRole('status')).toContainText('Alt+S\u00a0salta');
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveCount(0);
+    await expect(toast(page).first()).toContainText('Dejaste 3 por revisar.');
+
+    await revisar(page); // todo saltado: de cero
+    await expect(d).toHaveAccessibleName(/doc-1\.pdf/);
+    await expect(d).toContainText('Quedan 3 por revisar');
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveAccessibleName(/doc-2\.pdf/);
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+    await revisar(page); // tras cerrar, lo saltado sigue saltado
+    await expect(d).toHaveAccessibleName(/doc-2\.pdf/);
+    await expect(d).toContainText('Quedan 2 por revisar');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Ver doc-1.pdf' }).click(); // el abierto cuenta aunque se saltara
+    await expect(d).toContainText('Quedan 3 por revisar');
+    await page.keyboard.press('Escape');
+
+    await filaDe(page, 'doc-1.pdf').getByRole('button', { name: 'Acciones de doc-1.pdf' }).click();
+    await page.getByRole('menuitem', { name: 'Descartar' }).click();
+    const descartar = page.getByRole('dialog', { name: 'Descartar comprobante' });
+    await descartar.getByRole('button', { name: 'Está repetido' }).click();
+    await descartar.getByRole('button', { name: 'Descartar', exact: true }).click();
+    await expect(filaDe(page, 'doc-1.pdf')).toHaveCount(0);
+    await revisar(page);
+    await expect(d).toHaveAccessibleName(/doc-2\.pdf/);
+    await expect(d).toContainText('Quedan 2 por revisar');
+  });
+
+  /** Mutante: conservar los saltados al filtrar por otra carga → diría «Es el último» con tres por ver. */
+  test('al cambiar de carga, lo saltado en la otra no resta ni termina la revisión antes de tiempo', async ({ page }) => {
+    await simularCola(page, { filas: docs(2, 3) });
+    await page.goto(RUTA);
+    await revisar(page);
+    const d = page.getByRole('dialog', { name: /^Comprobante · / });
+    await expect(d).toContainText('Quedan 5 por revisar');
+    for (const n of [1, 2]) {
+      await expect(d).toHaveAccessibleName(new RegExp(`doc-${n}\\.pdf`));
+      await d.getByRole('button', { name: 'Saltar' }).click();
+    }
+    await expect(d).toContainText('Quedan 3 por revisar');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Solo esta carga/ }).nth(1).click();
+    await expect(filaDe(page, 'doc-1.pdf')).toHaveCount(0);
+    await revisar(page);
+    for (const [n, texto] of [[3, 'Quedan 3 por revisar'], [4, 'Quedan 2 por revisar'], [5, 'Es el último por revisar']] as const) {
+      await expect(d).toHaveAccessibleName(new RegExp(`doc-${n}\\.pdf`));
+      await expect(d).toContainText(texto);
+      await d.getByRole('button', { name: 'Saltar' }).click();
+    }
+    await expect(d).toHaveCount(0);
+    await expect(toast(page).first()).toContainText('Dejaste 3 por revisar.');
+  });
+});
+
+test.describe('Bug #15217 · «Listo» lleva a la pestaña donde quedó la carga', () => {
+  const doc = (archivo: string) => ({ archivo, comprobanteId: UUID_A, paginas: null, tipoDocumento: 'recibo_impuesto', concepto: 'impuesto', idFlit: null, placa: null, motivo: null, detalle: 'Detalle de ejemplo' });
+  const cargar = async (page: Page, resultado: Record<string, unknown>) => {
+    await page.route(/\/api\/flito\/comprobantes$/, (r) => r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ documentos: 1, aplicados: [], pendientes: [], duplicados: [], fallidos: [], ...resultado }) }));
+    await page.getByRole('button', { name: 'Cargar comprobantes' }).click();
+    const modal = page.getByRole('dialog', { name: 'Cargar comprobantes' });
+    await modal.getByLabel('Comprobantes de la carga').setInputFiles(archivos(1));
+    await modal.getByRole('button', { name: 'Subir y procesar' }).click();
+    await expect(modal.getByRole('button', { name: 'Listo' })).toBeVisible();
+    return modal;
+  };
+  const pastilla = (page: Page, nombre: RegExp) => page.getByRole('button', { name: nombre });
+  test.beforeEach(async ({ page }) => { await loginAs(page, FINANCIERA_USER); });
+
+  /** Mutantes: quedarse en «Aplicados»; cambiar la pastilla y dejar la asociación de aplicados; borrar el concepto elegido. */
+  test('desde «Aplicados» con algún pendiente → «Pendientes», sin la asociación que ya no cuadra y con el concepto elegido', async ({ page }) => {
+    const gets = await mockCola(page);
+    await page.goto(`${RUTA}?asociacion=aplicado_manual`);
+    await expect(pastilla(page, /^Aplicados$/)).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('combobox', { name: 'Concepto' }).selectOption('impuesto');
+    const modal = await cargar(page, { pendientes: [doc('f1.pdf')], aplicados: [doc('f2.pdf')] });
+    await modal.getByRole('button', { name: 'Listo' }).click();
+    await expect(pastilla(page, /^Pendientes/)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => gets.at(-1)).toMatch(/estado=pendiente.*concepto=impuesto.*loteId=/);
+    expect(gets.at(-1)).not.toContain('asociacion=');
+    await expect(page).toHaveURL(/\/flito\/comprobantes$/);
+    await expect(page.getByRole('region', { name: 'Cola de comprobantes' })).toBeVisible();
+  });
+
+  /** Mutante: ir siempre a «Pendientes». Cerrar el resultado con la ✕ hace lo mismo que «Listo». */
+  test('sin pendientes y con aplicados → «Aplicados», desde cualquiera de las dos y sin el motivo de pendiente', async ({ page }) => {
+    const gets = await mockCola(page);
+    await page.goto(RUTA);
+    await page.getByRole('combobox', { name: 'Motivo' }).selectOption({ index: 1 });
+    await expect.poll(() => gets.at(-1)).toContain('motivo=');
+    let modal = await cargar(page, { aplicados: [doc('f1.pdf')], duplicados: [doc('f2.pdf')] });
+    await modal.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(pastilla(page, /^Aplicados$/)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => gets.at(-1)).toMatch(/estado=aplicado.*loteId=/);
+    await pastilla(page, /^Pendientes/).click();
+    await expect.poll(() => gets.at(-1)).toMatch(/estado=pendiente/);
+    expect(gets.at(-1)).not.toContain('motivo=');
+
+    await pastilla(page, /^Aplicados$/).click();
+    modal = await cargar(page, { aplicados: [doc('f3.pdf')] });
+    await modal.getByRole('button', { name: 'Listo' }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(pastilla(page, /^Aplicados$/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('solo duplicados o fallidos: no cambia de pestaña', async ({ page }) => {
+    const gets = await mockCola(page);
+    await page.goto(RUTA);
+    await pastilla(page, /^Aplicados$/).click();
+    const modal = await cargar(page, { duplicados: [doc('f1.pdf')], fallidos: [doc('f2.pdf')] });
+    await modal.getByRole('button', { name: 'Listo' }).click();
+    await expect.poll(() => gets.at(-1)).toMatch(/estado=aplicado.*loteId=/);
+    await expect(pastilla(page, /^Aplicados$/)).toHaveAttribute('aria-pressed', 'true');
   });
 });

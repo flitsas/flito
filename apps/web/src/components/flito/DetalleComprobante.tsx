@@ -267,7 +267,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
           ) : detalle.estado === 'pendiente' ? (
             <PanelAsociacion key={`${detalle.id}-${version}`} detalle={detalle} onResuelto={onResuelto} onActualizarCola={actualizarCola} onBorrador={onBorrador}
               releer={puedeReleer ? { leyendo: releyendo, nota: notaReleer, error: errorReleer, onReleer: () => void releer() } : null}
-              revision={revision && { quedan: revision.quedan, aviso: revision.aviso, onSaltar: revision.onSaltar, atajos: !verSoportes }}
+              revision={revision && { quedan: revision.quedan, puedeSaltar: revision.puedeSaltar, aviso: revision.aviso, onSaltar: revision.onSaltar, atajos: !verSoportes }}
               {...(version === 0 ? { inicial, foco: apertura?.foco, errorInicial: apertura?.error } : { inicial: inicialReleido })}>
               {cabecera}
             </PanelAsociacion>
