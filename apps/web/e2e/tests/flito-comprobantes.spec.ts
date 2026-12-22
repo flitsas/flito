@@ -2030,6 +2030,35 @@ test.describe('Bug #15217 · la fila de un pendiente se resuelve sola', () => {
     await expect(f).toHaveCount(0);
   });
 
+  test('el concepto se cambia en la fila: el select y «¿Es derecho…?» cambian lo que se aplica, sin abrir el detalle', async ({ page }) => {
+    const s = await simularCola(page);
+    await page.goto(RUTA);
+    const f = filaDe(page, 'recibo_dic_17.pdf');
+    await f.getByRole('button', { name: /¿Es derecho de tránsito\?/ }).click();
+    await expect(f.getByLabel('Concepto de recibo_dic_17.pdf')).toHaveValue('derecho');
+    await f.getByLabel('Concepto de recibo_dic_17.pdf').selectOption('soat');
+    await f.getByRole('button', { name: /^Aplicar/ }).click();
+    await expect(f).toHaveCount(0);
+    expect(s.cuerpos.aplicar).toEqual([{ tramiteId: T.concepto.tramiteId, concepto: 'soat', esPago: true }]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('cambiar un concepto o una placa leídos con seguridad pide el motivo en la fila, antes de enviar', async ({ page }) => {
+    const seguro = { placa: 'KDL612', concepto: 'derecho' as const, esPago: true, sinSello: true };
+    const s = await simularCola(page, { filas: [pendiente({ n: 1, nombre: 'a.pdf', lote: 1, concepto: 'derecho', valor: 1000, placa: 'KDL612', falta: 'revisar', candidatos: [T.sinSello], seguro })] });
+    await page.goto(RUTA);
+    const f = filaDe(page, 'a.pdf');
+    await f.getByLabel('Concepto de a.pdf').selectOption('soat');
+    await f.getByRole('button', { name: /^Aplicar/ }).click();
+    await expect(f.getByLabel('¿Por qué cambias el concepto leído?')).toBeFocused();
+    await f.getByLabel('Concepto de a.pdf').selectOption('derecho');
+    await expect(f.getByLabel(/¿Por qué/)).toHaveCount(0);
+    await f.getByLabel(/^Placa o ID FLIT/).fill('HBN264');
+    await f.getByRole('button', { name: /^Aplicar/ }).click();
+    await expect(f.getByLabel('Las lecturas coinciden en KDL 612. ¿Por qué usas otra placa?')).toBeVisible();
+    expect(s.cuerpos.aplicar).toEqual([]);
+  });
+
   test('dos trámites: sin «Aplicar» hasta elegir; placa escrita a mano: UN POST por cuerpo con el concepto, y las parecidas que devuelve se confirman', async ({ page }) => {
     const s = await simularCola(page, { parecidos: [T.releido] });
     await page.goto(RUTA);
@@ -2244,6 +2273,19 @@ test.describe('Bug #15217 · Revisar uno tras otro', () => {
     await expect(toast(page).first()).toContainText('No quedan comprobantes por revisar.');
     await expect(page.getByText('No hay comprobantes por asociar.')).toBeVisible();
     expect(s.cuerpos.aplicar).toHaveLength(3);
+  });
+
+  test('saltar toda la página lleva a la siguiente y no repite lo saltado', async ({ page }) => {
+    const filas = [1, 2, 3].map((n) => pendiente({ n, nombre: `doc-${n}.pdf`, lote: 1, concepto: 'derecho', valor: 1000 * n, placa: 'HBN264', falta: 'una_lectura', candidatos: [T.concepto] }));
+    await simularCola(page, { filas, pageSize: 2 });
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Revisar uno tras otro' }).click();
+    const d = titulo(page);
+    for (const n of [1, 2]) {
+      await expect(d).toHaveAccessibleName(new RegExp(`doc-${n}\\.pdf`));
+      await d.getByRole('button', { name: 'Saltar' }).click();
+    }
+    await expect(d).toHaveAccessibleName(/doc-3\.pdf/);
   });
 
   test('lo elegido en el detalle queda en la fila al cerrar; descartar con motivo rápido sigue con el próximo; axe y 390 px', async ({ page }) => {
