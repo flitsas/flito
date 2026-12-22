@@ -6,6 +6,7 @@
 // DTOs y errores del módulo, que es donde se usan.
 
 import { MotivoRevision, MOTIVO_REVISION_LABEL, type CampoExtraido } from './flito-ocr.js';
+import type { CausaMotivo, LecturaSegura } from './flito-comprobantes-motivo.js';
 import type { ConceptoCosto } from './flito-conceptos.js';
 import type { DescuentoBolsaDto } from './flito-bolsas.js';
 import type { OrigenCargaComprobante } from './flito-outlook-ingesta.js';
@@ -159,6 +160,8 @@ export const CodigoErrorComprobante = {
   ARCHIVO_INVALIDO: 'archivo_invalido',
   /** 400: Zod (loteId que no es uuid, filtros fuera de catálogo). */
   DATOS_INVALIDOS: 'datos_invalidos',
+  /** 400 (Bug #15217): lo que se aplica contradice una lectura segura y falta el motivo; `causas` dice cuáles. */
+  MOTIVO_REQUERIDO: 'motivo_requerido',
   /** 400: es_pago y sin valor confirmado (F2). */
   VALOR_REQUERIDO: 'valor_requerido',
   /** 404. */
@@ -204,6 +207,8 @@ export interface ErrorComprobanteDto {
   detalle?: string;
   /** `ya_pagado` y `destino_no_admite`: true cuando la misma petición con `esPago: false` sería aceptada. */
   puedeAdjuntar?: boolean;
+  /** `motivo_requerido` (Bug #15217): por qué hace falta, en el orden en que se pregunta. Nunca vacío con ese código. */
+  causas?: CausaMotivo[];
   /** `valor_ya_documentado`: el comprobante aplicado que ocupa (trámite, concepto). */
   comprobanteAnteriorId?: string;
   /** `periodo_cerrado` (HU #13903): la bolsa cuyo periodo está cerrado. */
@@ -304,6 +309,57 @@ export interface ComprobanteListaDto {
    * una persona decida. Copy: «Hay otro recibo de la misma placa y concepto». Siempre `false` para un usuario con enlace.
    */
   otroReciboIgual: boolean;
+  /**
+   * Bug #15217: lo que la fila necesita para resolverse sin abrir el detalle. `null` si no está pendiente, si el usuario
+   * tiene enlace o si no puede aplicar.
+   */
+  resolucion: ResolucionComprobanteDto | null;
+}
+
+/**
+ * Bug #15217: qué le falta a un pendiente para aplicarse. Una sola causa, la primera que se cumpla en ESTE orden, calculada
+ * con el cruce vigente y no con el motivo guardado. El copy es de la pantalla.
+ */
+export const FaltaComprobante = {
+  SIN_LECTURA: 'sin_lectura',
+  /** Hay otro pendiente de la misma placa y concepto. */
+  OTRO_RECIBO: 'otro_recibo',
+  // Aquí va el detalle guardado (desaplicado o rechazado por el dueño), que no es una causa: `falta: null`.
+  PLACAS_DISTINTAS: 'placas_distintas',
+  SIN_PLACA: 'sin_placa',
+  PLACA_NO_EXISTE: 'placa_no_existe',
+  VARIOS_TRAMITES: 'varios_tramites',
+  TRAMITE_SIN_APROBAR: 'tramite_sin_aprobar',
+  YA_PAGADO: 'ya_pagado',
+  NO_ADMITE: 'no_admite',
+  /** Impuesto sin sello. `seguro.selloNegado` distingue «no lo tiene» de «no lo vimos». */
+  SIN_SELLO: 'sin_sello',
+  /** Solo una lectura vio la placa. */
+  UNA_LECTURA: 'una_lectura',
+  VALOR_DUDOSO: 'valor_dudoso',
+  SIN_CONCEPTO: 'sin_concepto',
+  /** Nada concreto: solo falta que una persona lo confirme. */
+  REVISAR: 'revisar',
+} as const;
+
+export type FaltaComprobante = (typeof FaltaComprobante)[keyof typeof FaltaComprobante];
+
+/** Bug #15217: por qué un pendiente no se ha aplicado y con qué trámites se puede resolver. La evidencia no sale: solo su resultado. */
+export interface ResolucionComprobanteDto {
+  /** `null` → se muestra `detallePendiente`. */
+  falta: FaltaComprobante | null;
+  /**
+   * Nadie tiene que hacer nada: solo falta que el trámite avance. Más estrecho que `reintentoAutomatico`, que también es
+   * `true` cuando la placa no existe todavía o hay varios trámites, y ahí la fila necesita ayuda.
+   */
+  espera: boolean;
+  /** Días que quedan de reintento, hacia arriba; `null` si no se reintenta. */
+  diasReintento: number | null;
+  seguro: LecturaSegura;
+  /** Los trámites de la llave leída. Vacío si las lecturas se contradicen. */
+  candidatos: CandidatoFilaDto[];
+  /** Trámites de las placas leídas que existen o, si no hay ninguno, de placas parecidas. Hay que elegirlos: nunca se aplican solos. */
+  sugeridos: CandidatoFilaDto[];
 }
 
 /** Bug #15217: qué dicen entre sí las fuentes de la placa. `insuficiente` = hay menos de dos. */
@@ -340,6 +396,25 @@ export interface CandidatoTramiteDto {
   flitEstado: string | null;
   liquidado: boolean;
   admite: Record<ConceptoCosto, AdmisionConcepto>;
+}
+
+/** Bug #15217: el candidato en la fila de la cola, que no usa VIN ni empresa. */
+export type CandidatoFilaDto = Omit<CandidatoTramiteDto, 'vin' | 'empresa'>;
+
+/** Cuerpo de `POST /tramites/buscar`. La llave va en el cuerpo, nunca en la URL. */
+export interface BuscarTramitesComprobanteBody {
+  /** 3 a 60 caracteres: ID FLIT, placa o VIN. */
+  buscar: string;
+  /** Bug #15217: limita `sugeridos` a los trámites que admiten este concepto. */
+  concepto?: ConceptoCosto;
+}
+
+/** Respuesta de `POST /tramites/buscar`. */
+export interface BuscarTramitesComprobanteDto {
+  /** La coincidencia exacta primero. */
+  candidatos: CandidatoTramiteDto[];
+  /** Bug #15217: trámites de placas parecidas a la escrita; hay que elegirlos. */
+  sugeridos: CandidatoTramiteDto[];
 }
 
 export interface ComprobanteDetalleDto extends ComprobanteListaDto {
@@ -390,7 +465,7 @@ export interface AplicarComprobanteBody {
   esPago: boolean;
   /** Campos que la persona escribió/confirmó: claves de `CampoComprobante` y, con prefijo `destino.`, las del extractor especializado. */
   campos?: Record<string, string>;
-  /** Obligatorio si hay `campos` o si `tramiteId` no es el candidato sugerido (cruce manual). */
+  /** 5 a 500 caracteres. Bug #15217: obligatorio si `causasDeMotivo` devuelve alguna; si falta, 400 `motivo_requerido`. */
   motivo?: string;
   /**
    * Bug #12913: el tipo de servicio adicional que paga el comprobante (id de
@@ -444,6 +519,8 @@ export interface ListaComprobantesDto {
   total: number;
   page: number;
   pageSize: number;
+  /** Bug #15217: de TODO el filtro, no de la página: cuántos necesitan a una persona y cuántos solo esperan. `null` si no se filtra por pendientes. */
+  resumen: { ayuda: number; esperan: number } | null;
 }
 
 // ── F3 (Feature #12607, HU #12653): el valor documental en el reporte de costos ──────────────────

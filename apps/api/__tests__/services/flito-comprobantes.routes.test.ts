@@ -183,7 +183,7 @@ describe('AC1 — cada ruta exige su función del motor; el reparto de partida e
     kdb.when.selectOnce(T_COMP, [{ total: 0 }]).selectOnce(T_COMP, []);
     const res = await request(app).get(BASE).set('Authorization', await auth('financiera'));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ items: [], total: 0, page: 1, pageSize: 50 });
+    expect(res.body).toEqual({ items: [], total: 0, page: 1, pageSize: 50, resumen: null });
   });
 });
 
@@ -272,7 +272,7 @@ describe('AC6 — GET / (cola)', () => {
       createdAt: '2026-09-15T12:00:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
       subidoPorNombre: 'fin@flitsas.io', aplicadoPorNombre: null, descartadoPorNombre: null,
       origenCarga: 'manual', correoRemitente: null, correoAsunto: null, // Épica #15147: origen NULL en BD → 'manual'
-      reintentoAutomatico: false, otroReciboIgual: false,
+      reintentoAutomatico: false, otroReciboIgual: false, resolucion: null,
     });
     expect(item).not.toHaveProperty('extraccion');
     expect(item).not.toHaveProperty('extraccionDestino');

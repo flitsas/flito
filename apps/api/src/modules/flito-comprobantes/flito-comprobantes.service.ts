@@ -381,6 +381,7 @@ function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetidos: Readon
     // A quien tiene enlace no se le dice ninguno de los dos: el otro recibo puede no ser de su compañía, y el primero lo delataría.
     reintentoAutomatico: sinEnlace && reintentoEncendido() && r.reintentoAutomatico === true && !repetido,
     otroReciboIgual: sinEnlace && repetido,
+    resolucion: null,
   };
 }
 
@@ -408,7 +409,7 @@ export async function listar(f: FiltrosListado, alcance: AlcanceResuelto = { enl
   const [conteo] = await db.select({ total: sql<number>`count(*)::int` }).from(flitoComprobantes).where(where);
   const filas = await consultaLista().where(where).orderBy(...ordenListado())
     .limit(f.pageSize).offset((f.page - 1) * f.pageSize);
-  return { items: await aDtos(filas, alcance), total: conteo?.total ?? 0, page: f.page, pageSize: f.pageSize };
+  return { items: await aDtos(filas, alcance), total: conteo?.total ?? 0, page: f.page, pageSize: f.pageSize, resumen: null };
 }
 
 // ─────────────────────────── Detalle ─────────────────────────────────────────
