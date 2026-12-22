@@ -14,15 +14,18 @@
 //    (el API da 400 si llega de más).
 //  · Se decide por `codigo` del `ErrorComprobanteDto`, nunca por texto. Un 409 con `puedeAdjuntar`
 //    es un CAMINO (bloque sin rojo + «Adjuntar como documentación»), no un error (slim D-8).
-//  · Al servidor viaja solo el delta de campos (D-7) y el motivo solo cuando hay algo que justificar
-//    (AC2: campo editado, trámite ≠ sugerido, concepto o marca de pago distintos de lo leído).
+//  · Al servidor viaja solo el delta de campos (D-7) y el motivo solo cuando hace falta. Bug #15217: lo decide
+//    `causasDeMotivo` con `resolucion.seguro` del detalle; si el API responde 400 `motivo_requerido`, manda el API.
 //  · Nunca se pinta `extraccion` cruda: solo `campos[]` con el nivel que calcula el servidor.
+//  · Bug #15217: primero el trámite (con las placas parecidas y qué vio cada lectura) y el motivo justo debajo; el nivel de
+//    confianza solo se dice cuando no es «Alta». En «Revisar uno tras otro» (`revision`) el foco va a lo que falta y
+//    Enter aplica, Alt+S salta y Alt+R relee.
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CONCEPTOS_COSTO, CONCEPTO_COSTO_LABEL, CodigoErrorComprobante,
-  type AplicarComprobanteBody, type CampoComprobanteDto, type CandidatoTramiteDto, type ComprobanteDetalleDto, type ConceptoCosto,
+  type AplicarComprobanteBody, type CampoComprobanteDto, type CandidatoTramiteDto, type CausaMotivo, type ComprobanteDetalleDto, type ConceptoCosto,
   type ServicioAdicionalTipo, type ServiciosAdicionalesDeTramite,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../../lib/api';
@@ -32,19 +35,23 @@ import { rutaServiciosDeTramite, tipoIdsDe } from '../../lib/serviciosAdicionale
 import BuscadorTipoServicio from '../finanzas/BuscadorTipoServicio';
 import {
   ADMISION_LABEL, AYUDA_MOTIVO, CAMPOS_OCULTOS, MOTIVO_MAX, MOTIVO_MIN, aplicarComprobante, chipConfianza, deltaCampos,
-  alertasSaldo, descartarComprobante, errorComprobante, esCampoEditable, labelCampo, llaveSugerido, pesosComprobante, type AlertaSaldoBolsa,
+  alertasSaldo, descartarComprobante, errorComprobante, esCampoEditable, labelCampo, llaveSugerido, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
+import { ADMISION_TITULO, MAX_SUGERIDAS, causasDe, preguntaMotivo, toastAplicado, type InicialPanel } from '../../lib/comprobantesResolucion';
+import Placa, { formatoPlaca } from '../flit/Placa';
 import StatusChip from '../flit/StatusChip';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
 import { flitInp } from '../flit/flitPageKit';
 import ComboboxTramite, { type Sugerido } from './ComboboxTramite';
+import { MotivosRapidos } from './comprobantes/DialogoDescartar';
+import type { FocoDetalle } from './comprobantes/useAplicarFila';
 
 // Copy exacto de la ficha UX §7.6 / slim §5 (AC3, AC4, AC5, AC7).
 export const MSG_ES_PAGO = 'Di si es un comprobante de pago o documentación.';
 export const MSG_TRAMITE = 'Elige el trámite al que pertenece.';
 export const MSG_CONCEPTO = 'Elige el concepto.';
 export const MSG_VALOR = 'Escribe el valor pagado: sin valor no se puede aplicar un pago.';
-export const MSG_MOTIVO = 'Escribe por qué cambias lo leído (mínimo 5 caracteres).';
+export const MSG_MOTIVO = 'Escribe el motivo (mínimo 5 caracteres).';
 export const MSG_TIPO_SERVICIO = 'Elige el tipo de servicio para aplicar este pago.';
 export const RAZON_SIN_TIPO = 'Elige el tipo de servicio para aplicar.';
 const COPY_TIPO_DE_BAJA = 'Ese tipo de servicio ya no está activo. Elige otro.';
@@ -92,27 +99,20 @@ function candidatoDe(detalle: ComprobanteDetalleDto): CandidatoTramiteDto | null
     ?? { tramiteId: fijado.id, idFlit: fijado.idFlit, placa: fijado.placa, vin: null, tipoTramite: null, empresa: null, flitEstado: null, liquidado: false, admite: {} as CandidatoTramiteDto['admite'] };
 }
 
-/** El servicio elegido en un pago SA: si ya estaba asignado, el toast dice que su valor se actualizó. */
-interface ServicioAplicado { nombre: string; valor: number; yaAsignado: boolean }
-
-function toastAplicado(c: ComprobanteDetalleDto, esPago: boolean, idFlit: string, concepto: ConceptoCosto, servicio?: ServicioAplicado): string {
-  const id = c.tramite?.idFlit ?? idFlit;
-  if (!esPago) return `Documentación adjuntada a ${id}.`;
-  if (servicio) {
-    const valor = pesosComprobante(servicio.valor);
-    return servicio.yaAsignado
-      ? `Pago aplicado. «${servicio.nombre}» de ${id} se actualizó a ${valor}.`
-      : `Pago aplicado. «${servicio.nombre}» quedó asignado a ${id} por ${valor}.`;
-  }
-  let texto = `Comprobante aplicado a ${id} · ${CONCEPTO_COSTO_LABEL[c.concepto ?? concepto]}.`;
-  if (c.marcadoPorDiferencia && c.diferenciaTarifa !== null && c.diferenciaTarifa !== 0) {
-    const signo = c.diferenciaTarifa > 0 ? '+' : '−';
-    texto += ` El valor difiere de la tarifa (${signo}${pesosComprobante(Math.abs(c.diferenciaTarifa))}): acéptala desde el reporte de costos.`;
-  }
-  return texto;
+/** «Revisar uno tras otro». */
+export interface RevisionPanel {
+  /** Los que faltan por ver, contando este. */
+  quedan: number;
+  /** Hay otros pendientes, aunque ya se hayan saltado. */
+  puedeSaltar: boolean;
+  /** Qué pasó con el anterior; se dice en el pie, no en un toast que tape el siguiente. */
+  aviso: string;
+  onSaltar: () => void;
+  /** `false` con otro visor abierto encima. */
+  atajos: boolean;
 }
 
-export default function PanelAsociacion({ detalle, children, onResuelto, onActualizarCola }: {
+export default function PanelAsociacion({ detalle, children, onResuelto, onActualizarCola, inicial = null, foco, errorInicial, onBorrador, releer = null, revision = null }: {
   detalle: ComprobanteDetalleDto;
   /** La cabecera del detalle (estado, carga, «Leído») y, si toca, el bloque de Releer: van dentro del área que desplaza. */
   children: ReactNode;
@@ -120,6 +120,17 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   onResuelto: (toast: string, alertas?: AlertaSaldoBolsa[]) => void;
   /** `ya_resuelto` / 404: cierra y refresca la cola. */
   onActualizarCola: () => void;
+  /** Bug #15217: el borrador de la fila. */
+  inicial?: InicialPanel | null;
+  /** «Aplicar» en la fila abrió el detalle porque falta esto: se lleva el foco ahí. La fila aplica siempre como pago. */
+  foco?: FocoDetalle;
+  /** La respuesta del API a ese «Aplicar» (p. ej. un 409 con `puedeAdjuntar`): se explica aquí, sin volver a enviarla. */
+  errorInicial?: unknown;
+  /** Trámite, concepto o motivo cambiados aquí: la fila muestra lo mismo al cerrar. */
+  onBorrador?: (d: { tramite: CandidatoTramiteDto | null; concepto: ConceptoCosto | null; motivo: string }) => void;
+  /** Volver a leer el documento; `null` sin la función. `nota`: lo que pasó la última vez. */
+  releer?: { leyendo: boolean; nota: string; error: string | null; onReleer: () => void } | null;
+  revision?: RevisionPanel | null;
 }) {
   const { hasFuncion, user } = useAuth();
   const puedeAplicar = hasFuncion('comprobantes.comprobante.aplicar');
@@ -128,11 +139,18 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const veReporteCostos = hasPage(user, 'finanzas_reporte_costos');
   const id = useId();
 
-  const [esPago, setEsPago] = useState<boolean | null>(detalle.esPago);
-  const [tramite, setTramite] = useState<CandidatoTramiteDto | null>(() => candidatoDe(detalle));
-  const [concepto, setConcepto] = useState<ConceptoCosto | ''>(detalle.concepto ?? '');
+  const conceptoInicial = (inicial ? inicial.concepto : detalle.concepto) ?? '';
+  // Una liquidación de impuesto sin sello se lee como «no es un pago». En la revisión se pregunta, como en la fila: que Enter no la
+  // adjunte sin más. El API manda `sinSello` con cualquier concepto, pero solo dice algo de un impuesto. Sin registro del impuesto no
+  // hay pago posible: se queda en lo que se leyó.
+  const [tramite, setTramite] = useState<CandidatoTramiteDto | null>(() => (inicial ? detalle.candidatos.find((c) => c.tramiteId === inicial.tramite?.tramiteId) ?? inicial.tramite : candidatoDe(detalle)));
+  const impuestoSinSello = conceptoInicial === 'impuesto' && !!detalle.resolucion?.seguro.sinSello && tramite?.admite?.impuesto !== 'sin_registro';
+  const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial || (revision && impuestoSinSello) ? true : detalle.esPago);
+  const [concepto, setConcepto] = useState<ConceptoCosto | ''>(conceptoInicial);
   const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(detalle.campos.map((c) => [c.campo, c.valor ?? ''])));
-  const [motivo, setMotivo] = useState('');
+  const [motivo, setMotivo] = useState(inicial?.motivo ?? '');
+  /** Causas que devolvió un 400 `motivo_requerido`; valen para la decisión enviada y se sueltan al cambiarla. */
+  const [causasApi, setCausasApi] = useState<CausaMotivo[]>([]);
   const [errores, setErrores] = useState<Partial<Record<Clave, string>>>({});
   const [enviando, setEnviando] = useState(false);
   const [respuesta, setRespuesta] = useState<Respuesta | null>(null);
@@ -146,9 +164,12 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
 
   const refs = {
     esPago: useRef<HTMLInputElement>(null), tramite: useRef<HTMLInputElement>(null), concepto: useRef<HTMLSelectElement>(null),
-    servicioTipo: useRef<HTMLInputElement>(null), valorTotal: useRef<HTMLInputElement>(null), motivo: useRef<HTMLTextAreaElement>(null),
+    servicioTipo: useRef<HTMLInputElement>(null), valorTotal: useRef<HTMLInputElement>(null), motivo: useRef<HTMLInputElement>(null),
   };
   const botonDescartarRef = useRef<HTMLButtonElement>(null);
+  const primariaRef = useRef<HTMLButtonElement>(null);
+  /** Placa con varios trámites elegida entre las parecidas: el combobox arranca de nuevo filtrado por ella. */
+  const [placaElegida, setPlacaElegida] = useState('');
 
   const sugeridos: Sugerido[] = detalle.candidatos.map((c) => ({ candidato: c, llave: llaveSugerido(c, detalle) }));
   const sinCombobox = sugeridos.length === 0 && !puedeBuscar; // estado (g) del slim
@@ -156,23 +177,36 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   // Foco al abrir (slim §6): al input del combobox, después de que la trampa de foco del modal
   // haya puesto el suyo en el diálogo (el efecto del hijo corre antes que el del padre).
   useEffect(() => {
-    const t = setTimeout(() => refs.tramite.current?.focus(), 0);
+    if (errorInicial) manejarError(errorInicial);
+    if (foco === 'valorTotal') setErrores({ valorTotal: MSG_VALOR });
+    const t = setTimeout(() => (foco || !revision ? refs[foco ?? 'tramite'].current?.focus() : enfocarPaso()), 0);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const avisado = useRef({ tramite, concepto, motivo });
+  useEffect(() => {
+    const a = avisado.current;
+    if (a.tramite === tramite && a.concepto === concepto && a.motivo === motivo) return;
+    avisado.current = { tramite, concepto, motivo };
+    onBorrador?.({ tramite, concepto: concepto || null, motivo });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tramite, concepto, motivo]);
+
   const camposTodos = detalle.campos.some((c) => c.campo === 'valorTotal') ? detalle.campos : [...detalle.campos, CAMPO_VALOR_VACIO];
-  const camposVisibles = camposTodos.filter((c) => !CAMPOS_OCULTOS.has(c.campo) && !(c.campo === 'valorTotal' && esPago === false));
+  const camposVisibles = camposTodos.filter((c) => !CAMPOS_OCULTOS.has(c.campo) && esCampoEditable(c.campo) && !(c.campo === 'valorTotal' && esPago === false));
   const delta = deltaCampos(camposTodos, valores);
 
-  // AC2: hay algo que justificar si se editó un campo, se eligió un trámite distinto del fijado, o
-  // se cambió el concepto o la marca de pago respecto a lo LEÍDO (elegir donde no había lectura no cambia nada).
-  const tramiteCambiado = tramite !== null && tramite.tramiteId !== detalle.tramite?.id;
-  const conceptoCambiado = detalle.concepto !== null && concepto !== '' && concepto !== detalle.concepto;
-  const pagoCambiado = detalle.esPago !== null && esPago !== null && esPago !== detalle.esPago;
-  const motivoMontado = tramiteCambiado || delta !== undefined || conceptoCambiado || pagoCambiado;
+  const seguro = detalle.resolucion?.seguro ?? null;
+  const causas = causasDe(seguro, { tramite, concepto, esPago, campos: detalle.campos, cambios: delta });
+  const causa = causas[0] ?? causasApi[0] ?? null;
+  const motivoMontado = causa !== null;
+  useEffect(() => { setCausasApi([]); }, [tramite, concepto, esPago, valores]);
 
   const admision = tramite && concepto ? tramite.admite?.[concepto] : undefined;
-  const avisoYaPagado = esPago === true && concepto !== '' && admision === 'ya_pagado';
+  // Lo que ya se sabe que el API va a rechazar se dice antes de enviar. Con su respuesta a la vista, manda la respuesta.
+  const avisoSinPago = esPago !== true || !concepto || respuesta?.tipo === 'camino' ? null
+    : admision === 'ya_pagado' ? `Ese ${cosaPagada(concepto)} ya está pagado.`
+      : admision === 'sin_registro' ? `${ADMISION_TITULO.sin_registro}. Regístralo en el detalle del trámite o adjunta este documento como documentación.` : null;
   const idFlitElegido = tramite?.idFlit ?? '';
   const pideTipo = esPagoSa(esPago, concepto);
   const faltaTipo = pideTipo && !servicioTipo;
@@ -211,9 +245,44 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     return e;
   };
   const enfocar = (e: Partial<Record<Clave, string>>) => {
-    const primera = (['esPago', 'tramite', 'concepto', 'servicioTipo', 'valorTotal', 'motivo'] as Clave[]).find((k) => e[k]);
+    const primera = (['tramite', 'motivo', 'esPago', 'concepto', 'servicioTipo', 'valorTotal'] as Clave[]).find((k) => e[k]);
     if (primera) refs[primera].current?.focus();
   };
+
+  /** En la revisión el foco va a lo siguiente que hay que hacer: aplicar si está listo, el motivo, o el trámite. */
+  const enfocarPaso = () => {
+    const pendientes = validar();
+    if (!Object.keys(pendientes).length && primariaRef.current) primariaRef.current.focus();
+    else enfocar(Object.keys(pendientes).length ? pendientes : { tramite: MSG_TRAMITE });
+  };
+  const alElegir = useRef(false);
+  useEffect(() => {
+    if (!alElegir.current) return;
+    alElegir.current = false;
+    enfocarPaso();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tramite, placaElegida]);
+  const elegirTramite = (c: CandidatoTramiteDto | null) => { alElegir.current = !!c && !!revision; setTramite(c); setRespuesta(null); };
+
+  // Trámites de placas parecidas (o de cada placa leída si se contradicen): siempre los confirma la persona.
+  const parecidos = tramite || sugeridos.length ? [] : detalle.resolucion?.sugeridos ?? [];
+  const placasParecidas = [...new Set(parecidos.flatMap((t) => (t.placa ? [t.placa] : [])))].slice(0, MAX_SUGERIDAS);
+  const elegirPlaca = (placa: string) => {
+    const suyos = parecidos.filter((t) => t.placa === placa);
+    alElegir.current = true;
+    if (suyos.length === 1) { setTramite({ vin: null, empresa: null, ...suyos[0] }); setRespuesta(null); } else setPlacaElegida(placa);
+  };
+
+  useEffect(() => {
+    if (!revision?.atajos) return undefined;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || enviando || descarte) return;
+      if (e.code === 'KeyS' && revision.puedeSaltar) { e.preventDefault(); revision.onSaltar(); }
+      if (e.code === 'KeyR' && releer && !releer.leyendo) { e.preventDefault(); releer.onReleer(); }
+    };
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  });
 
   const adjuntarComoDocumentacion = () => { setEsPago(false); setRespuesta(null); void enviar(false); };
 
@@ -226,7 +295,8 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     const sa = esPagoSa(esPago, concepto);
     switch (err?.codigo) {
       case CodigoErrorComprobante.YA_RESUELTO:
-        setRespuesta({ tipo: 'actualizar', texto: COPY_YA_RESUELTO }); return;
+        if (revision) onActualizarCola(); else setRespuesta({ tipo: 'actualizar', texto: COPY_YA_RESUELTO });
+        return;
       case CodigoErrorComprobante.YA_PAGADO:
       case CodigoErrorComprobante.DESTINO_NO_ADMITE:
         setRespuesta({ tipo: 'camino', texto: `${idFlitElegido} no admite ${nombreConcepto} como pago: ${err.detalle ?? err.error}.`, puedeAdjuntar: err.puedeAdjuntar === true }); return;
@@ -240,6 +310,9 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           return;
         }
         setRespuesta({ tipo: 'documentado', texto: `${idFlitElegido} ya tiene un valor de ${nombreConcepto} documentado con otro comprobante. Para usar este, descarta el anterior.`, anteriorId: err.comprobanteAnteriorId ?? null }); return;
+      case CodigoErrorComprobante.MOTIVO_REQUERIDO:
+        setCausasApi(err.causas ?? ['cambia_dato']);
+        setErrores({ motivo: MSG_MOTIVO }); setTimeout(() => refs.motivo.current?.focus(), 0); return;
       case CodigoErrorComprobante.VALOR_REQUERIDO:
         setErrores({ valorTotal: MSG_VALOR }); requestAnimationFrame(() => refs.valorTotal.current?.focus()); return;
       case CodigoErrorComprobante.DATOS_INVALIDOS:
@@ -272,7 +345,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     const tipo = esPagoSa(ep, concepto) ? servicioTipo : null;
     if (tipo) body.servicioTipoId = tipo.id;
     if (delta) body.campos = delta;
-    if (motivo.trim()) body.motivo = motivo.trim().slice(0, MOTIVO_MAX);
+    if (motivoMontado && motivo.trim()) body.motivo = motivo.trim().slice(0, MOTIVO_MAX);
     setEnviando(true); setErrores({});
     try {
       const r = await aplicarComprobante(detalle.id, body);
@@ -325,18 +398,66 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const cerrarDescarte = () => { setDescarte(null); requestAnimationFrame(() => botonDescartarRef.current?.focus()); };
 
   const rotuloPrimaria = esPago === false ? 'Adjuntar' : 'Aplicar';
+  const seguir = revision && revision.quedan > 1 ? ' y seguir' : '';
   const errorId = (k: Clave) => `${id}-err-${k}`;
   const alerta = (k: Clave) => errores[k] && <p id={errorId(k)} role="alert" className={ERROR_CAMPO}><AvisoIcono />{errores[k]}</p>;
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={onSubmit} aria-label="Asociar comprobante">
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto pr-1">
+    <form className="flex min-h-0 flex-1 flex-col max-lg:[&_input]:scroll-mb-36 max-lg:[&_select]:scroll-mb-36" noValidate onSubmit={onSubmit} aria-label="Asociar comprobante"
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }}>
+      <div className="min-h-0 flex-1 space-y-4 pb-3 lg:-ml-1 lg:overflow-auto lg:px-1">
         {children}
 
-        {/* (1) ¿Pago o documentación? — preseleccionado solo si `detalle.esPago` es confiable (D-6). */}
+        {/* (1) Trámite, con lo que ayuda a decidirlo */}
+        <div className="space-y-2">
+          <label htmlFor={`${id}-tramite`} className={`block ${ROTULO}`}>Trámite <span aria-hidden="true">*</span></label>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="min-w-0 flex-1 basis-56">
+              {sinCombobox
+                ? <p className={`text-xs ${SECUNDARIO}`}>{COPY_SIN_BUSCAR_NI_SUGERIDOS}</p>
+                : <ComboboxTramite key={placaElegida} inputId={`${id}-tramite`} sugeridos={placaElegida ? parecidos.map((t) => ({ candidato: { vin: null, empresa: null, ...t }, llave: null })) : sugeridos}
+                    elegido={tramite} onElegir={elegirTramite} concepto={concepto || null} puedeBuscar={puedeBuscar}
+                    textoInicial={placaElegida || (inicial && !inicial.tramite ? inicial.q : '')} abrirAlMontar={!!placaElegida || (!detalle.tramite && sugeridos.length > 0)}
+                    inputRef={refs.tramite} invalido={!!errores.tramite} errorId={errorId('tramite')} />}
+            </div>
+            {releer && <GradientButton type="button" variant="secondary" size="sm" className="mt-0.5" disabled={releer.leyendo} onClick={releer.onReleer}>Releer</GradientButton>}
+          </div>
+          {alerta('tramite')}
+          {releer?.leyendo ? <p role="status" aria-live="polite" className="m-0 text-xs">Releyendo…</p>
+            : releer?.nota && <p role="status" aria-live="polite" className="m-0 text-xs">{releer.nota}</p>}
+          {releer?.error && <p role="alert" className="m-0 text-[color:var(--kit-rojo-texto)]">{releer.error}</p>}
+          {placasParecidas.length > 0 && !placaElegida && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{placasParecidas.length > 1 ? 'Elige la que ves en el documento:' : 'Existe una parecida:'}</span>
+              {placasParecidas.map((p) => (
+                <button key={p} type="button" className="flit-focus rounded-[9px] transition-opacity hover:opacity-80" aria-label={`Usar la placa ${formatoPlaca(p)}`} onClick={() => elegirPlaca(p)}><Placa placa={p} /></button>
+              ))}
+            </div>
+          )}
+          {tramite && (tramite.placa || tramite.tipoTramite) && (
+            <div className="flex flex-wrap items-center gap-3 rounded-[9px] p-3" style={{ background: 'var(--kit-hover)' }}>
+              {tramite.placa && <Placa placa={tramite.placa} />}
+              <p className={`m-0 ${PRIMARIO}`}>{[tramite.tipoTramite, tramite.flitEstado].filter(Boolean).join(' · ') || tramite.idFlit}</p>
+            </div>
+          )}
+          <LecturasLlave detalle={detalle} />
+        </div>
+
+        {causa && (
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-motivo`} className={`block ${ROTULO}`}>{preguntaMotivo(causa, seguro)}</label>
+            <input id={`${id}-motivo`} ref={refs.motivo} className={flitInp} value={motivo} maxLength={MOTIVO_MAX} autoComplete="off"
+              aria-describedby={`${id}-ayuda-motivo${errores.motivo ? ` ${errorId('motivo')}` : ''}`} aria-invalid={errores.motivo ? true : undefined}
+              onChange={(e) => setMotivo(e.target.value)} />
+            <p id={`${id}-ayuda-motivo`} className={AYUDA}>{AYUDA_MOTIVO}</p>
+            {alerta('motivo')}
+          </div>
+        )}
+
+        {/* (2) ¿Pago o documentación? — preseleccionado solo si `detalle.esPago` es confiable (D-6). */}
         <fieldset className="space-y-1">
           <legend className={`flex items-center gap-2 ${ROTULO}`}>
-            ¿Qué es este documento? <ChipCampo campos={detalle.campos} campo="esComprobantePago" />
+            ¿Qué es este documento? <ChipDuda campo={detalle.campos.find((c) => c.campo === 'esComprobantePago')} />
           </legend>
           <div className="flex flex-wrap gap-4">
             {([['pago', true, 'Comprobante de pago'], ['doc', false, 'Documentación del trámite']] as const).map(([k, v, rotulo], i) => (
@@ -351,20 +472,10 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           {alerta('esPago')}
         </fieldset>
 
-        {/* (2) Trámite */}
-        <div className="space-y-1">
-          <label htmlFor={`${id}-tramite`} className={ROTULO}>Trámite <span aria-hidden="true">*</span></label>
-          {sinCombobox
-            ? <p className={`text-xs ${SECUNDARIO}`}>{COPY_SIN_BUSCAR_NI_SUGERIDOS}</p>
-            : <ComboboxTramite inputId={`${id}-tramite`} sugeridos={sugeridos} elegido={tramite} onElegir={(c) => { setTramite(c); setRespuesta(null); }} concepto={concepto || null}
-                puedeBuscar={puedeBuscar} abrirAlMontar={!detalle.tramite && sugeridos.length > 0} inputRef={refs.tramite} invalido={!!errores.tramite} errorId={errorId('tramite')} />}
-          {alerta('tramite')}
-        </div>
-
         {/* (3) Concepto — sufijo « · {admisión}» según el trámite elegido, SIN apagar opciones (D6). */}
         <div className="space-y-1">
           <label htmlFor={`${id}-concepto`} className={`flex items-center gap-2 ${ROTULO}`}>
-            Concepto <span aria-hidden="true">*</span> <ChipCampo campos={detalle.campos} campo="concepto" />
+            Concepto <span aria-hidden="true">*</span> <ChipDuda campo={detalle.campos.find((c) => c.campo === 'concepto')} />
           </label>
           <select id={`${id}-concepto`} ref={refs.concepto} className={flitInp} value={concepto} aria-required="true"
             aria-invalid={errores.concepto ? true : undefined} aria-describedby={errores.concepto ? errorId('concepto') : undefined}
@@ -388,57 +499,35 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           </div>
         )}
 
-        {avisoYaPagado && (
+        {avisoSinPago && (
           <div role="status" aria-live="polite" className={`${CAJA} ${SECUNDARIO}`}>
-            <p>Ese {cosaPagada(concepto as ConceptoCosto)} ya está pagado.</p>
+            <p>{avisoSinPago}</p>
             <GradientButton type="button" variant="secondary" size="sm" onClick={() => { setEsPago(false); setRespuesta(null); }}>Adjuntar como documentación</GradientButton>
           </div>
         )}
 
-        {/* Campos de §7.5: solo los `campos[]` que trae el servidor (D-5), cada uno con su chip. */}
-        <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--color-text-tertiary)]">Datos leídos</p>
-        <div className="space-y-2">
+        {/* Campos de §7.5: solo los `campos[]` que trae el servidor (D-5). */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {camposVisibles.map((c) => {
-            const chip = chipConfianza(c);
             const esValor = c.campo === 'valorTotal';
-            const editable = esCampoEditable(c.campo);
             const inputId = `${id}-campo-${c.campo}`;
             const ayudaId = esValor ? `${id}-ayuda-valor` : undefined;
             const describedBy = [ayudaId, errores.valorTotal && esValor ? errorId('valorTotal') : undefined].filter(Boolean).join(' ') || undefined;
             return (
-              <div key={c.campo} className="space-y-1 border-b border-[color:var(--color-border)] pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  {editable
-                    ? <label htmlFor={inputId} className={ROTULO}>{esValor ? 'Valor' : labelCampo(c.campo)}</label>
-                    : <span className={ROTULO}>{labelCampo(c.campo)}</span>}
-                  <StatusChip tone={chip.tono}>{chip.texto}</StatusChip>
+              <div key={c.campo} className="min-w-0 space-y-1">
+                <div className="flex min-h-6 items-center justify-between gap-2">
+                  <label htmlFor={inputId} className={ROTULO}>{esValor ? 'Valor' : labelCampo(c.campo)}</label>
+                  <ChipDuda campo={c} />
                 </div>
-                {editable ? (
-                  <>
-                    <input id={inputId} ref={esValor ? refs.valorTotal : undefined} className={flitInp} value={valores[c.campo] ?? ''}
-                      inputMode={esValor ? 'numeric' : undefined} aria-describedby={describedBy} aria-invalid={esValor && errores.valorTotal ? true : undefined}
-                      onChange={(e) => { setValores((v) => ({ ...v, [c.campo]: e.target.value })); setRespuesta(null); }} />
-                    {esValor && <p id={ayudaId} className={AYUDA}>{AYUDA_VALOR}</p>}
-                    {esValor && alerta('valorTotal')}
-                  </>
-                ) : (
-                  <p className={`min-h-[1.25rem] break-words text-sm ${PRIMARIO}`}>{c.valor ?? ''}</p>
-                )}
+                <input id={inputId} ref={esValor ? refs.valorTotal : undefined} className={flitInp} value={valores[c.campo] ?? ''}
+                  inputMode={esValor ? 'numeric' : undefined} aria-describedby={describedBy} aria-invalid={esValor && errores.valorTotal ? true : undefined}
+                  onChange={(e) => { setValores((v) => ({ ...v, [c.campo]: e.target.value })); setRespuesta(null); }} />
+                {esValor && <p id={ayudaId} className={AYUDA}>{AYUDA_VALOR}</p>}
+                {esValor && alerta('valorTotal')}
               </div>
             );
           })}
         </div>
-
-        {motivoMontado && (
-          <div className="space-y-1">
-            <label htmlFor={`${id}-motivo`} className={ROTULO}>Por qué cambias lo leído</label>
-            <textarea id={`${id}-motivo`} ref={refs.motivo} className={`${flitInp} min-h-[64px]`} value={motivo} maxLength={MOTIVO_MAX}
-              aria-describedby={`${id}-ayuda-motivo${errores.motivo ? ` ${errorId('motivo')}` : ''}`} aria-invalid={errores.motivo ? true : undefined}
-              onChange={(e) => setMotivo(e.target.value)} />
-            <p id={`${id}-ayuda-motivo`} className={AYUDA}>{AYUDA_MOTIVO}</p>
-            {alerta('motivo')}
-          </div>
-        )}
 
         {respuesta && (
           <div role="alert" className={`${CAJA} ${respuesta.tipo === 'camino' ? SECUNDARIO : 'text-[color:var(--kit-rojo-texto)]'}`}>
@@ -473,10 +562,11 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
       </div>
 
       {/* Pie fijo (slim §6). Con el bloque de descarte abierto, el bloque ES el pie. */}
-      <div className="shrink-0 border-t border-[color:var(--color-border)] pt-3">
+      <div className="shrink-0 border-t border-[color:var(--color-border)] bg-[var(--color-surface-elevated)] pt-3 max-lg:sticky max-lg:-bottom-6 max-lg:z-10 max-lg:-mb-6 max-lg:pb-6">
         {descarte ? (
           <div className="space-y-2" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrarDescarte(); } }}>
             <label htmlFor={`${id}-motivo-descarte`} className={ROTULO}>Motivo del descarte (mínimo 5 caracteres)</label>
+            <MotivosRapidos valor={descarte.motivo} onElegir={(m) => setDescarte({ ...descarte, motivo: m, error: null })} />
             <textarea id={`${id}-motivo-descarte`} autoFocus className={`${flitInp} min-h-[64px]`} value={descarte.motivo} maxLength={MOTIVO_MAX}
               aria-describedby={`${id}-ayuda-descarte${descarte.error ? ` ${id}-err-descarte` : ''}`} aria-invalid={descarte.error ? true : undefined}
               onChange={(e) => setDescarte({ ...descarte, motivo: e.target.value, error: null })} />
@@ -491,7 +581,13 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
             </div>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3 max-sm:gap-2 max-sm:[&>button]:!px-2.5">
+            {revision && (
+              <p role="status" className={`m-0 min-w-0 text-xs ${revision.aviso ? 'basis-full' : 'max-sm:hidden sm:flex-1 lg:max-[1360px]:basis-full'}`}>
+                {revision.aviso ? <span className="font-semibold text-[color:var(--kit-verde-texto)]">{revision.aviso}</span>
+                  : ['Enter aplica', revision.puedeSaltar && 'Alt+S salta', releer && 'Alt+R relee'].filter(Boolean).map((t) => String(t).replace(/ /g, '\u00a0')).join(' · ')}
+              </p>
+            )}
             {!puedeAplicar && <p className={`mr-auto text-xs ${SECUNDARIO}`}>{COPY_NO_APLICAR}</p>}
             {puedeAplicar && !sinCombobox && faltaTipo && (
               <p id={`${id}-razon-aplicar`} className={`mr-auto ${AYUDA}`}>{RAZON_SIN_TIPO}</p>
@@ -501,10 +597,11 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
               <button ref={botonDescartarRef} type="button" className={claseBoton('alerta')} data-variante="alerta" disabled={enviando}
                 onClick={() => setDescarte({ motivo: '', error: null, enviando: false })}>Descartar</button>
             )}
+            {revision?.puedeSaltar && <GradientButton type="button" variant="secondary" disabled={enviando} onClick={revision.onSaltar}>Saltar</GradientButton>}
             {puedeAplicar && !sinCombobox && (
-              <GradientButton type="submit" disabled={enviando || faltaTipo}
+              <GradientButton ref={primariaRef} type="submit" disabled={enviando || faltaTipo}
                 aria-describedby={faltaTipo ? `${id}-razon-aplicar` : undefined}>
-                {enviando ? `${rotuloPrimaria === 'Adjuntar' ? 'Adjuntando' : 'Aplicando'}…` : rotuloPrimaria}
+                {enviando ? `${rotuloPrimaria === 'Adjuntar' ? 'Adjuntando' : 'Aplicando'}…` : `${rotuloPrimaria}${seguir}`}
               </GradientButton>
             )}
           </div>
@@ -514,9 +611,29 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   );
 }
 
-/** Chip de confianza de un campo que NO se lista (esComprobantePago, concepto): va junto al legend / label de su decisión. */
-function ChipCampo({ campos, campo }: { campos: readonly CampoComprobanteDto[]; campo: string }) {
-  const c = campos.find((x) => x.campo === campo);
-  const chip = c ? chipConfianza(c) : { texto: 'Sin lectura', tono: 'neutral' as const };
-  return <StatusChip tone={chip.tono}>{chip.texto}</StatusChip>;
+/** El nivel de confianza, solo cuando hay algo que mirar: «Alta» no se dice. */
+function ChipDuda({ campo }: { campo: CampoComprobanteDto | undefined }) {
+  const chip = campo ? chipConfianza(campo) : { texto: 'Sin lectura', tono: 'neutral' as const };
+  return chip.texto === 'Alta' ? null : <StatusChip tone={chip.tono}>{chip.texto}</StatusChip>;
+}
+
+/** Con qué comparar el documento: la placa que vio cada fuente y, si se leyeron, el VIN y el ID FLIT. */
+function LecturasLlave({ detalle }: { detalle: ComprobanteDetalleDto }) {
+  const f = detalle.fuentesPlaca;
+  const leido = (campo: string) => detalle.campos.find((c) => c.campo === campo);
+  const placa = leido('placa');
+  const filas: { rotulo: string; valor: string; campo?: CampoComprobanteDto }[] = f
+    ? [['Primera lectura', f.claude], ['Segunda lectura', f.local], ['Nombre del archivo', f.nombre]].map(([rotulo, v]) => ({ rotulo: rotulo!, valor: v ? formatoPlaca(v) : 'sin placa' }))
+    : [{ rotulo: 'Placa leída', valor: placa?.valor ? formatoPlaca(placa.valor) : 'sin placa', campo: placa?.valor ? placa : undefined }];
+  for (const [campo, rotulo] of [['vin', 'VIN leído'], ['idFlit', 'ID FLIT leído']]) {
+    const c = leido(campo);
+    if (c?.valor) filas.push({ rotulo, valor: c.valor, campo: c });
+  }
+  return (
+    <dl className={`m-0 flex flex-wrap gap-x-4 gap-y-1 ${AYUDA}`}>
+      {filas.map(({ rotulo, valor, campo }) => (
+        <div key={rotulo} className="flex flex-wrap items-center gap-1"><dt>{rotulo}:</dt><dd className="m-0 break-all font-semibold">{valor}</dd>{campo && <dd className="m-0"><ChipDuda campo={campo} /></dd>}</div>
+      ))}
+    </dl>
+  );
 }

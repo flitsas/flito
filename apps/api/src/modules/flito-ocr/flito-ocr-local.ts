@@ -83,12 +83,21 @@ async function pdfEscaneadoAImagen(buf: Buffer): Promise<Buffer | null> {
   finally { await fs.rm(`${base}.png`, { force: true }).catch(() => {}); }
 }
 
+const tieneCapaDeTexto = (texto: string): boolean => texto.replace(/\s/g, '').length >= 40;
+
+/** El texto embebido del PDF, o `null` si es un escaneado o una imagen (leerlo exigiría Tesseract). */
+export async function textoNativo(doc: { contentType: string; contenido: Buffer }): Promise<string | null> {
+  if (!doc.contentType.toLowerCase().includes('pdf')) return null;
+  const texto = await textoPdf(doc.contenido);
+  return tieneCapaDeTexto(texto) ? texto : null;
+}
+
 /** Texto del documento por capas: pdftotext → (escaneado) pdftoppm+Tesseract → (imagen) Tesseract. */
 export async function textoDocumento(doc: { contentType: string; contenido: Buffer }): Promise<string> {
   const ct = doc.contentType.toLowerCase();
   if (ct.includes('pdf')) {
     const texto = await textoPdf(doc.contenido);
-    if (texto.replace(/\s/g, '').length >= 40) return texto; // tiene capa de texto → exacto
+    if (tieneCapaDeTexto(texto)) return texto; // tiene capa de texto → exacto
     const png = await pdfEscaneadoAImagen(doc.contenido);     // escaneado → rasterizar + OCR
     return png ? await ocrImagen(png) : texto;
   }

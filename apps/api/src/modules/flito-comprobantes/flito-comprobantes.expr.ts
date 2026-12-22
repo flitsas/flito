@@ -17,8 +17,9 @@
 
 import { sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { ConceptoCosto } from '@operaciones/shared-types';
-import { flitoComprobantes, flitoTramites, users } from '../../db/schema.js';
+import { ConceptoCosto, MotivoPendienteComprobante } from '@operaciones/shared-types';
+import { flitoComprobantes, flitoDerechosTramite, flitoImpuestos, flitoSoat, flitoTramites, users } from '../../db/schema.js';
+import { tramiteVivoEn } from '../../shared/tramite-vigente.js';
 
 /**
  * Carpeta S3 de la puerta (HU #12611): no hay compañía conocida al cargar, así que cuelga del lote.
@@ -36,6 +37,55 @@ export const CONCEPTOS_HONORARIO: readonly ConceptoCosto[] = [ConceptoCosto.TRAM
 export function esHonorario(concepto: ConceptoCosto): concepto is ConceptoHonorario {
   return CONCEPTOS_HONORARIO.includes(concepto);
 }
+
+/** Bug #15217: al tercer rechazo de negocio, el sistema deja de intentarlo. */
+export const MAX_AUTO_FALLOS = 3;
+
+const conCampoConfirmado = (columna: AnyPgColumn): SQL =>
+  sql`coalesce(jsonb_path_exists(${columna}, '$.*.confirmadoPor ? (@ != null)'), false)`;
+
+/** Los motivos que pueden resolverse solos cuando el trámite aparece, se aprueba o deja de competir con otro. */
+export const MOTIVOS_REINTENTO: readonly MotivoPendienteComprobante[] = [
+  MotivoPendienteComprobante.LLAVE_NO_CRUZA, MotivoPendienteComprobante.DESTINO_NO_ADMITE, MotivoPendienteComprobante.CRUCE_AMBIGUO,
+];
+
+/** Días desde la carga en que se reintenta: más tarde, un recibo viejo podría pagar un trámite posterior de la misma placa. */
+export const VENTANA_REINTENTO_DIAS = 60;
+
+/**
+ * Pendiente que el sistema seguirá intentando aplicar solo: le falta que el trámite exista o admita el pago, y ninguna
+ * persona corrigió nada en él. La usan el reintento (en su WHERE, donde aprovecha el índice parcial) y el listado.
+ */
+export const CONDICION_REINTENTO: SQL = sql`${flitoComprobantes.estado} = 'pendiente'
+  and ${flitoComprobantes.autoEstado} = 'habilitado'
+  and ${flitoComprobantes.motivoPendiente} in (${sql.raw(MOTIVOS_REINTENTO.map((m) => `'${m}'`).join(', '))})
+  and ${flitoComprobantes.createdAt} >= now() - interval '${sql.raw(String(VENTANA_REINTENTO_DIAS))} days'
+  and ${flitoComprobantes.autoFallos} < ${sql.raw(String(MAX_AUTO_FALLOS))}
+  and ${flitoComprobantes.cruce} is distinct from 'manual'
+  and not ${conCampoConfirmado(flitoComprobantes.extraccion)}
+  and not ${conCampoConfirmado(flitoComprobantes.extraccionDestino)}`;
+
+export const EXPR_REINTENTO_AUTOMATICO: SQL = sql`coalesce(${CONDICION_REINTENTO}, false)`;
+
+/** Lo mismo que `veredictoPlaca(evidencia) === 'contradicen'`. */
+const PLACAS_CONTRADICEN = sql`(coalesce(${flitoComprobantes.evidencia}->>'claudeInconsistente', '') = 'true'
+  or (select count(distinct nullif(upper(regexp_replace(p.value, '[^A-Za-z0-9]', '', 'g')), '')) from jsonb_each_text(${flitoComprobantes.evidencia}->'placas') p) > 1)`;
+
+/**
+ * De lo que se reintenta, lo que solo espera a que su trámite avance: la admisión VIGENTE del trámite es
+ * `estado_no_permitido` (espejo de `admiteDe`; lo ya pagado o no gestionado necesita a una persona). Con las lecturas en
+ * desacuerdo no espera: al avanzar el trámite tampoco se aplicaría solo. La usan la fila y el conteo, para que cuadren.
+ */
+export const CONDICION_ESPERA: SQL = sql`${CONDICION_REINTENTO}
+  and ${flitoComprobantes.motivoPendiente} = 'destino_no_admite' and not ${PLACAS_CONTRADICEN}
+  and exists (select 1 from ${flitoTramites} et where et.id = ${flitoComprobantes.tramiteId} and ${tramiteVivoEn(sql`et.estado`)}
+    and case ${flitoComprobantes.concepto}
+      when 'derecho' then lower(coalesce(et.flit_estado, '')) <> 'aprobado' and not exists (select 1 from ${flitoDerechosTramite} ed where ed.tramite_id = et.id)
+      when 'soat' then exists (select 1 from ${flitoSoat} es where es.id = et.soat_id and es.estado not in ('solicitado', 'pagado'))
+      when 'impuesto' then exists (select 1 from ${flitoImpuestos} ei where ei.tramite_id = et.id and ei.estado not in ('solicitado', 'pagado'))
+      else false end)`;
+
+export const EXPR_ESPERA: SQL = sql`coalesce(${CONDICION_ESPERA}, false)`;
 
 /** El filtro de la fila documental de UN concepto: el pago aplicado de ese trámite y concepto. */
 function filaDocumental(concepto: ConceptoHonorario): SQL {

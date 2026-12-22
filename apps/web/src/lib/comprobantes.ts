@@ -8,8 +8,9 @@
 import {
   ASOCIACIONES_COMPROBANTE, CAMPO_COMPROBANTE_LABEL, CAMPO_DERECHO_TRAMITE_LABEL, CAMPO_IMPUESTO_LABEL, CAMPO_SOAT_LABEL,
   CARGA_MASIVA_ARCHIVOS_POR_PETICION, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, partirCargaMasivaEnTandas,
-  type AceptarDiferenciaBody, type AdmisionConcepto, type AplicarComprobanteBody, type AsociacionComprobante, type CampoComprobanteDto, type CandidatoTramiteDto,
-  type ComprobanteDetalleDto, type ComprobanteListaDto, type DescuentoBolsaDto, type DesaplicarComprobanteDto, type ErrorComprobanteDto,
+  type AceptarDiferenciaBody, type AdmisionConcepto, type AplicarComprobanteBody, type AsociacionComprobante, type BuscarTramitesComprobanteBody,
+  type BuscarTramitesComprobanteDto, type CampoComprobanteDto, type CandidatoTramiteDto,
+  type ComprobanteDetalleDto, type ComprobanteListaDto, type ConceptoCosto, type DescuentoBolsaDto, type DesaplicarComprobanteDto, type ErrorComprobanteDto,
   type EstadoComprobante, type ListaComprobantesDto, type ReemplazarComprobanteDto, type ResultadoAplicarComprobanteDto,
   type ResultadoCargaComprobantes, type ResultadoDesaplicarComprobanteDto, type ResultadoReemplazarComprobanteDto,
 } from '@operaciones/shared-types';
@@ -220,7 +221,7 @@ export function hrefVerTramite(tramite: { placa: string | null } | null): string
 
 /** Copy de `AdmisionConcepto` (slim §2): sufijo de las opciones del select y 2.ª línea del combobox. */
 export const ADMISION_LABEL: Record<AdmisionConcepto, string> = {
-  admite: 'admite', ya_pagado: 'ya pagado', no_gestionado: 'no gestionado',
+  admite: 'admite', ya_pagado: 'ya pagado', no_gestionado: 'no gestionado', sin_registro: 'sin registro',
   estado_no_permitido: 'estado no permitido', liquidado: 'liquidado', ya_documentado: 'ya documentado',
 };
 
@@ -231,14 +232,17 @@ export const MOTIVO_MAX = 500;
 export const BUSCAR_MIN = 3;
 export const BUSCAR_MAX = 60;
 
-export const buscarTramites = (buscar: string) =>
-  api.post<{ candidatos: CandidatoTramiteDto[] }>(`${RUTA_COMPROBANTES}/tramites/buscar`, { buscar });
+export const buscarTramites = (buscar: string, concepto?: ConceptoCosto) =>
+  api.post<BuscarTramitesComprobanteDto>(`${RUTA_COMPROBANTES}/tramites/buscar`, { buscar, ...(concepto && { concepto }) } satisfies BuscarTramitesComprobanteBody);
 
 export const aplicarComprobante = (id: string, body: AplicarComprobanteBody) =>
   api.post<ResultadoAplicarComprobanteDto>(`${RUTA_COMPROBANTES}/${id}/aplicar`, body);
 
 export const descartarComprobante = (id: string, motivo: string) =>
   api.post<{ ok: true }>(`${RUTA_COMPROBANTES}/${id}/descartar`, { motivo });
+
+/** Vuelve a leer un pendiente; devuelve el detalle, que puede llegar ya aplicado. */
+export const releerComprobante = (id: string) => api.post<ComprobanteDetalleDto>(`${RUTA_COMPROBANTES}/${id}/releer`);
 
 // ─────────────── Corregir un aplicado (HU #13904, Feature #13886, UX slim 13904) ──────────────────
 

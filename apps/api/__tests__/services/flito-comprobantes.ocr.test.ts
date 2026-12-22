@@ -17,10 +17,12 @@ if (!process.env.ANTHROPIC_API_KEY) process.env.ANTHROPIC_API_KEY = 'sk-ant-test
 
 const anthropicMock = vi.fn();
 const textoDocumentoMock = vi.fn();
+const textoNativoMock = vi.fn();
 const camposDesdeTextoMock = vi.fn();
 vi.mock('../../src/modules/tramites/anthropic.js', () => ({ anthropicMessages: anthropicMock }));
 vi.mock('../../src/modules/flito-ocr/flito-ocr-local.js', () => ({
   textoDocumento: (...args: unknown[]) => textoDocumentoMock(...args),
+  textoNativo: (...args: unknown[]) => textoNativoMock(...args),
   camposDesdeTexto: (...args: unknown[]) => camposDesdeTextoMock(...args),
 }));
 vi.mock('../../src/db/client.js', () => ({
@@ -37,10 +39,10 @@ const logMock = {
 };
 vi.mock('../../src/shared/logger.js', () => ({ loggerFor: () => logMock, logger: logMock }));
 
-const { particionar, leerSubDocumento, gruposDeParticion, fusionarConDestino, MAX_PAGINAS_PARTICION_MODELO } =
+const { particionar, leerSubDocumento, debeEscalarUniversal, gruposDeParticion, fusionarConDestino, MAX_PAGINAS_PARTICION_MODELO } =
   await import('../../src/modules/flito-comprobantes/flito-comprobantes.ocr.js');
 const {
-  PROMPT_COMPROBANTE_UNIVERSAL, PROMPT_PARTICION_CONSOLIDADO, PROMPT_FACTURA_SOAT, PROMPT_RECIBO_IMPUESTO,
+  PROMPT_COMPROBANTE_UNIVERSAL_V2, PROMPT_PARTICION_CONSOLIDADO, PROMPT_FACTURA_SOAT, PROMPT_RECIBO_IMPUESTO,
   PROMPT_RECIBO_CAJA, PROMPT_DERECHO_TRAMITE,
 } = await import('../../src/modules/flito-ocr/flito-ocr.prompts.js');
 const { MAX_PAGINAS, PdfDemasiadoGrandeError } = await import('../../src/shared/pdf/separar-paginas.js');
@@ -98,6 +100,8 @@ const sub = (buffer = Buffer.from('%PDF-x'), contentType = 'application/pdf') =>
 beforeEach(() => {
   anthropicMock.mockReset();
   textoDocumentoMock.mockReset();
+  textoNativoMock.mockReset();
+  textoNativoMock.mockResolvedValue(null);
   camposDesdeTextoMock.mockReset();
   (env as { ANTHROPIC_API_KEY?: string }).ANTHROPIC_API_KEY = API_KEY_TEST;
   logLineas.length = 0;
@@ -147,6 +151,12 @@ describe('AC4 — particionar: consolidado de 2..100 páginas con pasada de part
     expect(await numerosDe(r.documentos[1]!.buffer)).toEqual([3]);
     expect(r.documentos.every((d) => d.contentType === 'application/pdf')).toBe(true);
     expect(r.paginasNoLeidas).toEqual([]);
+  });
+
+  it('Bug #15217: con opciones, la partición usa el modelo y el tope de quien llama', async () => {
+    anthropicMock.mockResolvedValueOnce(particion([{ paginas: [1, 2] }, { paginas: [3] }]));
+    await particionar(archivo(await pdfDe(3)), { modelo: 'modelo-propio', maxTokens: 8000 });
+    expect(payloadDe(0)).toMatchObject({ model: 'modelo-propio', max_tokens: 8000 });
   });
 
   it('los grupos salen ordenados por primera página y con sus páginas ascendentes, aunque el modelo los devuelva desordenados', async () => {
@@ -254,7 +264,9 @@ describe('AC3 — leerSubDocumento: etapa especializada solo con tipo confiable 
     const r = await leerSubDocumento(sub());
 
     expect(anthropicMock).toHaveBeenCalledTimes(2);
-    expect(promptDeLlamada(0)).toBe(PROMPT_COMPROBANTE_UNIVERSAL);
+    expect(promptDeLlamada(0)).toBe(PROMPT_COMPROBANTE_UNIVERSAL_V2);
+    // Bug #15217: modelo y tope propios en las dos etapas.
+    for (const n of [0, 1]) expect(payloadDe(n)).toMatchObject({ model: env.ANTHROPIC_MODEL_COMPROBANTES, max_tokens: 4000 });
     expect(promptDeLlamada(1)).toBe(PROMPT_FACTURA_SOAT);
     expect(r.tipoDestino).toBe(TipoDocumentoComprobante.FACTURA_SOAT);
     expect(Object.keys(r.extraccionDestino!).sort()).toEqual(Object.values(CampoSoat).sort());
@@ -443,5 +455,130 @@ describe('AC5 — el OCR caído no rompe la lectura', () => {
 
     expect(r.metodo).toBe('por_pagina');
     expect(r.documentos).toHaveLength(2);
+  });
+});
+
+// ─────────────────────────── Bug #15217 — escalación y segunda opinión ───────
+
+describe('Bug #15217 — debeEscalarUniversal', () => {
+  const base = { tipoDocumento: c('recibo_derecho'), esComprobantePago: c('true'), concepto: c('derecho'), valorTotal: c('90000'), placa: c('ABC123'), vin: c(null, null), idFlit: c(null, null) };
+  it.each([
+    ['VIN e ID FLIT ausentes', {}, false],
+    ['valor en media', { valorTotal: c('90000', 'media') }, true],
+    ['es-pago sin leer', { esComprobantePago: c(null, null) }, true],
+    ['una llave leída con dudas', { vin: c('1HGCM82633A123456', 'baja') }, true],
+    ['ninguna llave leída', { placa: c(null, null) }, true],
+  ])('%s → %s', (_caso, cambio, esperado) => {
+    expect(debeEscalarUniversal({ ...base, ...cambio } as never)).toBe(esperado);
+  });
+});
+
+/** Recibo de caja sintético: total, suma de conceptos y letras dan 90.000. */
+const TEXTO_DERECHO = [
+  'RECIBO DE CAJA', 'VEHICULO (ABC123)', '1001 DERECHOS RUNT 30.000', '1002 MATRICULA INICIAL 60.000', 'TOTAL $ 90.000', 'NOVENTA MIL PESOS',
+].join('\n');
+const UNIVERSAL_DERECHO = { ...UNIVERSAL_SOAT, tipoDocumento: c('recibo_derecho'), concepto: c('derecho'), vin: c(null, null), idFlit: c(null, null), valorTotal: c('90000') };
+const DESTINO_DERECHO = { placa: c('ABC123'), valorTotal: c('90000'), numeroRadicado: c('RAD-5'), fechaPago: c('2026-09-01'), organismo: c('ENVIGADO'), tipoTramite: c('MATRICULA') };
+
+describe('Bug #15217 — cuándo corre el OCR local (tabla § b)', () => {
+  const claudeLee = (universal: object = UNIVERSAL_DERECHO, destino: object = DESTINO_DERECHO) =>
+    anthropicMock.mockImplementation(async (p: Payload) => {
+      const prompt = p.messages[0]!.content.find((x) => x.type === 'text')!.text!;
+      return respuesta(prompt === PROMPT_COMPROBANTE_UNIVERSAL_V2 ? universal : destino);
+    });
+  const llamado = (nombre: string) => ({ ...sub(), nombre });
+
+  it.each([
+    ['otro concepto', { ...UNIVERSAL_SOAT }, DESTINO_SOAT_NITIDO],
+    ['no es pago', { ...UNIVERSAL_DERECHO, esComprobantePago: c('false') }, DESTINO_DERECHO],
+    ['placa no confiable', { ...UNIVERSAL_DERECHO, placa: c('ABC123', 'media') }, { ...DESTINO_DERECHO, placa: c('ABC123', 'media') }],
+    ['valor no confiable', { ...UNIVERSAL_DERECHO, valorTotal: c('90000', 'media') }, { ...DESTINO_DERECHO, valorTotal: c('90000', 'media') }],
+  ])('%s → no_aplica, sin leer el texto', async (_caso, universal, destino) => {
+    claudeLee(universal, destino);
+    const { evidencia } = await leerSubDocumento(sub());
+    expect(evidencia!.local).toEqual({ estado: 'no_aplica', formato: null, valor: null, valorVerificado: false, esPago: null });
+    expect(textoNativoMock).not.toHaveBeenCalled();
+    expect(textoDocumentoMock).not.toHaveBeenCalled();
+  });
+
+  it('PDF con capa de texto → corre siempre, aunque el nombre ya traiga la placa, y sin Tesseract', async () => {
+    claudeLee();
+    textoNativoMock.mockResolvedValue(TEXTO_DERECHO);
+    const { evidencia, claudeFallo } = await leerSubDocumento(llamado('ABC123.pdf'), undefined, { nombreEsFuente: true });
+    expect(evidencia).toEqual({
+      v: 1, placas: { claude: 'ABC123', local: 'ABC123', nombre: 'ABC123' }, claudeInconsistente: false,
+      local: { estado: 'corrida', formato: 'derecho_envigado', valor: '90000', valorVerificado: true, esPago: true },
+    });
+    expect(claudeFallo).toBe(false);
+    expect(textoDocumentoMock).not.toHaveBeenCalled();
+  });
+
+  it('escaneado con placa en el nombre → innecesaria; en un consolidado el nombre no es fuente y sí corre Tesseract', async () => {
+    claudeLee();
+    textoDocumentoMock.mockResolvedValue(TEXTO_DERECHO);
+    const suelto = await leerSubDocumento(llamado('ABC123.pdf'), undefined, { nombreEsFuente: true });
+    expect(suelto.evidencia).toMatchObject({ placas: { claude: 'ABC123', local: null, nombre: 'ABC123' }, local: { estado: 'innecesaria' } });
+    expect(textoDocumentoMock).not.toHaveBeenCalled();
+
+    const consolidado = await leerSubDocumento(llamado('ABC123.pdf'), undefined, { nombreEsFuente: false });
+    expect(consolidado.evidencia).toMatchObject({ placas: { claude: 'ABC123', local: 'ABC123', nombre: null }, local: { estado: 'corrida' } });
+    expect(textoDocumentoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('presupuesto compartido: se descuenta lo que tarda Tesseract y, agotado, no se vuelve a llamar', async () => {
+    claudeLee();
+    let ahora = 1_000_000;
+    const reloj = vi.spyOn(Date, 'now').mockImplementation(() => ahora);
+    try {
+      textoDocumentoMock.mockImplementation(async () => { ahora += 40_000; return TEXTO_DERECHO; });
+      const contexto = { nombreEsFuente: false, presupuesto: { restanteMs: 60_000 } };
+      const estados: string[] = [];
+      for (let i = 0; i < 3; i += 1) estados.push((await leerSubDocumento(sub(), undefined, contexto)).evidencia!.local.estado);
+      expect(estados).toEqual(['corrida', 'corrida', 'presupuesto']);
+      expect(textoDocumentoMock).toHaveBeenCalledTimes(2);
+    } finally { reloj.mockRestore(); }
+  });
+
+  it('dos documentos a la vez gastan el tiempo una sola vez (un worker)', async () => {
+    claudeLee();
+    let ahora = 1_000_000;
+    const reloj = vi.spyOn(Date, 'now').mockImplementation(() => ahora);
+    try {
+      const pendientes: Array<(t: string) => void> = [];
+      textoDocumentoMock.mockImplementation(() => new Promise<string>((ok) => { pendientes.push(ok); }));
+      const contexto = { nombreEsFuente: false, presupuesto: { restanteMs: 60_000 } };
+      const lecturas = [leerSubDocumento(sub(), undefined, contexto), leerSubDocumento(sub(), undefined, contexto)];
+      await vi.waitFor(() => expect(pendientes).toHaveLength(2));
+      ahora += 10_000;
+      for (const ok of pendientes) ok(TEXTO_DERECHO);
+      await Promise.all(lecturas);
+      expect(contexto.presupuesto.restanteMs).toBe(50_000);
+    } finally { reloj.mockRestore(); }
+  });
+
+  it('el local que falla no rompe la lectura: estado `fallo` y lo de Claude intacto', async () => {
+    claudeLee();
+    textoDocumentoMock.mockRejectedValue(new Error('tesseract caído'));
+    const r = await leerSubDocumento(sub());
+    expect(r.evidencia).toMatchObject({ placas: { claude: 'ABC123', local: null }, local: { estado: 'fallo' } });
+    expect(r.extraccion[CampoComprobante.PLACA]!.valor).toBe('ABC123');
+  });
+
+  it('Claude caído: la placa local no ocupa la fuente `claude`, el texto se lee una vez y el formato conocido se aprovecha', async () => {
+    anthropicMock.mockResolvedValue({ ok: false, status: 503, message: 'caído' });
+    textoDocumentoMock.mockResolvedValue(TEXTO_DERECHO);
+    const r = await leerSubDocumento(sub());
+    expect(r.claudeFallo).toBe(true);
+    expect(r.tipoDestino).toBe('recibo_derecho');
+    expect(r.extraccion[CampoComprobante.VALOR_TOTAL]).toEqual({ valor: '90000', confianza: 0.95, confiable: true });
+    expect(r.evidencia).toMatchObject({ placas: { claude: null, local: 'ABC123', nombre: null }, local: { estado: 'corrida', formato: 'derecho_envigado' } });
+    expect(textoDocumentoMock).toHaveBeenCalledTimes(1);
+    expect(camposDesdeTextoMock).not.toHaveBeenCalled();
+  });
+
+  it('universal y especializada con placas distintas → claudeInconsistente', async () => {
+    claudeLee(UNIVERSAL_DERECHO, { ...DESTINO_DERECHO, placa: c('ABC124') });
+    const { evidencia } = await leerSubDocumento(sub());
+    expect(evidencia!.claudeInconsistente).toBe(true);
   });
 });
