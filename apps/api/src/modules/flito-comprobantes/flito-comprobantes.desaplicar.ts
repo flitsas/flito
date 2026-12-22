@@ -202,6 +202,8 @@ export async function desaplicarEnTx(tx: Tx, id: string, d: Desaplicacion, ctx: 
     await tx.update(flitoComprobantes).set({
       // `flito_comprobantes_pendiente_chk`: un pendiente lleva motivo. Vuelve leído y sin asociar.
       estado: EstadoComprobante.PENDIENTE, motivoPendiente: MotivoPendienteComprobante.LEIDO, detallePendiente: `Desaplicado: ${d.motivo}`,
+      // Bug #15217: una persona lo sacó; que el sistema no lo vuelva a aplicar solo, ni al releer.
+      autoEstado: 'bloqueado',
       tramiteId: null, cruce: null, esPago: null, valor: null, soporteAplicadoId: null, servicioTipoId: null,
       saAsignacionPrevia: null, saValorPrevio: null,
       tarifaReferencia: null, diferenciaTarifa: null, marcadoPorDiferencia: false,
