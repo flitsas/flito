@@ -61,6 +61,8 @@ export const ORGANISMOS_REALES = ['Secretaría de Movilidad de Manizales', 'Secr
 
 export const DATOS_DEMO = {
   placas: ['ZZA101', 'ZZB202', 'ZZC303', 'ZZD404'],
+  /** Placa leída en un comprobante: la de un trámite demo o una mal leída, parecida a ZZB202. Aparte de `placas`, que otras capturas recorren entera. */
+  placasLeidas: ['ZZA101', 'ZZB202', 'ZZC303', 'ZZD404', 'ZZB208'],
   cedulas: ['9900000101', '9900000202', '9900000303'],
   nits: ['999000001-7', '999000002-5', '999000003-3'],
   telefonos: ['3000000101', '3000000102', '3000000103'],
@@ -106,7 +108,7 @@ export const CLAVES_SENSIBLES: Record<string, keyof typeof DATOS_DEMO> = {
   name: 'nombresOEmpresas',
   clienteNombre: 'empresas',
   titularDocumento: 'documentos',
-  placaLeida: 'placas',
+  placaLeida: 'placasLeidas',
   subidoPorNombre: 'nombres',
   cargadaPorNombre: 'nombres',
   conciliadaPorNombre: 'nombres',
@@ -405,7 +407,7 @@ export const COMPROBANTES_DEMO = {
   total: 4, page: 1, pageSize: 25,
   items: [
     comprobante(1, { resolucion: resolucionDemo('una_lectura', { candidatos: [tramiteFilaDemo(1)] }) }),
-    comprobante(2, { tipoDocumento: 'factura_soat', concepto: 'soat', valor: 485000, placaLeida: 'ZZB208',
+    comprobante(2, { tipoDocumento: 'factura_soat', concepto: 'soat', valor: 485000, placaLeida: DATOS_DEMO.placasLeidas[4],
       paginas: [3, 4], resolucion: resolucionDemo('placa_no_existe', { diasReintento: 58, sugeridos: [tramiteFilaDemo(2, { soat: 'admite' })] }),
       origenCarga: 'correo', correoRemitente: 'cobros.demo@ejemplo.test', correoAsunto: 'Factura SOAT del vehículo (demo)' }),
     comprobante(3, { tipoDocumento: null, esPago: null, concepto: null, valor: null, placaLeida: null,
