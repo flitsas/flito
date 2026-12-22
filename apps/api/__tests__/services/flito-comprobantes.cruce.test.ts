@@ -358,8 +358,8 @@ describe('AC5 — GET /:id devuelve candidatos; POST /tramites/buscar por body',
 
   it('pendiente con llaves → candidatos[] de CandidatoTramiteDto (sin persona), Cache-Control: no-store; se consultó por la placa leída', async () => {
     const app = await buildApp();
-    kdb.when.selectOnce(T_COMP, [filaLista()]).selectOnce(T_COMP, [{ extraccion: lectura().extraccion, extraccionDestino: null }])
-      .selectOnce(T_TRAM, [fila({ tramiteId: T1, placa: 'XYZ789' }), fila({ tramiteId: T2, placa: 'XYZ789', idFlit: 'FLIT-2', impuestoEstado: 'pagado' })]);
+    kdb.when.selectOnce(T_COMP, [filaLista()]).select(T_COMP, [{ id: ID, extraccion: lectura().extraccion, extraccionDestino: null, evidencia: null }])
+      .select(T_TRAM, [fila({ tramiteId: T1, placa: 'XYZ789' }), fila({ tramiteId: T2, placa: 'XYZ789', idFlit: 'FLIT-2', impuestoEstado: 'pagado' })]);
     const res = await request(app).get(`${BASE}/${ID}`).set('Authorization', await auth());
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');

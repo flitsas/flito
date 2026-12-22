@@ -18,7 +18,8 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { ConceptoCosto, MotivoPendienteComprobante } from '@operaciones/shared-types';
-import { flitoComprobantes, flitoTramites, users } from '../../db/schema.js';
+import { flitoComprobantes, flitoDerechosTramite, flitoImpuestos, flitoSoat, flitoTramites, users } from '../../db/schema.js';
+import { tramiteVivoEn } from '../../shared/tramite-vigente.js';
 
 /**
  * Carpeta S3 de la puerta (HU #12611): no hay compañía conocida al cargar, así que cuelga del lote.
@@ -65,6 +66,26 @@ export const CONDICION_REINTENTO: SQL = sql`${flitoComprobantes.estado} = 'pendi
   and not ${conCampoConfirmado(flitoComprobantes.extraccionDestino)}`;
 
 export const EXPR_REINTENTO_AUTOMATICO: SQL = sql`coalesce(${CONDICION_REINTENTO}, false)`;
+
+/** Lo mismo que `veredictoPlaca(evidencia) === 'contradicen'`. */
+const PLACAS_CONTRADICEN = sql`(coalesce(${flitoComprobantes.evidencia}->>'claudeInconsistente', '') = 'true'
+  or (select count(distinct nullif(upper(regexp_replace(p.value, '[^A-Za-z0-9]', '', 'g')), '')) from jsonb_each_text(${flitoComprobantes.evidencia}->'placas') p) > 1)`;
+
+/**
+ * De lo que se reintenta, lo que solo espera a que su trámite avance: la admisión VIGENTE del trámite es
+ * `estado_no_permitido` (espejo de `admiteDe`; lo ya pagado o no gestionado necesita a una persona). Con las lecturas en
+ * desacuerdo no espera: al avanzar el trámite tampoco se aplicaría solo. La usan la fila y el conteo, para que cuadren.
+ */
+export const CONDICION_ESPERA: SQL = sql`${CONDICION_REINTENTO}
+  and ${flitoComprobantes.motivoPendiente} = 'destino_no_admite' and not ${PLACAS_CONTRADICEN}
+  and exists (select 1 from ${flitoTramites} et where et.id = ${flitoComprobantes.tramiteId} and ${tramiteVivoEn(sql`et.estado`)}
+    and case ${flitoComprobantes.concepto}
+      when 'derecho' then lower(coalesce(et.flit_estado, '')) <> 'aprobado' and not exists (select 1 from ${flitoDerechosTramite} ed where ed.tramite_id = et.id)
+      when 'soat' then exists (select 1 from ${flitoSoat} es where es.id = et.soat_id and es.estado not in ('solicitado', 'pagado'))
+      when 'impuesto' then exists (select 1 from ${flitoImpuestos} ei where ei.tramite_id = et.id and ei.estado not in ('solicitado', 'pagado'))
+      else false end)`;
+
+export const EXPR_ESPERA: SQL = sql`coalesce(${CONDICION_ESPERA}, false)`;
 
 /** El filtro de la fila documental de UN concepto: el pago aplicado de ese trámite y concepto. */
 function filaDocumental(concepto: ConceptoHonorario): SQL {

@@ -8,8 +8,9 @@
 import {
   ASOCIACIONES_COMPROBANTE, CAMPO_COMPROBANTE_LABEL, CAMPO_DERECHO_TRAMITE_LABEL, CAMPO_IMPUESTO_LABEL, CAMPO_SOAT_LABEL,
   CARGA_MASIVA_ARCHIVOS_POR_PETICION, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, partirCargaMasivaEnTandas,
-  type AceptarDiferenciaBody, type AdmisionConcepto, type AplicarComprobanteBody, type AsociacionComprobante, type CampoComprobanteDto, type CandidatoTramiteDto,
-  type ComprobanteDetalleDto, type ComprobanteListaDto, type DescuentoBolsaDto, type DesaplicarComprobanteDto, type ErrorComprobanteDto,
+  type AceptarDiferenciaBody, type AdmisionConcepto, type AplicarComprobanteBody, type AsociacionComprobante, type BuscarTramitesComprobanteBody,
+  type BuscarTramitesComprobanteDto, type CampoComprobanteDto, type CandidatoTramiteDto,
+  type ComprobanteDetalleDto, type ComprobanteListaDto, type ConceptoCosto, type DescuentoBolsaDto, type DesaplicarComprobanteDto, type ErrorComprobanteDto,
   type EstadoComprobante, type ListaComprobantesDto, type ReemplazarComprobanteDto, type ResultadoAplicarComprobanteDto,
   type ResultadoCargaComprobantes, type ResultadoDesaplicarComprobanteDto, type ResultadoReemplazarComprobanteDto,
 } from '@operaciones/shared-types';
@@ -231,8 +232,8 @@ export const MOTIVO_MAX = 500;
 export const BUSCAR_MIN = 3;
 export const BUSCAR_MAX = 60;
 
-export const buscarTramites = (buscar: string) =>
-  api.post<{ candidatos: CandidatoTramiteDto[] }>(`${RUTA_COMPROBANTES}/tramites/buscar`, { buscar });
+export const buscarTramites = (buscar: string, concepto?: ConceptoCosto) =>
+  api.post<BuscarTramitesComprobanteDto>(`${RUTA_COMPROBANTES}/tramites/buscar`, { buscar, ...(concepto && { concepto }) } satisfies BuscarTramitesComprobanteBody);
 
 export const aplicarComprobante = (id: string, body: AplicarComprobanteBody) =>
   api.post<ResultadoAplicarComprobanteDto>(`${RUTA_COMPROBANTES}/${id}/aplicar`, body);

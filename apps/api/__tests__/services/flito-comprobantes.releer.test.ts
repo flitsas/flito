@@ -129,7 +129,7 @@ function armar(over: Record<string, unknown> = {}) {
     .selectOnce(T_COMP, [cabecera(over)])
     .selectOnce(T_SOP, [soporte])
     .selectOnce(T_COMP, [filaDetalle()])
-    .selectOnce(T_COMP, [{ extraccion: lecturaCompleta().extraccion, extraccionDestino: lecturaCompleta().extraccionDestino }])
+    .select(T_COMP, [{ id: ID, extraccion: lecturaCompleta().extraccion, extraccionDestino: lecturaCompleta().extraccionDestino, evidencia: null }])
     .select(T_TRAM, [candidato()])
     .update(T_COMP, [{ id: ID }]);
 }
@@ -152,6 +152,7 @@ describe('AC9 — POST /:id/releer', () => {
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).toMatchObject({ id: ID, motivoPendiente: 'leido', placaLeida: 'XYZ789', candidatos: [expect.objectContaining({ tramiteId: TRAMITE, idFlit: 'FLIT-XYZ' })] });
+    expect(res.body.resolucion).toMatchObject({ candidatos: [{ tramiteId: expect.any(String) }] }); // Bug #15217: quien relee desde la fila la sigue viendo
     expect(res.body.campos).toHaveLength(11); // 10 universales + destino.numeroRecibo
     expect(res.body).not.toHaveProperty('extraccion');
 

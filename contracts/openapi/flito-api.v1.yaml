@@ -25047,7 +25047,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-b8c73ccaa9"
+                "$ref": "#/components/schemas/Forma-d69fb316ea"
         "400":
           description: Petición inválida.
           content:
@@ -25119,7 +25119,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
     post:
       operationId: post-api-flito-comprobantes
       tags:
@@ -25267,7 +25267,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}":
     get:
       operationId: get-api-flito-comprobantes-id
@@ -25292,7 +25292,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d559fc1e16"
+                "$ref": "#/components/schemas/Forma-50e9e7e820"
         "401":
           description: No autenticado.
           content:
@@ -25364,7 +25364,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/aplicar":
     post:
       operationId: post-api-flito-comprobantes-id-aplicar
@@ -25403,7 +25403,7 @@ paths:
                   resultado:
                     type: string
                   comprobante:
-                    "$ref": "#/components/schemas/Forma-d559fc1e16"
+                    "$ref": "#/components/schemas/Forma-50e9e7e820"
                 required:
                   - resultado
                   - comprobante
@@ -25485,7 +25485,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/archivo":
     get:
       operationId: get-api-flito-comprobantes-id-archivo
@@ -25584,7 +25584,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/desaplicar":
     post:
       operationId: post-api-flito-comprobantes-id-desaplicar
@@ -25619,7 +25619,7 @@ paths:
                   resultado:
                     type: string
                   comprobante:
-                    "$ref": "#/components/schemas/Forma-d559fc1e16"
+                    "$ref": "#/components/schemas/Forma-50e9e7e820"
                 required:
                   - resultado
                   - comprobante
@@ -25701,7 +25701,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/descartar":
     post:
       operationId: post-api-flito-comprobantes-id-descartar
@@ -25839,7 +25839,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/diferencia/aceptar":
     post:
       operationId: post-api-flito-comprobantes-id-diferencia-aceptar
@@ -25977,7 +25977,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/reemplazar":
     post:
       operationId: post-api-flito-comprobantes-id-reemplazar
@@ -26012,7 +26012,7 @@ paths:
                   resultado:
                     type: string
                   original:
-                    "$ref": "#/components/schemas/Forma-d559fc1e16"
+                    "$ref": "#/components/schemas/Forma-50e9e7e820"
                   comprobante:
                     type: object
                     properties:
@@ -26110,167 +26110,59 @@ paths:
                                 - alcance
                                 - motivo
                           alertas:
-                            type: array
-                            items:
-                              "$ref": "#/components/schemas/Forma-dc39e37cff"
+                            description: "[por verificar] respuesta recortada por tamaño."
                         required:
                           - movimientos
                           - omitidos
                           - alertas
                       id:
-                        type: string
+                        description: "[por verificar] respuesta recortada por tamaño."
                       loteId:
-                        type: string
+                        description: "[por verificar] respuesta recortada por tamaño."
                       estado:
-                        type: string
-                        enum:
-                          - pendiente
-                          - descartado
-                          - aplicado
+                        description: "[por verificar] respuesta recortada por tamaño."
                       motivoPendiente:
-                        type:
-                          - string
-                          - "null"
-                        enum:
-                          - tipo_no_identificado
-                          - concepto_desconocido
-                          - ocr_no_disponible
-                          - destino_no_admite
-                          - leido
-                          - confianza_insuficiente
-                          - sin_llave_de_cruce
-                          - llave_no_cruza
-                          - diferencia_de_valor
-                          - cruce_ambiguo
-                          - null
+                        description: "[por verificar] respuesta recortada por tamaño."
                       detallePendiente:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       tipoDocumento:
-                        type:
-                          - string
-                          - "null"
-                        enum:
-                          - factura_soat
-                          - recibo_impuesto
-                          - recibo_caja_impuesto
-                          - recibo_derecho
-                          - factura_servicio
-                          - comprobante_transferencia
-                          - cuenta_cobro
-                          - otro_pago
-                          - documento_no_pago
-                          - null
+                        description: "[por verificar] respuesta recortada por tamaño."
                       esPago:
-                        type:
-                          - boolean
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       concepto:
-                        type:
-                          - string
-                          - "null"
-                        enum:
-                          - soat
-                          - logistica
-                          - impuesto
-                          - derecho
-                          - tramite_digital
-                          - servicios_adicionales
-                          - null
+                        description: "[por verificar] respuesta recortada por tamaño."
                       sugerenciaConcepto:
-                        type:
-                          - string
-                          - "null"
-                        enum:
-                          - soat
-                          - logistica
-                          - impuesto
-                          - derecho
-                          - tramite_digital
-                          - servicios_adicionales
-                          - null
+                        description: "[por verificar] respuesta recortada por tamaño."
                       tramite:
-                        type:
-                          - object
-                          - "null"
-                        properties:
-                          id:
-                            type: string
-                          idFlit:
-                            type: string
-                          placa:
-                            type:
-                              - string
-                              - "null"
-                        required:
-                          - id
-                          - idFlit
-                          - placa
+                        description: "[por verificar] respuesta recortada por tamaño."
                       cruce:
-                        type:
-                          - string
-                          - "null"
-                        enum:
-                          - vin
-                          - placa
-                          - id_flit
-                          - manual
-                          - null
+                        description: "[por verificar] respuesta recortada por tamaño."
                       placaLeida:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       vinLeido:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       idFlitLeido:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       valor:
-                        type:
-                          - number
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       fechaDocumento:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       numeroDocumento:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       emisor:
-                        type:
-                          - string
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       marcadoPorDiferencia:
-                        type: boolean
+                        description: "[por verificar] respuesta recortada por tamaño."
                       diferenciaTarifa:
-                        type:
-                          - number
-                          - "null"
+                        description: "[por verificar] respuesta recortada por tamaño."
                       diferenciaAceptada:
-                        type: boolean
+                        description: "[por verificar] respuesta recortada por tamaño."
                       paginas:
-                        type:
-                          - array
-                          - "null"
-                        items:
-                          type: number
+                        description: "[por verificar] respuesta recortada por tamaño."
                       archivo:
-                        type: object
-                        properties:
-                          nombre:
-                            type: string
-                          contentType:
-                            type: string
-                        required:
-                          - nombre
-                          - contentType
+                        description: "[por verificar] respuesta recortada por tamaño."
                       createdAt:
-                        type: string
+                        description: "[por verificar] respuesta recortada por tamaño."
                       aplicadoEn:
                         description: "[por verificar] respuesta recortada por tamaño."
                       aplicadoAutomaticamente:
@@ -26292,6 +26184,8 @@ paths:
                       reintentoAutomatico:
                         description: "[por verificar] respuesta recortada por tamaño."
                       otroReciboIgual:
+                        description: "[por verificar] respuesta recortada por tamaño."
+                      resolucion:
                         description: "[por verificar] respuesta recortada por tamaño."
                     required:
                       - campos
@@ -26338,6 +26232,7 @@ paths:
                       - correoAsunto
                       - reintentoAutomatico
                       - otroReciboIgual
+                      - resolucion
                 required:
                   - resultado
                   - original
@@ -26420,7 +26315,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   "/api/flito/comprobantes/{id}/releer":
     post:
       operationId: post-api-flito-comprobantes-id-releer
@@ -26445,7 +26340,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d559fc1e16"
+                "$ref": "#/components/schemas/Forma-50e9e7e820"
         "401":
           description: No autenticado.
           content:
@@ -26524,7 +26419,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   /api/flito/comprobantes/aplicar-masivo:
     post:
       operationId: post-api-flito-comprobantes-aplicar-masivo
@@ -26752,7 +26647,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-b8c73ccaa9"
+                "$ref": "#/components/schemas/Forma-d69fb316ea"
         "400":
           description: Petición inválida.
           content:
@@ -26824,7 +26719,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   /api/flito/comprobantes/descartar-masivo:
     post:
       operationId: post-api-flito-comprobantes-descartar-masivo
@@ -27068,7 +26963,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   /api/flito/comprobantes/reclasificar:
     post:
       operationId: post-api-flito-comprobantes-reclasificar
@@ -27513,6 +27408,15 @@ paths:
                   type: string
                   minLength: 3
                   maxLength: 60
+                concepto:
+                  type: string
+                  enum:
+                    - soat
+                    - logistica
+                    - impuesto
+                    - derecho
+                    - tramite_digital
+                    - servicios_adicionales
               required:
                 - buscar
         description: Cuerpo que valida la ruta con su esquema de Zod.
@@ -27528,8 +27432,13 @@ paths:
                     type: array
                     items:
                       "$ref": "#/components/schemas/Forma-3b92eb56db"
+                  sugeridos:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-3b92eb56db"
                 required:
                   - candidatos
+                  - sugeridos
         "400":
           description: Petición inválida.
           content:
@@ -27608,7 +27517,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d2cd0fb5d4"
+                "$ref": "#/components/schemas/Forma-43c89ba189"
   /api/flito/conciliacion/boletas:
     get:
       operationId: get-api-flito-conciliacion-boletas
@@ -38545,8 +38454,8 @@ paths:
                       motivo:
                         type: string
                         enum:
-                          - sin_documento_propietario
                           - sin_placa
+                          - sin_documento_propietario
                           - estado_no_elegible
                           - no_accesible
                     required:
@@ -39829,9 +39738,9 @@ paths:
                       codigo:
                         type: string
                         enum:
+                          - estado_no_permitido
                           - archivo_invalido
                           - no_encontrado
-                          - estado_no_permitido
                           - duplicado
                           - sin_liquidacion
                     required:
@@ -40067,9 +39976,9 @@ paths:
                       codigo:
                         type: string
                         enum:
+                          - estado_no_permitido
                           - archivo_invalido
                           - no_encontrado
-                          - estado_no_permitido
                           - fase_invalida
                     required:
                       - error
@@ -40320,9 +40229,9 @@ paths:
                       codigo:
                         type: string
                         enum:
+                          - estado_no_permitido
                           - archivo_invalido
                           - no_encontrado
-                          - estado_no_permitido
                           - sin_comprobante_vigente
                           - TRAMITE_NO_VIVO
                     required:
@@ -40334,7 +40243,7 @@ paths:
                         type: string
                     required:
                       - error
-                  - "$ref": "#/components/schemas/Forma-9e64190f03"
+                  - "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/impuestos/{id}/reversar":
     post:
       operationId: post-api-flito-impuestos-id-reversar
@@ -40494,7 +40403,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-9e64190f03"
+                  - "$ref": "#/components/schemas/Forma-8c010e3546"
                   - type: object
                     properties:
                       error:
@@ -40731,7 +40640,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-9e64190f03"
+                "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/impuestos/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-impuestos-id-soportes-soporteId-reemplazar
@@ -40878,7 +40787,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-9e64190f03"
+                "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/impuestos/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-impuestos-id-soportes-cambio
@@ -42946,8 +42855,8 @@ paths:
                         motivo:
                           type: string
                           enum:
-                            - sin_documento_propietario
                             - sin_placa
+                            - sin_documento_propietario
                             - estado_no_elegible
                             - no_accesible
                         diferenciasBloqueantes:
@@ -72789,7 +72698,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-9e64190f03"
+                "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/soat/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-soat-id-soportes-soporteId-reemplazar
@@ -72936,7 +72845,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-9e64190f03"
+                "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/soat/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-soat-id-soportes-cambio
@@ -86870,9 +86779,9 @@ paths:
                         enum:
                           - autogestionado
                           - ocr_no_disponible
+                          - estado_no_permitido
                           - archivo_invalido
                           - no_encontrado
-                          - estado_no_permitido
                           - duplicado
                           - no_emparejado
                           - ya_registrado
@@ -87164,9 +87073,9 @@ paths:
                         enum:
                           - autogestionado
                           - ocr_no_disponible
+                          - estado_no_permitido
                           - archivo_invalido
                           - no_encontrado
-                          - estado_no_permitido
                           - duplicado
                           - no_emparejado
                           - ya_registrado
@@ -87415,7 +87324,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-9e64190f03"
+                "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/tramites/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-tramites-id-soportes-soporteId-reemplazar
@@ -87562,7 +87471,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-9e64190f03"
+                "$ref": "#/components/schemas/Forma-8c010e3546"
   "/api/flito/tramites/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-tramites-id-soportes-cambio
@@ -161692,6 +161601,58 @@ components:
         - otra_compania
         - ya_conciliada
         - cobrado_otro_cliente
+    Forma-43c89ba189:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - datos_invalidos
+            - ocr_no_disponible
+            - destino_no_admite
+            - ya_pagado
+            - tramite_liquidado
+            - archivo_invalido
+            - motivo_requerido
+            - valor_requerido
+            - no_encontrado
+            - ya_resuelto
+            - valor_ya_documentado
+            - sin_diferencia
+            - sin_relectura
+            - no_aplicado
+            - dueno_no_reversible
+            - periodo_cerrado
+            - servicio_no_reversible
+            - descuento_en_conflicto
+        detalle:
+          type: string
+        puedeAdjuntar:
+          type: boolean
+        causas:
+          type: array
+          items:
+            type: string
+            enum:
+              - sin_sello
+              - placa_contradice
+              - cambia_tipo
+              - cambia_concepto
+              - cambia_dato
+        comprobanteAnteriorId:
+          type: string
+        bolsaId:
+          type: string
+        bolsaNombre:
+          type: string
+        periodo:
+          type: string
+      required:
+        - error
+        - codigo
     Forma-449b245d36:
       description: Forma que comparten varias operaciones.
       type: object
@@ -162537,6 +162498,396 @@ components:
         - motivo
         - creadaEn
         - creadaPorNombre
+    Forma-50e9e7e820:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        campos:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-7e36512a16"
+        candidatos:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-3b92eb56db"
+        fuentesPlaca:
+          type:
+            - object
+            - "null"
+          properties:
+            claude:
+              type:
+                - string
+                - "null"
+            local:
+              type:
+                - string
+                - "null"
+            nombre:
+              type:
+                - string
+                - "null"
+            resultado:
+              type: string
+              enum:
+                - coinciden
+                - contradicen
+                - insuficiente
+          required:
+            - claude
+            - local
+            - nombre
+            - resultado
+        aplicadoMotivo:
+          type:
+            - string
+            - "null"
+        descartadoMotivo:
+          type:
+            - string
+            - "null"
+        soporteAplicadoId:
+          type:
+            - string
+            - "null"
+        diferenciaAceptadaEn:
+          type:
+            - string
+            - "null"
+        diferenciaAceptadaMotivo:
+          type:
+            - string
+            - "null"
+        diferenciaAceptadaPorNombre:
+          type:
+            - string
+            - "null"
+        bolsa:
+          type: object
+          properties:
+            movimientos:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-d19b76c86e"
+            omitidos:
+              type: array
+              items:
+                type: object
+                properties:
+                  alcance:
+                    type: string
+                    enum:
+                      - transito
+                      - compania
+                  motivo:
+                    type: string
+                    enum:
+                      - autogestionado
+                      - antes_del_corte
+                      - sin_compania
+                      - sin_organismo
+                      - sin_bolsa
+                      - inactiva
+                      - concepto_no_cubierto
+                      - cubierto_por_liquidacion
+                      - cubierto_por_conciliacion
+                      - no_es_pago
+                required:
+                  - alcance
+                  - motivo
+            alertas:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-dc39e37cff"
+          required:
+            - movimientos
+            - omitidos
+            - alertas
+        id:
+          type: string
+        loteId:
+          type: string
+        estado:
+          type: string
+          enum:
+            - pendiente
+            - descartado
+            - aplicado
+        motivoPendiente:
+          type:
+            - string
+            - "null"
+          enum:
+            - tipo_no_identificado
+            - concepto_desconocido
+            - ocr_no_disponible
+            - destino_no_admite
+            - leido
+            - confianza_insuficiente
+            - sin_llave_de_cruce
+            - llave_no_cruza
+            - diferencia_de_valor
+            - cruce_ambiguo
+            - null
+        detallePendiente:
+          type:
+            - string
+            - "null"
+        tipoDocumento:
+          type:
+            - string
+            - "null"
+          enum:
+            - factura_soat
+            - recibo_impuesto
+            - recibo_caja_impuesto
+            - recibo_derecho
+            - factura_servicio
+            - comprobante_transferencia
+            - cuenta_cobro
+            - otro_pago
+            - documento_no_pago
+            - null
+        esPago:
+          type:
+            - boolean
+            - "null"
+        concepto:
+          type:
+            - string
+            - "null"
+          enum:
+            - soat
+            - logistica
+            - impuesto
+            - derecho
+            - tramite_digital
+            - servicios_adicionales
+            - null
+        sugerenciaConcepto:
+          type:
+            - string
+            - "null"
+          enum:
+            - soat
+            - logistica
+            - impuesto
+            - derecho
+            - tramite_digital
+            - servicios_adicionales
+            - null
+        tramite:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            idFlit:
+              type: string
+            placa:
+              type:
+                - string
+                - "null"
+          required:
+            - id
+            - idFlit
+            - placa
+        cruce:
+          type:
+            - string
+            - "null"
+          enum:
+            - vin
+            - placa
+            - id_flit
+            - manual
+            - null
+        placaLeida:
+          type:
+            - string
+            - "null"
+        vinLeido:
+          type:
+            - string
+            - "null"
+        idFlitLeido:
+          type:
+            - string
+            - "null"
+        valor:
+          type:
+            - number
+            - "null"
+        fechaDocumento:
+          type:
+            - string
+            - "null"
+        numeroDocumento:
+          type:
+            - string
+            - "null"
+        emisor:
+          type:
+            - string
+            - "null"
+        marcadoPorDiferencia:
+          type: boolean
+        diferenciaTarifa:
+          type:
+            - number
+            - "null"
+        diferenciaAceptada:
+          type: boolean
+        paginas:
+          type:
+            - array
+            - "null"
+          items:
+            type: number
+        archivo:
+          type: object
+          properties:
+            nombre:
+              type: string
+            contentType:
+              type: string
+          required:
+            - nombre
+            - contentType
+        createdAt:
+          type: string
+        aplicadoEn:
+          type:
+            - string
+            - "null"
+        aplicadoAutomaticamente:
+          type: boolean
+        descartadoEn:
+          type:
+            - string
+            - "null"
+        subidoPorNombre:
+          type: string
+        aplicadoPorNombre:
+          type:
+            - string
+            - "null"
+        descartadoPorNombre:
+          type:
+            - string
+            - "null"
+        origenCarga:
+          type: string
+          enum:
+            - correo
+            - manual
+        correoRemitente:
+          type:
+            - string
+            - "null"
+        correoAsunto:
+          type:
+            - string
+            - "null"
+        reintentoAutomatico:
+          type: boolean
+        otroReciboIgual:
+          type: boolean
+        resolucion:
+          type:
+            - object
+            - "null"
+          properties:
+            falta:
+              type:
+                - string
+                - "null"
+              enum:
+                - sin_lectura
+                - otro_recibo
+                - placas_distintas
+                - sin_placa
+                - placa_no_existe
+                - varios_tramites
+                - tramite_sin_aprobar
+                - ya_pagado
+                - no_admite
+                - sin_sello
+                - una_lectura
+                - valor_dudoso
+                - sin_concepto
+                - revisar
+                - null
+            espera:
+              type: boolean
+            diasReintento:
+              type:
+                - number
+                - "null"
+            seguro:
+              "$ref": "#/components/schemas/Forma-fdf3dbd403"
+            candidatos:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-dbc5413745"
+            sugeridos:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-dbc5413745"
+          required:
+            - falta
+            - espera
+            - diasReintento
+            - seguro
+            - candidatos
+            - sugeridos
+      required:
+        - campos
+        - candidatos
+        - fuentesPlaca
+        - aplicadoMotivo
+        - descartadoMotivo
+        - soporteAplicadoId
+        - diferenciaAceptadaEn
+        - diferenciaAceptadaMotivo
+        - diferenciaAceptadaPorNombre
+        - id
+        - loteId
+        - estado
+        - motivoPendiente
+        - detallePendiente
+        - tipoDocumento
+        - esPago
+        - concepto
+        - sugerenciaConcepto
+        - tramite
+        - cruce
+        - placaLeida
+        - vinLeido
+        - idFlitLeido
+        - valor
+        - fechaDocumento
+        - numeroDocumento
+        - emisor
+        - marcadoPorDiferencia
+        - diferenciaTarifa
+        - diferenciaAceptada
+        - paginas
+        - archivo
+        - createdAt
+        - aplicadoEn
+        - aplicadoAutomaticamente
+        - descartadoEn
+        - subidoPorNombre
+        - aplicadoPorNombre
+        - descartadoPorNombre
+        - origenCarga
+        - correoRemitente
+        - correoAsunto
+        - reintentoAutomatico
+        - otroReciboIgual
+        - resolucion
     Forma-510a6fab2b:
       description: Forma que comparten varias operaciones.
       type: object
@@ -164031,7 +164382,7 @@ components:
         - registradoPorId
         - registradoPorNombre
         - registradoEn
-    Forma-6a34a8c3a3:
+    Forma-6b071b9bb8:
       description: Forma que comparten varias operaciones.
       type: object
       properties:
@@ -164226,6 +164577,54 @@ components:
           type: boolean
         otroReciboIgual:
           type: boolean
+        resolucion:
+          type:
+            - object
+            - "null"
+          properties:
+            falta:
+              type:
+                - string
+                - "null"
+              enum:
+                - sin_lectura
+                - otro_recibo
+                - placas_distintas
+                - sin_placa
+                - placa_no_existe
+                - varios_tramites
+                - tramite_sin_aprobar
+                - ya_pagado
+                - no_admite
+                - sin_sello
+                - una_lectura
+                - valor_dudoso
+                - sin_concepto
+                - revisar
+                - null
+            espera:
+              type: boolean
+            diasReintento:
+              type:
+                - number
+                - "null"
+            seguro:
+              "$ref": "#/components/schemas/Forma-fdf3dbd403"
+            candidatos:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-dbc5413745"
+            sugeridos:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-dbc5413745"
+          required:
+            - falta
+            - espera
+            - diasReintento
+            - seguro
+            - candidatos
+            - sugeridos
       required:
         - id
         - loteId
@@ -164262,6 +164661,7 @@ components:
         - correoAsunto
         - reintentoAutomatico
         - otroReciboIgual
+        - resolucion
     Forma-6b101dcaf7:
       description: Forma que comparten varias operaciones.
       type: object
@@ -166370,6 +166770,53 @@ components:
         - usuario
         - origen
         - creadoEn
+    Forma-8c010e3546:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          type: string
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+        advertencias:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - derecho_registrado
+            - ocr_no_disponible
+            - archivo_invalido
+            - motivo_requerido
+            - no_encontrado
+            - periodo_cerrado
+            - duplicado
+            - placa_no_coincide
+            - valor_no_coincide
+            - valor_no_legible
+            - TRAMITE_NO_VIVO
+            - soporte_ya_cambiado
+            - envio_en_curso
+            - confirmacion_requerida
+            - soat_otro_abierto
+            - tipo_no_cambiable
+            - tipo_distinto
+            - ilegible
+            - archivo_protegido
+            - contrasena_incorrecta
+      required:
+        - error
+        - codigo
     Forma-8c0c7d31da:
       description: Forma que comparten varias operaciones.
       type: object
@@ -167494,53 +167941,6 @@ components:
         - organismoCodigo
         - fechaAprobacion
         - tipoTramite
-    Forma-9e64190f03:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        motivo:
-          type: string
-          enum:
-            - logistica
-            - siigo
-            - conciliacion
-            - en_revision
-            - tipo_no_admitido
-        advertencias:
-          type: array
-          items:
-            type: string
-            enum:
-              - ya_enviado_a_flit
-              - queda_otro_vigente
-        error:
-          type: string
-        codigo:
-          type: string
-          enum:
-            - derecho_registrado
-            - ocr_no_disponible
-            - archivo_invalido
-            - no_encontrado
-            - periodo_cerrado
-            - duplicado
-            - placa_no_coincide
-            - valor_no_coincide
-            - valor_no_legible
-            - TRAMITE_NO_VIVO
-            - motivo_requerido
-            - soporte_ya_cambiado
-            - envio_en_curso
-            - confirmacion_requerida
-            - soat_otro_abierto
-            - tipo_no_cambiable
-            - tipo_distinto
-            - ilegible
-            - archivo_protegido
-            - contrasena_incorrecta
-      required:
-        - error
-        - codigo
     Forma-9e9eca7824:
       description: Forma que comparten varias operaciones.
       type: object
@@ -168902,25 +169302,6 @@ components:
         - saldo
         - ultimaRecargaValor
         - ultimaRecargaEn
-    Forma-b8c73ccaa9:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-6a34a8c3a3"
-        total:
-          type: number
-        page:
-          type: number
-        pageSize:
-          type: number
-      required:
-        - items
-        - total
-        - page
-        - pageSize
     Forma-b8ce431176:
       description: Forma que comparten varias operaciones.
       type: object
@@ -170609,47 +170990,6 @@ components:
         - horasDescansoPre
         - cerradaAutomatica
         - cerradaPor
-    Forma-d2cd0fb5d4:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        error:
-          type: string
-        codigo:
-          type: string
-          enum:
-            - datos_invalidos
-            - ocr_no_disponible
-            - destino_no_admite
-            - tramite_liquidado
-            - archivo_invalido
-            - valor_requerido
-            - no_encontrado
-            - ya_resuelto
-            - ya_pagado
-            - valor_ya_documentado
-            - sin_diferencia
-            - sin_relectura
-            - no_aplicado
-            - dueno_no_reversible
-            - periodo_cerrado
-            - servicio_no_reversible
-            - descuento_en_conflicto
-        detalle:
-          type: string
-        puedeAdjuntar:
-          type: boolean
-        comprobanteAnteriorId:
-          type: string
-        bolsaId:
-          type: string
-        bolsaNombre:
-          type: string
-        periodo:
-          type: string
-      required:
-        - error
-        - codigo
     Forma-d2d88fa9a8:
       description: Forma que comparten varias operaciones.
       type: object
@@ -171146,347 +171486,6 @@ components:
         - orden
         - creadoEn
         - actualizadoEn
-    Forma-d559fc1e16:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        campos:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-7e36512a16"
-        candidatos:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-3b92eb56db"
-        fuentesPlaca:
-          type:
-            - object
-            - "null"
-          properties:
-            claude:
-              type:
-                - string
-                - "null"
-            local:
-              type:
-                - string
-                - "null"
-            nombre:
-              type:
-                - string
-                - "null"
-            resultado:
-              type: string
-              enum:
-                - coinciden
-                - contradicen
-                - insuficiente
-          required:
-            - claude
-            - local
-            - nombre
-            - resultado
-        aplicadoMotivo:
-          type:
-            - string
-            - "null"
-        descartadoMotivo:
-          type:
-            - string
-            - "null"
-        soporteAplicadoId:
-          type:
-            - string
-            - "null"
-        diferenciaAceptadaEn:
-          type:
-            - string
-            - "null"
-        diferenciaAceptadaMotivo:
-          type:
-            - string
-            - "null"
-        diferenciaAceptadaPorNombre:
-          type:
-            - string
-            - "null"
-        bolsa:
-          type: object
-          properties:
-            movimientos:
-              type: array
-              items:
-                "$ref": "#/components/schemas/Forma-d19b76c86e"
-            omitidos:
-              type: array
-              items:
-                type: object
-                properties:
-                  alcance:
-                    type: string
-                    enum:
-                      - transito
-                      - compania
-                  motivo:
-                    type: string
-                    enum:
-                      - autogestionado
-                      - antes_del_corte
-                      - sin_compania
-                      - sin_organismo
-                      - sin_bolsa
-                      - inactiva
-                      - concepto_no_cubierto
-                      - cubierto_por_liquidacion
-                      - cubierto_por_conciliacion
-                      - no_es_pago
-                required:
-                  - alcance
-                  - motivo
-            alertas:
-              type: array
-              items:
-                "$ref": "#/components/schemas/Forma-dc39e37cff"
-          required:
-            - movimientos
-            - omitidos
-            - alertas
-        id:
-          type: string
-        loteId:
-          type: string
-        estado:
-          type: string
-          enum:
-            - pendiente
-            - descartado
-            - aplicado
-        motivoPendiente:
-          type:
-            - string
-            - "null"
-          enum:
-            - tipo_no_identificado
-            - concepto_desconocido
-            - ocr_no_disponible
-            - destino_no_admite
-            - leido
-            - confianza_insuficiente
-            - sin_llave_de_cruce
-            - llave_no_cruza
-            - diferencia_de_valor
-            - cruce_ambiguo
-            - null
-        detallePendiente:
-          type:
-            - string
-            - "null"
-        tipoDocumento:
-          type:
-            - string
-            - "null"
-          enum:
-            - factura_soat
-            - recibo_impuesto
-            - recibo_caja_impuesto
-            - recibo_derecho
-            - factura_servicio
-            - comprobante_transferencia
-            - cuenta_cobro
-            - otro_pago
-            - documento_no_pago
-            - null
-        esPago:
-          type:
-            - boolean
-            - "null"
-        concepto:
-          type:
-            - string
-            - "null"
-          enum:
-            - soat
-            - logistica
-            - impuesto
-            - derecho
-            - tramite_digital
-            - servicios_adicionales
-            - null
-        sugerenciaConcepto:
-          type:
-            - string
-            - "null"
-          enum:
-            - soat
-            - logistica
-            - impuesto
-            - derecho
-            - tramite_digital
-            - servicios_adicionales
-            - null
-        tramite:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            idFlit:
-              type: string
-            placa:
-              type:
-                - string
-                - "null"
-          required:
-            - id
-            - idFlit
-            - placa
-        cruce:
-          type:
-            - string
-            - "null"
-          enum:
-            - vin
-            - placa
-            - id_flit
-            - manual
-            - null
-        placaLeida:
-          type:
-            - string
-            - "null"
-        vinLeido:
-          type:
-            - string
-            - "null"
-        idFlitLeido:
-          type:
-            - string
-            - "null"
-        valor:
-          type:
-            - number
-            - "null"
-        fechaDocumento:
-          type:
-            - string
-            - "null"
-        numeroDocumento:
-          type:
-            - string
-            - "null"
-        emisor:
-          type:
-            - string
-            - "null"
-        marcadoPorDiferencia:
-          type: boolean
-        diferenciaTarifa:
-          type:
-            - number
-            - "null"
-        diferenciaAceptada:
-          type: boolean
-        paginas:
-          type:
-            - array
-            - "null"
-          items:
-            type: number
-        archivo:
-          type: object
-          properties:
-            nombre:
-              type: string
-            contentType:
-              type: string
-          required:
-            - nombre
-            - contentType
-        createdAt:
-          type: string
-        aplicadoEn:
-          type:
-            - string
-            - "null"
-        aplicadoAutomaticamente:
-          type: boolean
-        descartadoEn:
-          type:
-            - string
-            - "null"
-        subidoPorNombre:
-          type: string
-        aplicadoPorNombre:
-          type:
-            - string
-            - "null"
-        descartadoPorNombre:
-          type:
-            - string
-            - "null"
-        origenCarga:
-          type: string
-          enum:
-            - correo
-            - manual
-        correoRemitente:
-          type:
-            - string
-            - "null"
-        correoAsunto:
-          type:
-            - string
-            - "null"
-        reintentoAutomatico:
-          type: boolean
-        otroReciboIgual:
-          type: boolean
-      required:
-        - campos
-        - candidatos
-        - fuentesPlaca
-        - aplicadoMotivo
-        - descartadoMotivo
-        - soporteAplicadoId
-        - diferenciaAceptadaEn
-        - diferenciaAceptadaMotivo
-        - diferenciaAceptadaPorNombre
-        - id
-        - loteId
-        - estado
-        - motivoPendiente
-        - detallePendiente
-        - tipoDocumento
-        - esPago
-        - concepto
-        - sugerenciaConcepto
-        - tramite
-        - cruce
-        - placaLeida
-        - vinLeido
-        - idFlitLeido
-        - valor
-        - fechaDocumento
-        - numeroDocumento
-        - emisor
-        - marcadoPorDiferencia
-        - diferenciaTarifa
-        - diferenciaAceptada
-        - paginas
-        - archivo
-        - createdAt
-        - aplicadoEn
-        - aplicadoAutomaticamente
-        - descartadoEn
-        - subidoPorNombre
-        - aplicadoPorNombre
-        - descartadoPorNombre
-        - origenCarga
-        - correoRemitente
-        - correoAsunto
-        - reintentoAutomatico
-        - otroReciboIgual
     Forma-d604349627:
       description: Forma que comparten varias operaciones.
       type: object
@@ -171629,6 +171628,38 @@ components:
             - type: number
             - type: boolean
             - type: "null"
+    Forma-d69fb316ea:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-6b071b9bb8"
+        total:
+          type: number
+        page:
+          type: number
+        pageSize:
+          type: number
+        resumen:
+          type:
+            - object
+            - "null"
+          properties:
+            ayuda:
+              type: number
+            esperan:
+              type: number
+          required:
+            - ayuda
+            - esperan
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+        - resumen
     Forma-d6f7f52103:
       description: Forma que comparten varias operaciones.
       type: object
@@ -172067,6 +172098,38 @@ components:
         - contexto
         - heredadoDe
         - yaEnviadoAFlit
+    Forma-dbc5413745:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        placa:
+          type:
+            - string
+            - "null"
+        idFlit:
+          type: string
+        flitEstado:
+          type:
+            - string
+            - "null"
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        tramiteId:
+          type: string
+        liquidado:
+          type: boolean
+        admite:
+          "$ref": "#/components/schemas/Forma-c8896e5c6e"
+      required:
+        - placa
+        - idFlit
+        - flitEstado
+        - tipoTramite
+        - tramiteId
+        - liquidado
+        - admite
     Forma-dc39e37cff:
       description: Forma que comparten varias operaciones.
       type: object
@@ -173757,6 +173820,40 @@ components:
         - placa
         - motivo
         - detalle
+    Forma-fdf3dbd403:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        placa:
+          type:
+            - string
+            - "null"
+        concepto:
+          type:
+            - string
+            - "null"
+          enum:
+            - soat
+            - logistica
+            - impuesto
+            - derecho
+            - tramite_digital
+            - servicios_adicionales
+            - null
+        esPago:
+          type:
+            - boolean
+            - "null"
+        sinSello:
+          type: boolean
+        selloNegado:
+          type: boolean
+      required:
+        - placa
+        - concepto
+        - esPago
+        - sinSello
+        - selloNegado
     Forma-fe4c26d139:
       description: Forma que comparten varias operaciones.
       type: object

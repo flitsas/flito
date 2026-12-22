@@ -84,6 +84,12 @@ export function condicionBusqueda(buscar: string): SQL {
   )!;
 }
 
+/** La coincidencia exacta va antes: con el tope, `FLIT-2048` podía quedar tapado por los `FLIT-20481…` más recientes. */
+export function ordenBusqueda(buscar: string): SQL {
+  const texto = normalizar(buscar);
+  return sql`coalesce(UPPER(${flitoTramites.idFlit}) = ${texto} or UPPER(REPLACE(${vehicles.plate}, '-', '')) = ${normalizarPlaca(buscar)} or UPPER(${vehicles.vin}) = ${texto}, false) desc`;
+}
+
 // ─────────────────────────── La consulta ─────────────────────────────────────
 
 /** `EXISTS` de un comprobante APLICADO como pago de ese concepto sobre el trámite (→ `ya_documentado`). */
@@ -226,10 +232,47 @@ export async function candidatosPorLlave(llaves: LlavesLeidas): Promise<Hallazgo
   return { candidatos: [], cruce: null, hayLlave };
 }
 
-/** El buscador manual (`POST /tramites/buscar`): la misma forma y el mismo `admite`, tope 20, más recientes primero. */
+/** Los trámites vivos de MUCHAS llaves en una sola consulta, más recientes primero. Un parámetro por tipo de llave, sean 1 o 25.000. */
+export async function candidatosDeLlaves(l: { idFlits?: readonly string[]; vins?: readonly string[]; placas?: readonly string[] }): Promise<CandidatoTramiteDto[]> {
+  const en = (columna: SQL, valores: readonly string[] | undefined): SQL[] =>
+    (valores?.length ? [sql`${columna} = any(${sql.param([...new Set(valores)])}::text[])`] : []);
+  const llaves = [
+    ...en(sql`UPPER(${flitoTramites.idFlit})`, l.idFlits?.map(normalizar)),
+    ...en(sql`UPPER(${vehicles.vin})`, l.vins?.map(normalizar)),
+    ...en(sql`UPPER(REPLACE(${vehicles.plate}, '-', ''))`, l.placas?.map(normalizarPlaca)),
+  ];
+  if (llaves.length === 0) return [];
+  const filas = await consultaCandidatos().where(and(or(...llaves), TRAMITE_VIVO())).orderBy(desc(flitoTramites.createdAt), desc(flitoTramites.id));
+  return (filas as FilaCandidato[]).map(aCandidato);
+}
+
+/** `candidatosPorLlave` sobre lo que ya trajo `candidatosDeLlaves`: la misma prioridad, sin consultar por cada comprobante. */
+export function repartirPorLlave(todos: readonly CandidatoTramiteDto[]): (llaves: LlavesLeidas) => CandidatoTramiteDto[] {
+  const indice = new Map<string, CandidatoTramiteDto[]>();
+  const clave = (tipo: CrucePorLlave, v: string): string => `${tipo} ${tipo === CruceComprobante.PLACA ? normalizarPlaca(v) : normalizar(v)}`;
+  for (const c of todos) {
+    for (const tipo of PRIORIDAD) {
+      const v = c[tipo === CruceComprobante.ID_FLIT ? 'idFlit' : tipo];
+      if (!v) continue;
+      const k = clave(tipo, v);
+      const previos = indice.get(k);
+      if (previos) previos.push(c); else indice.set(k, [c]);
+    }
+  }
+  return (llaves) => {
+    for (const tipo of PRIORIDAD) {
+      const v = valorDe(llaves, tipo);
+      const alcanzados = v?.trim() ? indice.get(clave(tipo, v)) : undefined;
+      if (alcanzados) return alcanzados;
+    }
+    return [];
+  };
+}
+
+/** El buscador manual (`POST /tramites/buscar`): la misma forma y el mismo `admite`, tope 20, la exacta y luego los más recientes. */
 export async function candidatosPorTexto(buscar: string): Promise<CandidatoTramiteDto[]> {
   const filas = await consultaCandidatos().where(and(condicionBusqueda(buscar), TRAMITE_VIVO()))
-    .orderBy(desc(flitoTramites.createdAt), desc(flitoTramites.id)).limit(MAX_CANDIDATOS_BUSQUEDA);
+    .orderBy(ordenBusqueda(buscar), desc(flitoTramites.createdAt), desc(flitoTramites.id)).limit(MAX_CANDIDATOS_BUSQUEDA);
   return (filas as FilaCandidato[]).slice(0, MAX_CANDIDATOS_BUSQUEDA).map(aCandidato);
 }
 
