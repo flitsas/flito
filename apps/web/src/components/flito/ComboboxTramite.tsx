@@ -17,6 +17,8 @@ import { CONCEPTO_COSTO_LABEL, type CandidatoTramiteDto, type ConceptoCosto } fr
 import {
   ADMISION_LABEL, BUSCAR_MAX, BUSCAR_MIN, buscarTramites, coincideCandidato, errorComprobante, type LlaveSugerido,
 } from '../../lib/comprobantes';
+import { ApiError } from '../../lib/api';
+import { textoErrorBuscar } from '../../lib/comprobantesResolucion';
 import { useDebounce } from '../../lib/useDebounce';
 import { Girador } from '../flit/Cargador';
 import StatusChip from '../flit/StatusChip';
@@ -32,12 +34,12 @@ export const COPY_SIN_FUNCION_BUSCAR = 'Tu usuario no puede buscar trámites: so
 export const COPY_SIN_SUGERIDOS = 'Ningún trámite coincide con lo leído. Busca por ID FLIT, placa o VIN.';
 export const COPY_ERROR_BUSCAR = 'No se pudo buscar. Vuelve a intentarlo.';
 
-export type Sugerido = { candidato: CandidatoTramiteDto; llave: LlaveSugerido | null };
+export type Sugerido = { candidato: CandidatoTramiteDto; llave: LlaveSugerido | null; parecida?: boolean };
 
 type Busqueda =
   | { estado: 'inactiva' }
   | { estado: 'buscando' }
-  | { estado: 'lista'; texto: string; resultados: CandidatoTramiteDto[] }
+  | { estado: 'lista'; texto: string; resultados: CandidatoTramiteDto[]; parecidos: CandidatoTramiteDto[] }
   | { estado: 'error'; texto: string };
 
 export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir, concepto, puedeBuscar, abrirAlMontar, inputRef, invalido, errorId, textoInicial = '' }: {
@@ -66,6 +68,20 @@ export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir,
   const diferido = useDebounce(texto, 300);
   const peticion = useRef(0);
 
+  // La lista va en flujo: si se cerrara al pulsar el ratón, lo de debajo subiría y el clic caería en otra parte.
+  const pulsando = useRef(false);
+  useEffect(() => {
+    const baja = () => { pulsando.current = true; };
+    const sube = () => { pulsando.current = false; };
+    window.addEventListener('mousedown', baja, true);
+    window.addEventListener('mouseup', sube, true);
+    return () => { window.removeEventListener('mousedown', baja, true); window.removeEventListener('mouseup', sube, true); };
+  }, []);
+  const cerrarAlSalir = () => {
+    if (!pulsando.current) { setAbierta(false); return; }
+    window.addEventListener('mouseup', () => setTimeout(() => { if (document.activeElement !== inputRef.current) setAbierta(false); }, 0), { once: true });
+  };
+
   const buscable = texto.trim().length >= BUSCAR_MIN;
 
   useEffect(() => {
@@ -73,14 +89,16 @@ export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir,
     if (!puedeBuscar || elegido || t.length < BUSCAR_MIN) { setBusqueda({ estado: 'inactiva' }); return undefined; }
     const n = ++peticion.current;
     setBusqueda({ estado: 'buscando' });
-    buscarTramites(t)
-      .then((r) => { if (n === peticion.current) setBusqueda({ estado: 'lista', texto: t, resultados: r.candidatos }); })
+    buscarTramites(t, concepto ?? undefined)
+      .then((r) => { if (n === peticion.current) setBusqueda({ estado: 'lista', texto: t, resultados: r.candidatos, parecidos: r.sugeridos ?? [] }); })
       .catch((e) => {
         if (n !== peticion.current) return;
         const err = errorComprobante(e);
-        setBusqueda({ estado: 'error', texto: err?.status === 400 ? err.error : COPY_ERROR_BUSCAR });
+        setBusqueda({ estado: 'error', texto: err?.status === 400 ? err.error : e instanceof ApiError && e.status === 429 ? textoErrorBuscar(e) : COPY_ERROR_BUSCAR });
       });
     return undefined;
+  // El concepto solo acota las parecidas: cambiarlo no repite la búsqueda.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diferido, puedeBuscar, elegido]);
 
   const sugeridosVisibles = sugeridos.filter((s) => coincideCandidato(s.candidato, texto));
@@ -88,7 +106,11 @@ export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir,
   const resultados = busqueda.estado === 'lista' && busqueda.texto === texto.trim()
     ? busqueda.resultados.filter((c) => !idsSugeridos.has(c.tramiteId))
     : [];
-  const opciones: Sugerido[] = [...sugeridosVisibles, ...resultados.map((candidato) => ({ candidato, llave: null }))];
+  // Bug #15217: placas parecidas a la escrita, solo si no hubo coincidencia. Hay que elegirlas.
+  const parecidos = busqueda.estado === 'lista' && busqueda.texto === texto.trim() && !sugeridosVisibles.length && !resultados.length
+    ? busqueda.parecidos.filter((c) => !idsSugeridos.has(c.tramiteId)) : [];
+  const opciones: Sugerido[] = [...sugeridosVisibles, ...resultados.map((candidato) => ({ candidato, llave: null })),
+    ...parecidos.map((candidato) => ({ candidato, llave: null, parecida: true }))];
   const hayLista = abierta && !elegido && opciones.length > 0;
   const idOpcion = (i: number) => `${id}-opt-${i}`;
 
@@ -139,7 +161,7 @@ export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir,
           aria-activedescendant={hayLista && opciones[activo] ? idOpcion(activo) : undefined}
           onChange={(e) => { setTexto(e.target.value); setAbierta(true); setActivo(0); }}
           onFocus={() => { if (!elegido) setAbierta(true); }}
-          onBlur={() => setAbierta(false)}
+          onBlur={cerrarAlSalir}
           onKeyDown={onKeyDown}
         />
         {elegido && (
@@ -171,6 +193,7 @@ export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir,
                 onMouseEnter={() => setActivo(i)} onMouseDown={(e) => { e.preventDefault(); elegir(c); }}
                 className={`cursor-pointer border-b border-[color:var(--color-border)] px-3 py-2 text-sm text-[color:var(--color-text-primary)] transition-colors last:border-0 ${esActivo ? 'bg-[var(--kit-hover)]' : ''}`}>
                 <span className="flex flex-wrap items-center gap-2">
+                  {o.parecida && <StatusChip tone="warning">Placa parecida</StatusChip>}
                   {(o.llave || idsSugeridos.has(c.tramiteId)) && <StatusChip tone="active">{o.llave ? `Sugerido · por ${o.llave}` : 'Sugerido'}</StatusChip>}
                   <span className="font-medium">{c.idFlit}{c.placa ? ` · ${c.placa}` : ''}</span>
                 </span>

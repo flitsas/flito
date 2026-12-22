@@ -37,7 +37,9 @@ export function preguntaMotivo(causa: CausaMotivo, seguro: LecturaSegura | null 
 
 // ─────────────────────────── La fila: qué falta, qué se sugiere y cuándo se puede aplicar ─────────────────────────────
 
-export interface BusquedaFila { clave: string; hallados: CandidatoFilaDto[]; parecidos: CandidatoFilaDto[]; error: boolean }
+export interface BusquedaFila { clave: string; hallados: CandidatoFilaDto[]; parecidos: CandidatoFilaDto[];
+  /** Vacío = la búsqueda respondió. */
+  error: string }
 
 /** Lo que la persona lleva escrito de un pendiente. Vive solo en memoria: la placa nunca va a la URL ni a `localStorage`. */
 export interface Borrador {
@@ -87,6 +89,8 @@ const ADMISION_PASO: Record<Exclude<AdmisionConcepto, 'admite'>, string> = {
 export function textoFalta(c: ComprobanteListaDto): string {
   const falta = c.resolucion?.falta;
   if (!falta) return textoAsociacion(c);
+  // En SOAT e impuesto, «falta que el trámite se apruebe» llega como `no_admite` y en espera.
+  if (c.resolucion?.espera && falta === 'no_admite') return FALTA_LABEL.tramite_sin_aprobar;
   if (falta === 'sin_sello') return c.resolucion?.seguro.selloNegado ? 'No tiene sello de pago' : 'No vimos el sello de pago';
   return FALTA_LABEL[falta];
 }
@@ -114,7 +118,7 @@ export function borradorInicial(c: ComprobanteListaDto): Borrador {
 export const borradorDesdePanel = (d: { tramite: CandidatoTramiteDto | null; concepto: ConceptoCosto | null; motivo: string }): Partial<Borrador> => ({
   q: d.tramite ? llaveDe(d.tramite) : '', tramiteId: d.tramite?.tramiteId ?? null, concepto: d.concepto, motivo: d.motivo, causasApi: [], error: '',
   // Un trámite armado sin `admite` (cruce fijado fuera de los candidatos) no sirve para decidir en la fila.
-  busqueda: d.tramite && Object.keys(d.tramite.admite).length ? { clave: '', hallados: [d.tramite], parecidos: [], error: false } : null,
+  busqueda: d.tramite && Object.keys(d.tramite.admite).length ? { clave: '', hallados: [d.tramite], parecidos: [], error: '' } : null,
 });
 
 /** Desde aquí se busca lo escrito: la placa más corta tiene cinco caracteres. */
@@ -144,7 +148,7 @@ export function evaluarFila(c: ComprobanteListaDto, b: Borrador): Evaluacion {
   const respuesta = b.busqueda?.clave === claveBusqueda(b) ? b.busqueda : null;
   const conocidos = [...candidatos, ...(r?.sugeridos ?? []), ...(b.busqueda?.hallados ?? []), ...(b.busqueda?.parecidos ?? [])];
   // Lo leído pudo cruzar por VIN o ID FLIT: con el campo sin tocar valen los candidatos, aunque su placa no sea la escrita.
-  const hay = b.q ? unicos([...(b.q === inicial.q ? candidatos : []), ...conocidos.filter((t) => coincide(t, b.q))]) : [];
+  const hay = unicos([...(b.q === inicial.q ? candidatos : []), ...(b.q ? conocidos.filter((t) => coincide(t, b.q)) : [])]);
   const elegido = hay.length === 1 ? hay[0] : hay.find((t) => t.tramiteId === b.tramiteId) ?? null;
   const parecidos = respuesta && !respuesta.error ? respuesta.parecidos : r?.sugeridos ?? [];
   const sugeridas = hay.length ? [] : [...new Set(parecidos.flatMap((t) => (t.placa ? [t.placa] : [])))].slice(0, MAX_SUGERIDAS);
@@ -158,6 +162,17 @@ export function evaluarFila(c: ComprobanteListaDto, b: Borrador): Evaluacion {
     hay, elegido, sugeridas, admision, aplicable, causa, faltaMotivo: causa !== null && b.motivo.trim().length < MOTIVO_MIN,
     porBuscar, sinResultado: !!respuesta && !respuesta.error && !hay.length,
   };
+}
+
+/** Lo que la persona ya llevaba en la fila cuando abrió el detalle. */
+export interface InicialPanel { tramite: CandidatoTramiteDto | null; q: string; concepto: ConceptoCosto | null; motivo: string }
+
+/** `escrito`: el borrador, si lo hay. Sin él, el detalle propone el mismo trámite que la fila. */
+export function inicialDesdeFila(c: ComprobanteListaDto, escrito?: Borrador): InicialPanel | null {
+  const b = escrito ?? borradorInicial(c);
+  const elegido = necesitaAyuda(c) ? evaluarFila(c, b).elegido : null;
+  if (!elegido && !escrito) return null;
+  return { tramite: elegido && { vin: null, empresa: null, ...elegido }, q: escrito?.q ?? '', concepto: b.concepto, motivo: b.motivo };
 }
 
 /** Qué dice «Qué falta»: el problema y UNA frase con el siguiente paso. */
@@ -181,7 +196,7 @@ function pasoSiguiente(c: ComprobanteListaDto, b: Borrador, ev: Evaluacion, bloq
   }
   if (ev.hay.length > 1) return 'Elige el trámite.';
   if (ev.porBuscar && puede.buscar) return 'Buscando…';
-  if (b.busqueda?.error && b.busqueda.clave === claveBusqueda(b)) return 'No se pudo buscar el trámite.';
+  if (b.busqueda?.error && b.busqueda.clave === claveBusqueda(b)) return b.busqueda.error;
   if (ev.sugeridas.length > 1) return 'Elige la placa que ves en el documento.';
   if (ev.sugeridas.length === 1) return 'Confirma la placa sugerida.';
   if (ev.porBuscar) return 'Tu usuario no puede buscar trámites. Pídele el permiso a un administrador.';
@@ -224,6 +239,11 @@ export function textoErrorFila(e: unknown, idFlit: string): string {
     case 'ya_pagado': case 'destino_no_admite': return `${idFlit} no admite este pago.`;
     default: return 'No se pudo aplicar. Vuelve a intentarlo.';
   }
+}
+
+export function textoErrorBuscar(e: unknown): string {
+  if (e instanceof ApiError && e.status === 429) return 'Hay demasiadas búsquedas seguidas. Espera unos minutos y vuelve a intentarlo.';
+  return 'No se pudo buscar el trámite.';
 }
 
 export function textoErrorReleer(e: unknown): string {

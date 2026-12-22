@@ -22,7 +22,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import FiltrosPlegables from '../components/flit/FiltrosPlegables';
 import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, MOTIVOS_PENDIENTE_COMPROBANTE,
-  ORIGEN_CARGA_COMPROBANTE, TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
+  ORIGEN_CARGA_COMPROBANTE, TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteDetalleDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
   type ListaComprobantesDto, type MotivoPendienteComprobante, type OrigenCargaComprobante, type ResultadoMasivoComprobantesDto,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../lib/api';
@@ -33,7 +33,7 @@ import {
   agruparPorCarga, alertasSaldo as alertasDe, esAsociacionComprobante, etiquetaChipCarga, releerComprobante, textoAlertaSaldo, type AlertaSaldoBolsa,
 } from '../lib/comprobantes';
 import {
-  COPY_YA_RESUELTO_COLA, borradorDesdePanel, borradorInicial, evaluarFila, necesitaAyuda, textoErrorReleer,
+  COPY_YA_RESUELTO_COLA, borradorDesdePanel, borradorInicial, inicialDesdeFila, necesitaAyuda, textoErrorReleer, type InicialPanel,
 } from '../lib/comprobantesResolucion';
 import ModalPortal from '../components/flit/ModalPortal';
 import { hasPage } from '../lib/permissions';
@@ -46,12 +46,12 @@ import CargaComprobantes from '../components/flito/CargaComprobantes';
 import DetalleComprobante from '../components/flito/DetalleComprobante';
 import AccionesMasivasComprobantes from '../components/flito/AccionesMasivasComprobantes';
 import ReclasificarComprobantes from '../components/flito/ReclasificarComprobantes';
-import type { InicialPanel } from '../components/flito/PanelAsociacion';
 import DialogoDescartar from '../components/flito/comprobantes/DialogoDescartar';
 import type { OperacionesFila } from '../components/flito/comprobantes/FilaComprobante';
 import GrupoDeCarga from '../components/flito/comprobantes/GrupoDeCarga';
 import { useAplicarFila, type AperturaDetalle } from '../components/flito/comprobantes/useAplicarFila';
 import { useBorradores } from '../components/flito/comprobantes/useBorradores';
+import { useRevision } from '../components/flito/comprobantes/useRevision';
 import { FlitCard, FlitEmpty, FlitPillButton, FlitPillGroup, FlitTable, FlitTh, flitInp } from '../components/flit/flitPageKit';
 import GradientButton, { claseBoton } from '../components/flit/GradientButton';
 import AvisoOutlookPausado from '../components/flito/outlook/AvisoOutlookPausado';
@@ -83,7 +83,11 @@ const COPY_VACIO_FILTRADO_PASO = 'Cambia el estado de asociación, el concepto, 
 
 type ChipCarga = { loteId: string; etiqueta: string };
 /** El detalle abierto. Sin `c`: se abrió desde el resultado de una carga y no hay fila detrás. */
-interface Abierto extends AperturaDetalle { id: string; c?: ComprobanteListaDto; inicial?: InicialPanel | null }
+interface Abierto extends AperturaDetalle {
+  id: string; c?: ComprobanteListaDto; inicial?: InicialPanel | null;
+  /** Un paso de «Revisar uno tras otro». `movido`: ya no es el documento con el que se abrió. */
+  revision?: { aviso: string; pasando: boolean; movido: boolean };
+}
 const textoResumen = ({ ayuda, esperan }: { ayuda: number; esperan: number }): string => {
   const piden = ayuda === 0 ? 'Ningún comprobante necesita tu ayuda.' : ayuda === 1 ? '1 comprobante necesita tu ayuda.' : `${ayuda} comprobantes necesitan tu ayuda.`;
   if (esperan === 0) return piden;
@@ -210,8 +214,8 @@ export default function FlitoComprobantes() {
   const refrescar = useCallback(() => setNonce((n) => n + 1), []);
   /** Refresco tras resolver algo en la tabla: sin esqueleto, para no perder ni el sitio ni lo que se está escribiendo. */
   const enSilencio = useRef(false);
+  const refrescarYAnunciar = useCallback(() => { anunciarAlRefrescar.current = true; enSilencio.current = true; setNonce((n) => n + 1); }, []);
   const refrescarEnSilencio = useCallback(() => { enSilencio.current = true; setNonce((n) => n + 1); }, []);
-  const refrescarYAnunciar = useCallback(() => { anunciarAlRefrescar.current = true; setNonce((n) => n + 1); }, []);
 
   /** Listado con el filtro vigente: GET sin filtros nuevos; POST `…/buscar` (body) con idFlit, placa o «sin descuento». */
   const listar = (pg: number, size: number, estado?: string) => {
@@ -311,17 +315,37 @@ export default function FlitoComprobantes() {
   };
   const yaResuelto = (c: ComprobanteListaDto) => { enfocarSiguiente(c, false); resuelto(c, COPY_YA_RESUELTO_COLA); };
 
-  const abrir = (c: ComprobanteListaDto, apertura: AperturaDetalle = {}) => {
-    const b = borradores.de(c);
-    const elegido = necesitaAyuda(c) ? evaluarFila(c, b).elegido : null;
-    const escrito = borradores.tiene(c.id);
-    const inicial = elegido || escrito
-      ? { tramite: elegido && { vin: null, empresa: null, ...elegido }, q: escrito ? b.q : '', concepto: b.concepto, motivo: b.motivo } : null;
-    setAbierto({ id: c.id, c, inicial, ...apertura });
+  // ── «Revisar uno tras otro»: el mismo modal cambia de documento ──
+  const quedan = data?.resumen?.ayuda ?? 0;
+  const revision = useRevision({ orden, quedan, pagina: page, listar: (pg) => listar(pg, PAGE_SIZE, 'pendiente'), onPagina: setPage });
+  const ultimoPaso = useRef(0);
+
+  const abrir = (c: ComprobanteListaDto, apertura: AperturaDetalle & { aviso?: string; movido?: boolean } = {}) => {
+    ultimoPaso.current += 1;
+    const inicial = inicialDesdeFila(c, borradores.tiene(c.id) ? borradores.de(c) : undefined);
+    const { aviso = '', movido = false, ...resto } = apertura;
+    // Con lo pendiente a la vista, abrir uno ya es revisar: al resolverlo se pasa al siguiente.
+    const enRevision = pill === 'pendiente' && !!data?.resumen && necesitaAyuda(c);
+    setAbierto({ id: c.id, c, inicial, ...resto, ...(enRevision && { revision: { aviso, pasando: false, movido } }) });
+  };
+  const terminarRevision = (texto: string) => { setAbierto(null); setToast(texto); setTimeout(() => tituloRef.current?.focus(), 0); };
+  /** Abre el siguiente a `actual`. `restantes`: cuántos necesitan ayuda sin contar el que se acaba de resolver. */
+  const pasar = async (actual: ComprobanteListaDto | null, restantes: number, aviso: string) => {
+    ultimoPaso.current += 1;
+    const paso = ultimoPaso.current;
+    if (actual) setAbierto((a) => a && { ...a, revision: { aviso, pasando: true, movido: true } });
+    try {
+      const c = actual ? await revision.siguiente(actual.id, restantes) : await revision.primero();
+      if (paso !== ultimoPaso.current) return; // Cerró el detalle, o abrió otro, mientras se buscaba.
+      if (c) abrir(c, { aviso, movido: !!actual });
+      else terminarRevision([aviso, restantes === 0 ? 'No quedan comprobantes por revisar.' : `${restantes === 1 ? 'Dejaste 1' : `Dejaste ${restantes}`} por revisar.`].filter(Boolean).join(' '));
+    } catch {
+      if (paso === ultimoPaso.current) terminarRevision([aviso, 'No se pudo cargar el siguiente comprobante.'].filter(Boolean).join(' '));
+    }
   };
   const { aplicar, aplicando } = useAplicarFila({
     de: borradores.de, poner: borradores.poner, onAbrir: abrir, onYaResuelto: yaResuelto,
-    onAplicado: (c, r, texto) => { enfocarSiguiente(c, false); resuelto(c, texto, alertasDe(r), r); },
+    onAplicado: (c, r, texto) => { enfocarSiguiente(c, false); revision.resuelto(c.id); resuelto(c, texto, alertasDe(r), r); },
   });
   const releerFila = async (c: ComprobanteListaDto): Promise<string> => {
     const antes = borradores.de(c);
@@ -341,18 +365,35 @@ export default function FlitoComprobantes() {
     } catch (e) { return textoErrorReleer(e); }
   };
 
-  const cerrarDetalle = () => setAbierto(null);
+  const cerrarDetalle = () => {
+    ultimoPaso.current += 1;
+    // El modal devuelve el foco a donde se abrió; si ya se avanzó, va a la fila del documento que se estaba viendo.
+    if (abierto?.revision?.movido) setTimeout(() => (refsFila.current.get(abierto.id) ?? tituloRef.current)?.focus(), 0);
+    setAbierto(null);
+  };
   const alResuelto = (texto: string, alertas: AlertaSaldoBolsa[] = []) => {
     const c = abierto?.c;
+    if (c && abierto?.revision) {
+      revision.resuelto(c.id);
+      setToast(''); setAlertasSaldo(alertas);
+      retirar(c);
+      void pasar(c, Math.max(0, quedan - 1), texto);
+      return;
+    }
     setAbierto(null);
     if (c) enfocarSiguiente(c, true);
     resuelto(c, texto, alertas);
   };
   /** HU #13904: desaplicado o reemplazado. El detalle sigue abierto (se repinta solo); la cola se refresca. */
   const alCorregido = (texto: string, alertas: AlertaSaldoBolsa[]) => {
+    if (abierto) revision.olvidar(abierto.id);
     setToast(texto);
     setAlertasSaldo(alertas);
     refrescarEnSilencio();
+  };
+  const alReleido = (d?: ComprobanteDetalleDto) => {
+    if (d) borradores.quitar(d.id);
+    refrescarYAnunciar();
   };
   useEffect(() => {
     if (!toast) return undefined;
@@ -598,7 +639,9 @@ export default function FlitoComprobantes() {
         </FlitEmpty>
       ) : (
         <>
-          {data.resumen && data.resumen.ayuda + data.resumen.esperan > 0 && <div className="[&>*]:!mb-0"><BarraAccion>{textoResumen(data.resumen)}</BarraAccion></div>}
+          {data.resumen && data.resumen.ayuda + data.resumen.esperan > 0 && <div className="[&>*]:!mb-0">
+              <BarraAccion accion={data.resumen.ayuda > 0 && puedeVer && <GradientButton size="sm" onClick={() => void pasar(null, quedan, '')}>Revisar uno tras otro</GradientButton>}>{textoResumen(data.resumen)}</BarraAccion>
+            </div>}
           <Paginacion total={data.total} page={data.page} totalPaginas={totalPaginas} sustantivo={pill === 'pendiente' ? 'pendientes' : 'comprobantes'}
             onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => Math.min(totalPaginas, p + 1))} />
           {hayClaseLink && claseLink && (
@@ -642,7 +685,12 @@ export default function FlitoComprobantes() {
       )}
       {abierto && (
         <DetalleComprobante id={abierto.id} inicial={abierto.inicial} apertura={abierto} onBorrador={(d) => { if (abierto.c) borradores.poner(abierto.c, borradorDesdePanel(d)); }}
-          onClose={cerrarDetalle} onColaActualizada={refrescarYAnunciar} onResuelto={alResuelto} onCorregido={alCorregido} restoreFocusRef={tituloRef} />
+          revision={abierto.revision && abierto.c ? {
+            quedan: Math.max(1, quedan), aviso: abierto.revision.aviso, pasando: abierto.revision.pasando,
+            onSaltar: () => { if (abierto.c) { revision.saltar(abierto.id); void pasar(abierto.c, quedan, ''); } },
+            onYaResuelto: () => alResuelto('Alguien ya había resuelto el anterior.'),
+          } : null}
+          onClose={cerrarDetalle} onColaActualizada={alReleido} onResuelto={alResuelto} onCorregido={alCorregido} restoreFocusRef={tituloRef} />
       )}
       {descartando && (
         <DialogoDescartar c={descartando} onCerrar={() => setDescartando(null)}

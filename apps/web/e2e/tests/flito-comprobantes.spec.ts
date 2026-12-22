@@ -550,12 +550,12 @@ test.describe('HU #12612 · AC6 — Releer', () => {
     const lectura = dialog.getByRole('region', { name: 'Lectura' });
     await expect(lectura).toContainText('FLITO no pudo leer este documento.');
     await expect(lectura).toContainText('Leído: sin identificar');
-    // HU #12634: el panel lista 7 campos (placa, vin, idFlit, valor, fecha, número, emisor) + chip del tipo + chips de (1) y (3).
-    await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(10);
+    // Cuatro campos (valor, fecha, número, emisor) + el tipo + «qué es» y concepto. Bug #15217: la placa dice «sin placa».
+    await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(7);
     const releer = dialog.getByRole('button', { name: 'Releer' });
     await releer.click();
     await expect(dialog.getByRole('alert')).toHaveText('El lector sigue sin estar disponible. Inténtalo más tarde.');
-    await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(10);
+    await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(7);
     await expect(lectura).toContainText('FLITO no pudo leer este documento.');
 
     await releer.click();
@@ -685,7 +685,8 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(cb).toHaveAttribute('aria-expanded', 'false');
     await expect(dialog.getByRole('combobox', { name: 'Concepto' })).toHaveValue('impuesto');
     // Chips por nivel del servidor junto a cada decisión y campo; Tipo de documento solo en la cabecera.
-    await expect(lectura.locator('legend')).toContainText('Alta');
+    // Bug #15217: «Alta» no se dice en el panel; solo los niveles que piden mirar.
+    await expect(lectura.locator('form').getByText('Alta', { exact: true })).toHaveCount(1); // la del tipo, en la cabecera
     await expect(lectura.getByText('Leído: Recibo de impuesto')).toBeVisible();
     await expect(lectura.locator('label', { hasText: 'Tipo de documento' })).toHaveCount(0);
     const valor = dialog.getByLabel('Valor', { exact: true });
@@ -693,9 +694,9 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(valor).toHaveAccessibleDescription('Pesos, sin puntos ni signo');
     await expect(dialog.getByLabel('Número de documento')).toHaveValue('2026-00123');
     await expect(lectura.getByText('Baja', { exact: true })).toHaveCount(1);
-    await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(3);
-    // Placa: chip y valor, sin input (solo lectura, explica el «Sugerido»).
-    await expect(lectura.getByText('XYZ789', { exact: true })).toBeVisible();
+    await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(1);
+    // Placa leída: texto junto al trámite, sin input (explica el «Sugerido»).
+    await expect(lectura.getByText('Placa leída:XYZ 789')).toBeVisible();
     await expect(dialog.getByLabel('Placa')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Aplicar' })).toBeEnabled();
 
@@ -791,7 +792,7 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(dialog.getByRole('status')).toHaveText('Buscando…');
     await expect(dialog.getByRole('status')).toHaveCount(1);
     await expect.poll(() => buscar.bodies.length).toBe(1);
-    expect(buscar.bodies[0]).toEqual({ buscar: 'XYZ7' });
+    expect(buscar.bodies[0]).toEqual({ buscar: 'XYZ7', concepto: 'impuesto' });
     release();
     const opciones = dialog.getByRole('listbox', { name: 'Trámites' }).getByRole('option');
     // El sugerido que también volvió del buscador no se repite; el resultado va DEBAJO y sin chip.
@@ -930,8 +931,8 @@ test.describe('HU #12634 · AC3 — validación al pulsar, no botón muerto', ()
     await expect(primaria).toBeEnabled();
     await primaria.click();
     const alerts = dialog.getByRole('alert');
-    await expect(alerts).toHaveText(['Di si es un comprobante de pago o documentación.', 'Elige el trámite al que pertenece.', 'Elige el concepto.']);
-    await expect(dialog.getByRole('radio', { name: 'Comprobante de pago' })).toBeFocused();
+    await expect(alerts).toHaveText(['Elige el trámite al que pertenece.', 'Di si es un comprobante de pago o documentación.', 'Elige el concepto.']);
+    await expect(combobox(dialog)).toBeFocused();
     await expect(dialog.getByRole('radio', { name: 'Comprobante de pago' })).toHaveAttribute('aria-invalid', 'true');
     await expect(combobox(dialog)).toHaveAttribute('aria-invalid', 'true');
     await expect(dialog.getByRole('combobox', { name: 'Concepto' })).toHaveAttribute('aria-invalid', 'true');
@@ -2092,8 +2093,9 @@ test.describe('Bug #15217 · la fila de un pendiente se resuelve sola', () => {
     dialog = page.getByRole('dialog', { name: /pagado\.pdf/ });
     await expect(dialog.getByRole('alert')).toContainText('FLIT-20481 no admite Derecho de tránsito como pago: ya está pagado.');
     await dialog.getByRole('button', { name: 'Adjuntar como documentación' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(toast(page).first()).toContainText('Documentación adjuntada a FLIT-20481.');
+    // Con lo pendiente a la vista, el detalle sigue con el próximo y lo dice en el pie.
+    await expect(page.getByRole('dialog', { name: /sin-valor\.pdf/ }).getByRole('status')).toHaveText('Documentación adjuntada a FLIT-20481.');
+    await page.keyboard.press('Escape');
     expect(s.cuerpos.aplicar.map((b) => b.esPago)).toEqual([true, false]);
 
     s.filas = s.filas.filter((c) => c.archivo.nombre !== 'ajeno.pdf');
@@ -2155,4 +2157,146 @@ test.describe('Bug #15217 · la fila de un pendiente se resuelve sola', () => {
       esperarSinViolacionesGraves(await correrAxe(page), `cola con pendientes a ${ancho} px`);
     });
   }
+});
+
+test.describe('Bug #15217 · Revisar uno tras otro', () => {
+  test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER); });
+  const titulo = (page: Page) => page.getByRole('dialog', { name: /^Comprobante · / });
+
+  /** Mutantes: pasar al siguiente sin resolver; contar la página y no el filtro; aplicar con Enter sin haber elegido trámite. */
+  test('con el teclado: Alt+S salta, Alt+R relee, Enter aplica y se pasa al siguiente diciendo cuántos quedan; la placa no está en ninguna URL', async ({ page }) => {
+    const s = await simularCola(page, { alReleer: (c) => (c.archivo.nombre.startsWith('foto') ? { placaLeida: 'NVC357', resolucion: { ...c.resolucion!, falta: 'una_lectura', candidatos: [T.releido] }, candidatos: [T.releido] } : null) });
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Revisar uno tras otro' }).click();
+    const d = titulo(page);
+    await expect(d).toHaveAccessibleName(/derecho_0917\.pdf/);
+    await expect(d).toContainText('Quedan 6 por revisar');
+    await expect(d.getByRole('status')).toHaveText('Enter aplica · Alt+S salta · Alt+R relee');
+    await expect(d).toContainText('Primera lectura:QZX 461');
+    await expect(combobox(d)).toBeFocused();
+    // Una parecida se confirma: el foco pasa a «Aplicar y seguir» y Enter la aplica.
+    await d.getByRole('button', { name: 'Usar la placa QZX 481' }).click();
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(d).toHaveAccessibleName(/foto_recibo_03\.jpg/);
+    await expect(d).toContainText('Quedan 5 por revisar');
+    await expect(d.getByRole('status')).toContainText('Comprobante aplicado a FLIT-20481');
+    expect(s.cuerpos.aplicar).toEqual([{ tramiteId: T.sugerido.tramiteId, concepto: 'derecho', esPago: true }]);
+    // Sin placa: releer la encuentra.
+    await expect(d.getByRole('button', { name: 'Releer' })).toBeVisible();
+    await page.keyboard.press('Alt+r');
+    await expect(combobox(d)).toHaveValue('FLIT-20503 · NVC357');
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveAccessibleName(/impuesto_dic_12\.pdf/);
+    await expect(d).toContainText('Quedan 5 por revisar'); // saltar no resuelve
+    await expect(d).toContainText('Segunda lectura:JWK 780');
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveAccessibleName(/recibo_dic_17\.pdf/);
+    await page.keyboard.press('Enter');
+    // Sin sello: el foco va al motivo; con él, Enter aplica.
+    await expect(d).toHaveAccessibleName(/liquidacion_KDL612\.pdf/);
+    const motivo = d.getByLabel('No tiene sello de pago. ¿Por qué lo aplicas como pago?');
+    await expect(motivo).toBeFocused();
+    await page.keyboard.type('El pago se hizo en el banco');
+    await page.keyboard.press('Enter');
+    // RFP840 espera a su trámite: no se revisa.
+    await expect(d).toHaveAccessibleName(/TRM905\.pdf/);
+    expect(s.cuerpos.aplicar.at(-1)).toMatchObject({ motivo: 'El pago se hizo en el banco' });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(combobox(d)).toHaveValue('FLIT-20512 · TRM905');
+    await page.keyboard.press('Enter');
+    // Solo quedan los dos saltados: termina y lo dice.
+    await expect(d).toHaveCount(0);
+    await expect(toast(page).first()).toContainText('Dejaste 2 por revisar.');
+    expect(s.cuerpos.aplicar).toHaveLength(4);
+    expect(s.urls.filter((u) => PLACAS_DEMO.test(decodeURIComponent(u)))).toEqual([]);
+  });
+
+  test('pide las páginas siguientes; el último no ofrece «Saltar»; si otra persona lo resolvió, sigue; al terminar lo dice', async ({ page }) => {
+    const filas = [1, 2, 3].map((n) => pendiente({ n, nombre: `doc-${n}.pdf`, lote: 1, concepto: 'derecho', valor: 1000 * n, placa: 'HBN264', falta: 'una_lectura', candidatos: [T.concepto] }));
+    const s = await simularCola(page, { filas, pageSize: 1, alAplicar: (c) => {
+      if (c.archivo.nombre !== 'doc-2.pdf') return undefined;
+      Object.assign(c, { estado: 'aplicado', resolucion: null });
+      return { status: 409, body: { error: 'x', codigo: 'ya_resuelto' } };
+    } });
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Ver doc-1.pdf' }).click(); // el nombre también abre la revisión
+    const d = titulo(page);
+    await expect(d).toContainText('Quedan 3 por revisar');
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(d).toHaveAccessibleName(/doc-2\.pdf/);
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(d).toHaveAccessibleName(/doc-3\.pdf/);
+    await expect(d.getByRole('status')).toHaveText('Alguien ya había resuelto el anterior.');
+    await expect(d).toContainText('Es el último por revisar');
+    await expect(d.getByRole('button', { name: 'Saltar' })).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Aplicar', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(d).toHaveCount(0);
+    await expect(toast(page).first()).toContainText('No quedan comprobantes por revisar.');
+    await expect(page.getByText('No hay comprobantes por asociar.')).toBeVisible();
+    expect(s.cuerpos.aplicar).toHaveLength(3);
+  });
+
+  test('lo elegido en el detalle queda en la fila al cerrar; descartar con motivo rápido sigue con el próximo; axe y 390 px', async ({ page }) => {
+    const s = await simularCola(page);
+    await page.goto(RUTA);
+    await filaDe(page, 'impuesto_dic_12.pdf').getByRole('button', { name: 'Ver impuesto_dic_12.pdf' }).click();
+    const d = titulo(page);
+    await d.getByRole('button', { name: 'Usar la placa JWK 780' }).click();
+    await expect(combobox(d)).toHaveValue('FLIT-20498 · JWK780');
+    esperarSinViolacionesGraves(await correrAxe(page), 'revisión continua');
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+    await expect(filaDe(page, 'impuesto_dic_12.pdf').getByLabel(/^Placa o ID FLIT/)).toHaveValue('JWK780');
+    await expect(filaDe(page, 'impuesto_dic_12.pdf').getByRole('button', { name: /^Aplicar/ })).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Revisar uno tras otro' }).click();
+    await d.getByRole('button', { name: 'Descartar' }).click();
+    await d.getByRole('button', { name: 'Está repetido' }).click();
+    await d.getByRole('button', { name: 'Descartar', exact: true }).click();
+    await expect(d).toHaveAccessibleName(/foto_recibo_03\.jpg/);
+    expect(s.cuerpos.descartar).toEqual([{ motivo: 'Está repetido' }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await expect(filaDe(page, 'foto_recibo_03.jpg').getByLabel(/^Placa o ID FLIT/)).toBeFocused();
+  });
+});
+
+test.describe('Bug #15217 · lo que manda el servidor sobre la fila', () => {
+  test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER); });
+
+  /** Mutantes: mirar `falta` antes que `espera`; tratar `sin_placa` como «sin candidatos». */
+  test('`no_admite` en espera se lee como trámite sin aprobar y no ofrece acciones; `sin_placa` con candidato por VIN se aplica', async ({ page }) => {
+    const s = await simularCola(page, { filas: [
+      pendiente({ n: 1, nombre: 'soat.pdf', lote: 1, concepto: 'soat', valor: 500000, placa: 'RFP840', falta: 'no_admite', espera: true, dias: 1, candidatos: [T.espera] }),
+      pendiente({ n: 2, nombre: 'por-vin.pdf', lote: 1, concepto: 'derecho', valor: 428600, placa: null, falta: 'sin_placa', candidatos: [T.concepto] }),
+    ] });
+    await page.goto(RUTA);
+    const enEspera = filaDe(page, 'soat.pdf');
+    await expect(enEspera).toContainText('El trámite aún no está aprobado');
+    await expect(enEspera).toContainText('Se reintenta solo 1 día más');
+    await expect(enEspera.getByRole('button', { name: /^Aplicar/ })).toHaveCount(0);
+    await expect(enEspera.getByRole('textbox')).toHaveCount(0);
+    await filaDe(page, 'por-vin.pdf').getByRole('button', { name: /^Aplicar/ }).click();
+    await expect.poll(() => s.cuerpos.aplicar).toEqual([{ tramiteId: T.concepto.tramiteId, concepto: 'derecho', esPago: true }]);
+  });
+
+  test('un 429 al buscar se explica en la fila y en el detalle, sin el texto del API', async ({ page }) => {
+    await simularCola(page);
+    await page.route(/\/api\/flito\/comprobantes\/tramites\/buscar/, (r) => r.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'rate_limit_crudo' }) }));
+    await page.goto(RUTA);
+    const texto = 'Hay demasiadas búsquedas seguidas. Espera unos minutos y vuelve a intentarlo.';
+    const f = filaDe(page, 'foto_recibo_03.jpg');
+    await f.getByLabel(/^Placa o ID FLIT/).fill('ABC123');
+    await expect(f).toContainText(texto);
+    await page.getByRole('button', { name: 'Ver foto_recibo_03.jpg' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(texto);
+    await expect(page.getByText('rate_limit_crudo')).toHaveCount(0);
+  });
 });

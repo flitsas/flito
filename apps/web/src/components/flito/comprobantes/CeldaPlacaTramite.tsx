@@ -3,7 +3,7 @@
 import { useEffect, type KeyboardEvent } from 'react';
 import type { ComprobanteListaDto } from '@operaciones/shared-types';
 import { buscarTramites } from '../../../lib/comprobantes';
-import { claveBusqueda, limpiarLlave, type Borrador, type Evaluacion } from '../../../lib/comprobantesResolucion';
+import { claveBusqueda, limpiarLlave, textoErrorBuscar, type Borrador, type Evaluacion } from '../../../lib/comprobantesResolucion';
 import { formatoPlaca } from '../../flit/Placa';
 import { CAMPO_FILA, COLOR_SUGERIDO, SUGERIDO, SUAVE } from './estilosFila';
 import type { PonerBorrador } from './useBorradores';
@@ -23,8 +23,8 @@ export default function CeldaPlacaTramite({ c, b, ev, poner, puedeBuscar, releer
       poner(c, (x) => (claveBusqueda(x) === porBuscar ? { busqueda: { clave: porBuscar, ...busqueda } } : {}));
     const t = setTimeout(() => {
       buscarTramites(b.q, b.concepto ?? undefined)
-        .then((r) => guardar({ hallados: r.candidatos, parecidos: r.sugeridos ?? [], error: false }))
-        .catch(() => guardar({ hallados: [], parecidos: [], error: true }));
+        .then((r) => guardar({ hallados: r.candidatos, parecidos: r.sugeridos ?? [], error: '' }))
+        .catch((e) => guardar({ hallados: [], parecidos: [], error: textoErrorBuscar(e) }));
     }, 300);
     return () => clearTimeout(t);
   // `porBuscar` ya resume la placa y el concepto; `c` cambia de identidad al refrescar y no debe repetir la búsqueda.
