@@ -446,7 +446,11 @@ export async function pagarDespuesDelCommit(id: string, destinoPago: DestinoPago
       }
     });
     if (e instanceof ComprobanteError) throw e;
-    throw new ComprobanteError(409, CodigoErrorComprobante.DESTINO_NO_ADMITE, `El pago no se registró en ${destinoPago.concepto}: ${msg}`, { detalle: msg, puedeAdjuntar: false });
+    // La causa viaja aparte (no sale en `cuerpo()`): aquí también llega una caída de la base, y el reintento las distingue.
+    throw Object.assign(
+      new ComprobanteError(409, CodigoErrorComprobante.DESTINO_NO_ADMITE, `El pago no se registró en ${destinoPago.concepto}: ${msg}`, { detalle: msg, puedeAdjuntar: false }),
+      { cause: e },
+    );
   }
 }
 

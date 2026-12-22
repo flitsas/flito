@@ -53,6 +53,8 @@ const envSchema = z.object({
   // incidente: sonnet 20250929 deprecado → not_found_error oculto).
   ANTHROPIC_MODEL_HAIKU: z.string().default('claude-haiku-4-5-20251001'),
   ANTHROPIC_MODEL_SONNET: z.string().default('claude-sonnet-4-6'),
+  // Bug #15217: primera pasada y partición de Comprobantes universales; la segunda pasada sigue en Sonnet. En blanco = default.
+  ANTHROPIC_MODEL_COMPROBANTES: z.preprocess(vacioComoAusente, z.string().min(1).max(100).default('claude-haiku-5-5')),
   RUNT_INTERNAL_KEY: z.string().min(20),
   // ADR-OPS-001: direct = integraciones locales; cea-proxy = legacy cea.kyverum.com; auto = direct si FASECOLDA_* presentes
   INTEGRACIONES_MODE: z.enum(['direct', 'cea-proxy', 'auto']).default('auto'),
@@ -427,6 +429,8 @@ const envSchema = z.object({
   // trae tipo, concepto, es-pago y valor confiables. Encendida por defecto; '0' deja todo en pendiente
   // con la sugerencia escrita. Interruptor de emergencia, no parámetro de negocio.
   COMPROBANTES_AUTO_APLICAR: z.enum(['0', '1']).default('1'),
+  // Bug #15217: reintento de los pendientes que esperan a su trámite. Puerta POSITIVA (solo '1'): mueve dinero sin nadie delante.
+  COMPROBANTES_REINTENTO_CRON_ENABLED: z.string().optional().transform((v) => v === '1'),
   // Cron de sincronización desde FLIT (formato de 6 campos, con segundos). Default: cada 5 min.
   SYNC_CRON: z.string().default('0 */5 * * * *'),
   // Habilita el job de sincronización FLITO. Default true; 'false'/'0' lo apaga.

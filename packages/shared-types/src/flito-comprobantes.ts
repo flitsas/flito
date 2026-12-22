@@ -175,7 +175,7 @@ export const CodigoErrorComprobante = {
   VALOR_YA_DOCUMENTADO: 'valor_ya_documentado',
   /** 409 (F3): aceptar diferencia sobre un comprobante sin marca. */
   SIN_DIFERENCIA: 'sin_diferencia',
-  /** 409: releer sobre un pendiente cuyo motivo no es `ocr_no_disponible`. */
+  /** Ya no se emite (Bug #15217: se relee cualquier pendiente); se conserva porque la web lo conoce. */
   SIN_RELECTURA: 'sin_relectura',
   /** 503: el OCR sigue caído al releer; la fila no cambia. */
   OCR_NO_DISPONIBLE: 'ocr_no_disponible',
@@ -293,6 +293,27 @@ export interface ComprobanteListaDto {
   correoRemitente: string | null;
   /** Épica #15147 (PII): asunto del correo. Solo con valor si `origenCarga === 'correo'`; si no, null. Nunca en URL ni logs. */
   correoAsunto: string | null;
+  /**
+   * Bug #15217: pendiente que el sistema volverá a intentar aplicar solo (falta que el trámite exista o admita el pago).
+   * `false` si el reintento está apagado en el ambiente o si `otroReciboIgual`.
+   */
+  reintentoAutomatico: boolean;
+  /**
+   * Bug #15217: hay otro pendiente de la misma placa (o trámite, ID FLIT o VIN) y concepto: no se reintenta ninguno hasta que
+   * una persona decida. Copy: «Hay otro recibo de la misma placa y concepto». Siempre `false` para un usuario con enlace.
+   */
+  otroReciboIgual: boolean;
+}
+
+/** Bug #15217: qué dicen entre sí las fuentes de la placa. `insuficiente` = hay menos de dos. */
+export type ResultadoFuentesPlaca = 'coinciden' | 'contradicen' | 'insuficiente';
+
+/** Bug #15217: la placa según cada fuente independiente; explica por qué un derecho o un impuesto no se aplicó solo. */
+export interface FuentesPlacaDto {
+  claude: string | null;
+  local: string | null;
+  nombre: string | null;
+  resultado: ResultadoFuentesPlaca;
 }
 
 export interface CampoComprobanteDto {
@@ -325,6 +346,8 @@ export interface ComprobanteDetalleDto extends ComprobanteListaDto {
   campos: CampoComprobanteDto[];
   /** Solo en pendientes (F2, HU #12629): los trámites que alcanzan las llaves leídas, con su `admite`. `[]` en aplicados y descartados. */
   candidatos: CandidatoTramiteDto[];
+  /** Bug #15217: null si el concepto no es derecho ni impuesto, o si se leyó antes de que existiera la evidencia. */
+  fuentesPlaca: FuentesPlacaDto | null;
   /** HU #12634 AC6: motivo escrito al aplicar (cruce manual o campos corregidos); null si fue automático o no se aplicó. */
   aplicadoMotivo: string | null;
   /** HU #12634 AC6: motivo del descarte; null si no está descartado. */

@@ -16,6 +16,8 @@
 //       conserva su forma nativa (`extraccionDestino`, la que `marcarPagado`/`conciliar`/
 //       `registrarDesdeRevision` ya saben persistir). La universal se corrige campo a campo SOLO
 //       cuando la especializada trae MAYOR confianza: la etapa (c) afina, no pisa.
+//   (d) **Segunda opinión** (Bug #15217): si el comprobante podría auto-aplicarse, se contrasta con el
+//       OCR local y con el nombre del archivo y queda como `evidencia`. Nunca rompe la lectura.
 //
 // Qué NO hace: persistir, cruzar con trámites ni decidir motivos de pendiente. Eso es de las HUs de
 // carga y cruce. Y NUNCA escribe en el log el contenido leído: solo cuentas y banderas (Habeas Data).
@@ -25,15 +27,23 @@ import {
   type CampoExtraido, type ExtraccionComprobante, type ExtraccionDerechoTramite, type ExtraccionImpuesto,
   type ExtraccionSoat, type SubDocumento,
 } from '@operaciones/shared-types';
+import { env } from '../../config/env.js';
 import { loggerFor } from '../../shared/logger.js';
 import {
   MAX_PAGINAS, PdfDemasiadoGrandeError, nombrePagina, recortarPaginas, separarPaginas,
 } from '../../shared/pdf/separar-paginas.js';
 import {
   extraerComprobanteUniversal, extraerDerechoTramite, extraerFacturaSoat, extraerReciboCaja,
-  extraerReciboImpuesto, particionConsolidado, type DocumentoAAnalizar,
+  extraerReciboImpuesto, particionConsolidado, textoSegundaOpinion,
+  type DocumentoAAnalizar, type MotorLectura, type OpcionesLectura, type OpcionesParticion,
 } from '../flito-ocr/flito-ocr.service.js';
+import { PROMPT_COMPROBANTE_UNIVERSAL_V2, type CampoCrudo } from '../flito-ocr/flito-ocr.prompts.js';
+import { textoDocumento, textoNativo } from '../flito-ocr/flito-ocr-local.js';
+import { analizarTextoLocal, lecturaLocalComprobante } from '../flito-ocr/flito-ocr-local-comprobantes.js';
 import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import {
+  exigeDosFuentes, normalizarPlaca, placaEstrictaDeNombre, PRESUPUESTO_LOCAL_MS, type EstadoLecturaLocal, type EvidenciaLectura,
+} from './flito-comprobantes.evidencia.js';
 
 const log = loggerFor('flito-comprobantes-ocr');
 
@@ -121,9 +131,9 @@ async function porPagina(archivo: ArchivoComprobante): Promise<SubDocumentoApi[]
  * consolidado no se queda sin leer porque el modelo no estuvo para delimitarlo (la lectura de cada
  * página fallará después con su propio `OcrNoDisponibleError`, y ese sí se persiste como pendiente).
  */
-async function particionPorModelo(archivo: ArchivoComprobante, total: number): Promise<number[][] | null> {
+async function particionPorModelo(archivo: ArchivoComprobante, total: number, opciones: OpcionesParticion): Promise<number[][] | null> {
   try {
-    const parsed = await particionConsolidado({ nombreArchivo: archivo.nombre, contentType: archivo.contentType, contenido: archivo.buffer });
+    const parsed = await particionConsolidado({ nombreArchivo: archivo.nombre, contentType: archivo.contentType, contenido: archivo.buffer }, opciones);
     const grupos = gruposDeParticion(parsed, total);
     if (!grupos) log.warn({ total }, 'Partición del consolidado no usable; se cae a una página por documento');
     return grupos;
@@ -137,8 +147,9 @@ async function particionPorModelo(archivo: ArchivoComprobante, total: number): P
  * Parte un archivo en los documentos que contiene. Ver la cabecera del archivo para el reparto por
  * tamaño. Lanza solo `PdfDemasiadoGrandeError` (más de `MAX_PAGINAS`) y lo que pdf-lib lance ante
  * un PDF dañado o cifrado: ambos son «fallido» para la carga, no «pendiente».
+ * `opciones` (modelo, tope de tokens) solo las pasa la carga de Comprobantes; `flito-drives-secretarias` parte sin ellas.
  */
-export async function particionar(archivo: ArchivoComprobante): Promise<ResultadoParticion> {
+export async function particionar(archivo: ArchivoComprobante, opciones: OpcionesParticion = {}): Promise<ResultadoParticion> {
   const unico: ResultadoParticion = {
     documentos: [{ buffer: archivo.buffer, contentType: archivo.contentType, paginas: null, nombre: archivo.nombre }],
     paginasNoLeidas: [],
@@ -151,7 +162,7 @@ export async function particionar(archivo: ArchivoComprobante): Promise<Resultad
   if (total > MAX_PAGINAS) throw new PdfDemasiadoGrandeError(total);
   if (total <= 1) return unico;
 
-  const grupos = total <= MAX_PAGINAS_PARTICION_MODELO ? await particionPorModelo(archivo, total) : null;
+  const grupos = total <= MAX_PAGINAS_PARTICION_MODELO ? await particionPorModelo(archivo, total, opciones) : null;
   if (!grupos) {
     const documentos = await porPagina(archivo);
     log.info({ total, documentos: documentos.length, metodo: 'por_pagina' }, 'Consolidado partido');
@@ -191,17 +202,34 @@ export interface LecturaSubDocumento {
   tipoDestino: TipoConExtractor | null;
   /** La lectura nativa del destino (la forma que sus dueños persisten), o `null`. */
   extraccionDestino: ExtraccionDestino | null;
+  /** Con qué contrastar la placa, el valor y el pago. `null` = fila anterior al Bug #15217 (sin contraste). */
+  evidencia: EvidenciaLectura | null;
+  /** Claude no respondió en alguna etapa y la leyó el respaldo local. */
+  claudeFallo: boolean;
 }
 
-type Extractor = (doc: DocumentoAAnalizar) => Promise<ExtraccionDestino>;
+/**
+ * Tiempo de Tesseract que le queda a un envío. Los documentos se leen en paralelo contra UN worker, así que se descuenta
+ * el tiempo en que hubo alguno en curso, no la suma de lo que esperó cada uno.
+ */
+export interface PresupuestoLocal { restanteMs: number; enCurso?: number; marca?: number }
+
+export interface ContextoLectura {
+  /** El nombre del archivo identifica a ESTE documento. Falso en un consolidado: nombra al archivo, no a cada recibo. */
+  nombreEsFuente: boolean;
+  /** Compartido por todos los documentos del envío; sin él, uno propio. */
+  presupuesto?: PresupuestoLocal;
+}
+
+type Extractor = (doc: DocumentoAAnalizar, opciones: OpcionesLectura) => Promise<ExtraccionDestino>;
 
 /**
  * Extractor y correspondencia de campos por tipo. La correspondencia dice qué campo NATIVO del
  * destino responde a cada campo universal; los que no aparecen (p. ej. `vin` en un recibo de caja)
  * no se tocan. La fecha del SOAT es la de expedición: es la que el documento trae y la que el
- * destino guarda.
+ * destino guarda. `lecturaLocal` marca los dos que tienen reglas propias si Claude no responde.
  */
-const ESPECIALIZADOS: Record<TipoConExtractor, { extraer: Extractor; campos: Partial<Record<CampoComprobante, string>> }> = {
+const ESPECIALIZADOS: Record<TipoConExtractor, { extraer: Extractor; campos: Partial<Record<CampoComprobante, string>>; lecturaLocal?: OpcionesLectura['lecturaLocal'] }> = {
   factura_soat: {
     extraer: extraerFacturaSoat,
     campos: {
@@ -212,6 +240,7 @@ const ESPECIALIZADOS: Record<TipoConExtractor, { extraer: Extractor; campos: Par
   },
   recibo_impuesto: {
     extraer: extraerReciboImpuesto,
+    lecturaLocal: lecturaLocalComprobante,
     campos: {
       [CampoComprobante.PLACA]: CampoImpuesto.PLACA, [CampoComprobante.VALOR_TOTAL]: CampoImpuesto.VALOR_TOTAL,
       [CampoComprobante.FECHA_PAGO]: CampoImpuesto.FECHA_PAGO, [CampoComprobante.NUMERO_DOCUMENTO]: CampoImpuesto.NUMERO_RECIBO,
@@ -225,7 +254,8 @@ const ESPECIALIZADOS: Record<TipoConExtractor, { extraer: Extractor; campos: Par
     },
   },
   recibo_derecho: {
-    extraer: (doc) => extraerDerechoTramite(doc),
+    extraer: (doc, opciones) => extraerDerechoTramite(doc, null, opciones),
+    lecturaLocal: lecturaLocalComprobante,
     campos: {
       [CampoComprobante.PLACA]: CampoDerechoTramite.PLACA, [CampoComprobante.VALOR_TOTAL]: CampoDerechoTramite.VALOR_TOTAL,
       [CampoComprobante.FECHA_PAGO]: CampoDerechoTramite.FECHA_PAGO, [CampoComprobante.NUMERO_DOCUMENTO]: CampoDerechoTramite.NUMERO_RADICADO,
@@ -257,28 +287,134 @@ export function fusionarConDestino(
   return salida;
 }
 
+// ─────────────────────────── (d) Segunda opinión ─────────────────────────────
+
+/** Tope de salida de Comprobantes: su modelo razona antes de responder y con 1500 la respuesta se corta. */
+const MAX_TOKENS_LECTURA = 4000;
+
+const DECISIVOS = [CampoComprobante.TIPO_DOCUMENTO, CampoComprobante.ES_COMPROBANTE_PAGO, CampoComprobante.CONCEPTO, CampoComprobante.VALOR_TOTAL];
+const LLAVES = [CampoComprobante.PLACA, CampoComprobante.VIN, CampoComprobante.ID_FLIT];
+
+/**
+ * Cuándo la universal pide la segunda pasada: si lo decisivo no salió en alta, si una llave leída es dudosa o si no leyó
+ * ninguna. Una llave AUSENTE no escala: un recibo de derechos casi nunca trae VIN ni ID FLIT.
+ */
+export function debeEscalarUniversal(crudo: Record<string, CampoCrudo>): boolean {
+  const leidas = LLAVES.map((c) => crudo[c]).filter((c) => c !== undefined && c.valor !== null);
+  return DECISIVOS.some((c) => crudo[c]?.confianza !== 'alta') || leidas.length === 0 || leidas.some((c) => c.confianza !== 'alta');
+}
+
+function descontar(p: PresupuestoLocal): void {
+  const ahora = Date.now();
+  if (p.enCurso) p.restanteMs -= ahora - (p.marca ?? ahora);
+  p.marca = ahora;
+}
+
+async function cronometrar<T>(p: PresupuestoLocal, fn: () => Promise<T>): Promise<T> {
+  descontar(p);
+  p.enCurso = (p.enCurso ?? 0) + 1;
+  try { return await fn(); } finally { descontar(p); p.enCurso -= 1; }
+}
+
+/** El texto local del documento, leído una sola vez aunque lo pidan la universal, la especializada y la segunda opinión. */
+function lectorLocal(sub: SubDocumentoApi, presupuesto: PresupuestoLocal) {
+  const doc = { contentType: sub.contentType, contenido: sub.buffer };
+  let nativo: Promise<string | null> | null = null;
+  let texto: Promise<string> | null = null;
+  const leerNativo = () => (nativo ??= textoNativo(doc));
+  const leer = () => (texto ??= leerNativo().then((t) => t ?? cronometrar(presupuesto, () => textoDocumento(doc))));
+  return { leerNativo, leer };
+}
+
+type LecturaLocal = EvidenciaLectura['local'];
+
+const sinLocal = (estado: EstadoLecturaLocal): LecturaLocal => ({ estado, formato: null, valor: null, valorVerificado: false, esPago: null });
+
+function conLocal(texto: string): { local: LecturaLocal; placa: string | null } {
+  const { placa, ...resto } = analizarTextoLocal(texto);
+  return { local: { estado: 'corrida', ...resto }, placa };
+}
+
+/** Un derecho o un impuesto pagado, con placa y valor confiables: lo único que la segunda opinión puede cambiar. */
+function podriaAplicarse(e: ExtraccionComprobante): boolean {
+  const confiable = (c: CampoComprobante): string | null => (e[c]?.confiable ? e[c]!.valor : null);
+  return exigeDosFuentes(confiable(CampoComprobante.CONCEPTO)) && confiable(CampoComprobante.ES_COMPROBANTE_PAGO) === 'true'
+    && confiable(CampoComprobante.PLACA) !== null && confiable(CampoComprobante.VALOR_TOTAL) !== null;
+}
+
+/** Contrasta con el OCR local lo que Claude leyó, gastando Tesseract solo cuando es la única segunda fuente posible. */
+async function segundaOpinion(
+  doc: DocumentoAAnalizar, extraccion: ExtraccionComprobante, placaNombre: string | null,
+  lector: ReturnType<typeof lectorLocal>, presupuesto: PresupuestoLocal,
+): Promise<{ local: LecturaLocal; placa: string | null }> {
+  if (!podriaAplicarse(extraccion)) return { local: sinLocal('no_aplica'), placa: null };
+  try {
+    if (await lector.leerNativo() === null) {
+      if (placaNombre) return { local: sinLocal('innecesaria'), placa: null };
+      descontar(presupuesto);
+      if (presupuesto.restanteMs <= 0) return { local: sinLocal('presupuesto'), placa: null };
+    }
+    return conLocal(await textoSegundaOpinion(doc, lector.leer));
+  } catch (e) {
+    log.warn({ err: (e as Error)?.name ?? 'Error' }, 'Segunda opinión local fallida; el comprobante no se auto-aplica');
+    return { local: sinLocal('fallo'), placa: null };
+  }
+}
+
 /**
  * Lee UN sub-documento: universal siempre; especializada solo si el tipo salió confiable y tiene
- * extractor. `umbral` marca `confiable`; por defecto el global (`umbralPara(null)`), porque al leer
- * todavía no se sabe de qué organismo es el documento — quien cruce lo re-marca.
+ * extractor; y la evidencia para decidir si se auto-aplica. `umbral` marca `confiable`; por defecto el
+ * global (`umbralPara(null)`), porque al leer todavía no se sabe de qué organismo es el documento —
+ * quien cruce lo re-marca.
  *
  * Ante fallo de Anthropic (sin API key, 429, 503) `extraer*()` cae al OCR local (Bug #14229) y
- * esta función resuelve con campos vacíos / fusión parcial. Solo lanza `OcrNoDisponibleError` si
- * el local también falla: entonces la carga lo persiste como pendiente `ocr_no_disponible` y
- * «Releer» vuelve a entrar por aquí.
+ * esta función resuelve con lo que el local reconozca o con campos vacíos. Solo lanza
+ * `OcrNoDisponibleError` si el local también falla: entonces la carga lo persiste como pendiente
+ * `ocr_no_disponible` y «Releer» vuelve a entrar por aquí.
  */
-export async function leerSubDocumento(sub: SubDocumentoApi, umbral: number = umbralPara(null)): Promise<LecturaSubDocumento> {
+export async function leerSubDocumento(
+  sub: SubDocumentoApi, umbral: number = umbralPara(null), contexto: ContextoLectura = { nombreEsFuente: false },
+): Promise<LecturaSubDocumento> {
   const doc: DocumentoAAnalizar = { nombreArchivo: sub.nombre, contentType: sub.contentType, contenido: sub.buffer, umbral };
-  const universal = await extraerComprobanteUniversal(doc);
+  const presupuesto = contexto.presupuesto ?? { restanteMs: PRESUPUESTO_LOCAL_MS };
+  const lector = lectorLocal(sub, presupuesto);
+  const motores: { universal: MotorLectura | null; destino: MotorLectura | null } = { universal: null, destino: null };
+  const comunes: OpcionesLectura = { modelo: env.ANTHROPIC_MODEL_COMPROBANTES, maxTokens: MAX_TOKENS_LECTURA, textoLocal: lector.leer };
+
+  const universal = await extraerComprobanteUniversal(doc, {
+    ...comunes, prompt: PROMPT_COMPROBANTE_UNIVERSAL_V2, debeEscalar: debeEscalarUniversal, lecturaLocal: lecturaLocalComprobante,
+    alLeer: (m) => { motores.universal = m; },
+  });
 
   const tipoDestino = tipoConExtractor(universal[CampoComprobante.TIPO_DOCUMENTO]);
-  if (!tipoDestino) {
-    log.info({ especializada: false, paginas: sub.paginas?.length ?? null }, 'Comprobante leído');
-    return { extraccion: universal, tipoDestino: null, extraccionDestino: null };
+  let extraccion = universal;
+  let extraccionDestino: ExtraccionDestino | null = null;
+  let placaDestino: string | null = null;
+  if (tipoDestino) {
+    const { extraer, campos, lecturaLocal } = ESPECIALIZADOS[tipoDestino];
+    extraccionDestino = await extraer(doc, { ...comunes, ...(lecturaLocal ? { lecturaLocal } : {}), alLeer: (m) => { motores.destino = m; } });
+    extraccion = fusionarConDestino(universal, extraccionDestino, campos);
+    const campoPlaca = campos[CampoComprobante.PLACA];
+    placaDestino = campoPlaca ? (extraccionDestino as Record<string, CampoExtraido | undefined>)[campoPlaca]?.valor ?? null : null;
   }
 
-  const { extraer, campos } = ESPECIALIZADOS[tipoDestino];
-  const extraccionDestino = await extraer(doc);
-  log.info({ especializada: true, paginas: sub.paginas?.length ?? null }, 'Comprobante leído');
-  return { extraccion: fusionarConDestino(universal, extraccionDestino, campos), tipoDestino, extraccionDestino };
+  const claudeFallo = motores.universal === 'local' || motores.destino === 'local';
+  const nombre = contexto.nombreEsFuente ? placaEstrictaDeNombre(sub.nombre) : null;
+  // Con el respaldo ya corrido el texto está memorizado: se analiza sin volver a leer.
+  const opinion = claudeFallo ? conLocal(await lector.leer()) : await segundaOpinion(doc, extraccion, nombre, lector, presupuesto);
+
+  const deUniversal = motores.universal === 'claude' ? normalizarPlaca(universal[CampoComprobante.PLACA]?.valor) : null;
+  const deDestino = motores.destino === 'claude' ? normalizarPlaca(placaDestino) : null;
+  const claudeInconsistente = deUniversal !== null && deDestino !== null && deUniversal !== deDestino;
+  const evidencia: EvidenciaLectura = {
+    v: 1,
+    placas: {
+      claude: claudeInconsistente ? normalizarPlaca(extraccion[CampoComprobante.PLACA]?.valor) : deUniversal ?? deDestino,
+      local: opinion.placa, nombre,
+    },
+    claudeInconsistente,
+    local: opinion.local,
+  };
+  log.info({ especializada: tipoDestino !== null, paginas: sub.paginas?.length ?? null, local: opinion.local.estado }, 'Comprobante leído');
+  return { extraccion, tipoDestino, extraccionDestino, evidencia, claudeFallo };
 }

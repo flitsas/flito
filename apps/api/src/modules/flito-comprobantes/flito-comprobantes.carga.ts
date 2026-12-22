@@ -22,6 +22,7 @@ import {
   CONCEPTO_COSTO_LABEL, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, TipoSoporte, type ConceptoCosto, type ItemCargaComprobante,
   type MotivoPendienteComprobante, type ResultadoCargaComprobantes, type TipoDocumentoComprobante,
 } from '@operaciones/shared-types';
+import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { flitoComprobantes, flitoSoportes } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
@@ -29,9 +30,10 @@ import { PdfDemasiadoGrandeError } from '../../shared/pdf/separar-paginas.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { uploadEntityDocument } from '../../services/storage.js';
 import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
-import { leerSubDocumento, particionar, type LecturaSubDocumento, type SubDocumentoApi } from './flito-comprobantes.ocr.js';
+import { leerSubDocumento, particionar, type ContextoLectura, type LecturaSubDocumento, type PresupuestoLocal, type SubDocumentoApi } from './flito-comprobantes.ocr.js';
 import { columnasDeLectura, type ComprobanteCtx } from './flito-comprobantes.service.js';
 import { cruzarLectura, type ResultadoCruce } from './flito-comprobantes.cruce.js';
+import { PRESUPUESTO_LOCAL_MS } from './flito-comprobantes.evidencia.js';
 import { CARPETA_COMPROBANTES } from './flito-comprobantes.expr.js';
 import { autoAplicar, resumenFallo, type AutoAplicado } from './flito-comprobantes.auto.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
@@ -40,6 +42,9 @@ const log = loggerFor('flito-comprobantes-carga');
 
 /** Sub-documentos en vuelo a la vez por archivo (mismo tope que la carga masiva de recibos). */
 export const OCR_CONCURRENCIA_CARGA = 5;
+
+/** Tope de salida de la partición: el modelo de Comprobantes razona antes de listar los grupos. */
+const MAX_TOKENS_PARTICION = 8000;
 
 export { CARPETA_COMPROBANTES };
 
@@ -166,9 +171,9 @@ async function duplicadoEnBase(hash: string): Promise<ItemCargaComprobante | nul
 }
 
 /** Lee un sub-documento; el OCR caído no es un error del archivo, es «sin lectura» (AC5). */
-async function leerOSinLectura(sub: SubDocumentoApi): Promise<LecturaSubDocumento | null> {
+async function leerOSinLectura(sub: SubDocumentoApi, contexto: ContextoLectura): Promise<LecturaSubDocumento | null> {
   try {
-    return await leerSubDocumento(sub);
+    return await leerSubDocumento(sub, undefined, contexto);
   } catch (e) {
     if (e instanceof OcrNoDisponibleError) {
       log.warn({ paginas: sub.paginas?.length ?? null, status: e.status }, 'Sub-documento sin lectura: OCR no disponible');
@@ -200,6 +205,7 @@ async function persistir(
       const [c] = await tx.insert(flitoComprobantes).values({
         loteId, soporteId: s.id, paginas: docs[i].paginas, estado: 'pendiente',
         ...columnasDeLectura(lecturas[i], cruces[i]),
+        evidencia: lecturas[i]?.evidencia ?? null, autoEstado: 'habilitado',
         ...columnasDeOrigen(meta),
         subidoPorId: ctx.userId, subidoPorNombre: ctx.username,
       }).returning({ id: flitoComprobantes.id });
@@ -274,6 +280,7 @@ export async function cargarLote(
 ): Promise<ResultadoCargaComprobantes> {
   const res: ResultadoCargaComprobantes = { aplicados: [], pendientes: [], duplicados: [], fallidos: [], documentos: 0 };
   const vistos = new Map<string, VistoEnEnvio>();
+  const presupuesto: PresupuestoLocal = { restanteMs: PRESUPUESTO_LOCAL_MS };
 
   for (const archivo of archivos) {
     const nombre = archivo.originalname;
@@ -291,7 +298,10 @@ export async function cargarLote(
 
     let particion;
     try {
-      particion = await particionar({ nombre, contentType, buffer: archivo.buffer });
+      particion = await particionar(
+        { nombre, contentType, buffer: archivo.buffer },
+        { modelo: env.ANTHROPIC_MODEL_COMPROBANTES, maxTokens: MAX_TOKENS_PARTICION },
+      );
     } catch (e) {
       if (e instanceof PdfDemasiadoGrandeError) { res.fallidos.push(fallido(nombre, DETALLE_FALLIDO.DEMASIADAS_PAGINAS)); continue; }
       log.warn({ motivo: (e as Error).name }, 'Archivo no partible: dañado o cifrado');
@@ -300,7 +310,8 @@ export async function cargarLote(
     }
 
     try {
-      const lecturas = await conConcurrencia(particion.documentos, OCR_CONCURRENCIA_CARGA, leerOSinLectura);
+      const contexto: ContextoLectura = { nombreEsFuente: particion.documentos.length === 1, presupuesto };
+      const lecturas = await conConcurrencia(particion.documentos, OCR_CONCURRENCIA_CARGA, (sub) => leerOSinLectura(sub, contexto));
       // El cruce va ANTES de la tx: son lecturas y no deben alargar el bloqueo del INSERT.
       const cruces: (ResultadoCruce | null)[] = [];
       for (const l of lecturas) cruces.push(await cruzarLectura(l?.extraccion ?? null));

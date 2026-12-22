@@ -588,6 +588,18 @@ export const comprobantesCargaLimiter = rateLimit({
   store: makeStore('rl:comprobantes-carga:'),
 });
 
+/** Relectura de un comprobante (Bug #15217): OCR de pago sobre cualquier pendiente, uno por petición. */
+export const comprobantesReleerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('comprobantes-releer:'),
+  handler: frenoConRastro('comprobantes-releer'),
+  message: { error: 'Demasiadas relecturas seguidas. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:comprobantes-releer:'),
+});
+
 /**
  * Carga o reemplazo de un documento del expediente de la compañía (HU #13889, ADR-0028 §8):
  * 30 / 10 min por usuario. Cada carga son hasta 15 MB cifrados en memoria y subidos a MinIO.

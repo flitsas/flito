@@ -713,6 +713,21 @@ describe('HU #12630 — POST /:id/aplicar con esPago=true: SOAT / impuesto / der
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ detail: expect.stringContaining('aplicado como pago de derecho al trámite FLIT-ABC001') }));
   });
 
+  it('Bug #15217 — tras el commit todo sale como 409, pero con su causa: el reintento distingue el rechazo del dueño de una caída', async () => {
+    const { aplicar } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.aplicar.js');
+    const { esRechazoDeNegocio } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.reintento.js');
+    const { RevisionError } = await import('../../src/modules/flito-revisiones/flito-revisiones.service.js');
+    for (const [causa, negocio] of [[new RevisionError(400, 'ya registrado'), true], [new Error('conexión perdida'), false]] as const) {
+      kdb.reset(); espia.reiniciar();
+      armarPago({ concepto: 'derecho', extraccionDestino: destinoDerecho() }, { flitEstado: 'aprobado' });
+      registrarDerechoMock.mockRejectedValueOnce(causa);
+      const e = await aplicar(ID, pago({ concepto: 'derecho' }), { userId: 7, username: 'u', role: 'financiera' }).then(() => null, (x: unknown) => x as { status: number; cuerpo(): unknown });
+      expect(e).toMatchObject({ status: 409, codigo: 'destino_no_admite', cause: causa });
+      expect(e!.cuerpo()).not.toHaveProperty('cause');
+      expect(esRechazoDeNegocio(e)).toBe(negocio);
+    }
+  });
+
   it('AC3-M — derecho ya registrado: derechoDeTramite ANTES → 409 ya_pagado { detalle, puedeAdjuntar: true } sin S3, sin tx, sin llamar al dueño (que respondería 400 DerechoError)', async () => {
     const app = await buildApp();
     kdb.when.selectOnce(T_COMP, [cabecera({ paginas: [2], extraccionDestino: destinoDerecho() })])
