@@ -20,7 +20,7 @@ relee para no guardar datos personales en un archivo. **QA y PDN solo con aproba
 
   ```sql
   SELECT count(*) FROM flito_comprobantes c
-  WHERE c.estado = 'pendiente' AND c.auto_estado IS NULL AND EXISTS (
+  WHERE c.estado = 'pendiente' AND c.auto_estado IS DISTINCT FROM 'bloqueado' AND EXISTS (
     SELECT 1 FROM audit_logs a WHERE a.resource = 'flito_comprobante' AND a.resource_id = c.id::text
       AND a.detail LIKE 'Comprobante desaplicado a pendiente:%');
   ```
@@ -29,7 +29,7 @@ relee para no guardar datos personales en un archivo. **QA y PDN solo con aproba
 
   ```sql
   UPDATE flito_comprobantes c SET auto_estado = 'bloqueado'
-  WHERE c.estado = 'pendiente' AND c.auto_estado IS NULL AND EXISTS (
+  WHERE c.estado = 'pendiente' AND c.auto_estado IS DISTINCT FROM 'bloqueado' AND EXISTS (
     SELECT 1 FROM audit_logs a WHERE a.resource = 'flito_comprobante' AND a.resource_id = c.id::text
       AND a.detail LIKE 'Comprobante desaplicado a pendiente:%');
   ```
