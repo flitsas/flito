@@ -128,6 +128,14 @@ describe('aplicarMasivo — lo que exige explicación se omite (Bug #15217)', ()
     expect(h.aplicar.mock.calls.every((c) => c[1].motivo === undefined)).toBe(true);
   });
 
+  it('guardado como «no es un pago» y con el sello negado: no se omite, se adjunta como documentación y sin motivo', async () => {
+    h.filas = [impuesto(1, { esPago: false, extraccion: { concepto: campo('impuesto'), esComprobantePago: campo('false') }, evidencia: evidencia(false) })];
+    const r = await aplicarMasivo([U(1)], ctx);
+    expect(r.filas).toEqual([{ id: U(1), resultado: 'aplicado', motivo: null }]);
+    expect(h.aplicar).toHaveBeenCalledTimes(1);
+    expect(h.aplicar.mock.calls[0]![1]).toEqual({ tramiteId: U(901), concepto: 'impuesto', esPago: false, campos: {} });
+  });
+
   it('un concepto forzado distinto del leído se aplica con el motivo del sistema; forzado a impuesto, exige el sello', async () => {
     h.filas = [impuesto(1)];
     await aplicarMasivo([U(1)], ctx, 'derecho' as never);

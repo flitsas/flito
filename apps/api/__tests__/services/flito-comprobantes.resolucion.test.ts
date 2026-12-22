@@ -12,7 +12,7 @@ vi.mock('../../src/services/storage.js', () => ({ uploadEntityDocument: vi.fn(),
 
 const { env } = await import('../../src/config/env.js');
 const { flitoComprobantes, flitoTramites } = await import('../../src/db/schema.js');
-const { listar } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.service.js');
+const { detalle, listar } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.service.js');
 const { faltaDe } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.resolucion.js');
 const { lecturaSeguraDe } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.motivo.js');
 const T_COMP = getTableName(flitoComprobantes);
@@ -183,5 +183,30 @@ describe('listar con resolución', () => {
     expect(r.items[0]!.resolucion!.candidatos).toHaveLength(1);
     const json = JSON.stringify(r);
     for (const no of ['"extraccion"', '"extraccionDestino"', '"evidencia"', 'claudeInconsistente', 'EMISOR-LEIDO', 'VIN-SECRETO', 'Acme']) expect(json).not.toContain(no);
+  });
+});
+
+describe('detalle — quién recibe la resolución', () => {
+  // La misma base en los tres casos, con un trámite candidato que saldría en `resolucion` si se calculara de más.
+  const pedir = (alcance: Parameters<typeof detalle>[1], puedeAplicar: boolean) => {
+    const fila = filaLista(1, { placaLeida: PLACA, extraccionDestino: null });
+    kdb.when.select(T_COMP, [fila]).select(T_TRAM, [filaTramite()]);
+    return detalle(uuid(1), alcance, puedeAplicar);
+  };
+
+  it('sin enlace y puede aplicar: viene, con su candidato', async () => {
+    const { resolucion } = await pedir(SIN_ENLACE, true);
+    expect(resolucion).toMatchObject({ falta: 'revisar', seguro: { placa: PLACA } });
+    expect(resolucion!.candidatos.map((c) => c.tramiteId)).toEqual([uuid(500)]);
+  });
+
+  it('sin enlace y sin permiso de aplicar: null', async () => {
+    expect((await pedir(SIN_ENLACE, false)).resolucion).toBeNull();
+  });
+
+  it('con enlace a una compañía, aunque pueda aplicar: null, y el trámite candidato no aparece en ningún campo', async () => {
+    const r = await pedir({ enlace: 'compania', companiaId: 3 } as never, true);
+    expect(r.resolucion).toBeNull();
+    expect(JSON.stringify(r)).not.toContain(uuid(500));
   });
 });
