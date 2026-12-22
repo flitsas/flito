@@ -52,7 +52,7 @@ export function causasDeMotivo(l: LecturaSegura, d: DecisionAplicar): CausaMotiv
 }
 
 /** «95.000», «$ 95000» y «95000.00» → 95000. Uno o dos dígitos tras el último separador son decimales. `null` si no es un número. */
-function aPesos(v: string): number | null {
+export function aPesos(v: string): number | null {
   if (!/^\$?[\d.,\s]*\d$/.test(v)) return null;
   const [, entero, decimal] = /^(.*?)(?:[.,](\d{1,2}))?$/.exec(v.replace(/[^\d.,]/g, ''))!;
   return Number(`${entero!.replace(/\D/g, '')}.${decimal ?? '0'}`);
