@@ -224,8 +224,9 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   return (
     <FlitModal title={titulo} onClose={onClose} full restoreFocusRef={restoreFocusRef}
       antetitulo={revision ? (revision.quedan === 1 ? 'Es el último por revisar' : `Quedan ${revision.quedan} por revisar`) : undefined}>
-      <div className="grid h-full min-h-0 grid-cols-1 gap-4 lg:grid-cols-[55fr_45fr] lg:grid-rows-[minmax(0,1fr)]" aria-busy={!detalle && !error}>
-        <section aria-label="Documento" className="flex min-h-0 flex-col gap-2 max-lg:max-h-[45vh]">
+      {/* Por debajo de 1024 px desplaza el modal entero, con el pie pegado abajo: dos zonas con scroll dejaban el formulario sin sitio. */}
+      <div className="grid grid-cols-1 gap-4 lg:h-full lg:min-h-0 lg:grid-cols-[55fr_45fr] lg:grid-rows-[minmax(0,1fr)]" aria-busy={!detalle && !error}>
+        <section aria-label="Documento" className="flex min-h-0 flex-col gap-2 max-lg:h-[40vh]">
           <div className="min-h-0 flex-1">
             {!puedeAbrirArchivo ? (
               <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{COPY_SIN_ARCHIVO}</p>

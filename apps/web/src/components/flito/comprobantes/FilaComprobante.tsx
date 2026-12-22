@@ -102,7 +102,7 @@ export default function FilaComprobante({ c, op, conCasilla, seleccionable, marc
         </div>
       </td>
       <td className={TD}>
-        <div className="lg:min-w-[8.5rem] xl:min-w-[16rem]">
+        <div className="lg:min-w-[8.5rem] xl:min-w-[13rem]">
           {!op.vistaPendientes && <StatusChip tone={TONO_ASOCIACION[asociacion]}>{ASOCIACION_COMPROBANTE_LABEL[asociacion]}</StatusChip>}
           {pendiente ? (
             <>

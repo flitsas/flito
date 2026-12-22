@@ -393,9 +393,9 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const alerta = (k: Clave) => errores[k] && <p id={errorId(k)} role="alert" className={ERROR_CAMPO}><AvisoIcono />{errores[k]}</p>;
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={onSubmit} aria-label="Asociar comprobante"
+    <form className="flex min-h-0 flex-1 flex-col max-lg:[&_input]:scroll-mb-36 max-lg:[&_select]:scroll-mb-36" noValidate onSubmit={onSubmit} aria-label="Asociar comprobante"
       onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }}>
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto pr-1">
+      <div className="min-h-0 flex-1 space-y-4 pb-3 lg:-ml-1 lg:overflow-auto lg:px-1">
         {children}
 
         {/* (1) Trámite, con lo que ayuda a decidirlo */}
@@ -434,8 +434,8 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
         </div>
 
         {causa && (
-          <div className="space-y-1">
-            <label htmlFor={`${id}-motivo`} className={ROTULO}>{preguntaMotivo(causa, seguro)}</label>
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-motivo`} className={`block ${ROTULO}`}>{preguntaMotivo(causa, seguro)}</label>
             <input id={`${id}-motivo`} ref={refs.motivo} className={flitInp} value={motivo} maxLength={MOTIVO_MAX} autoComplete="off"
               aria-describedby={`${id}-ayuda-motivo${errores.motivo ? ` ${errorId('motivo')}` : ''}`} aria-invalid={errores.motivo ? true : undefined}
               onChange={(e) => setMotivo(e.target.value)} />
@@ -552,7 +552,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
       </div>
 
       {/* Pie fijo (slim §6). Con el bloque de descarte abierto, el bloque ES el pie. */}
-      <div className="shrink-0 border-t border-[color:var(--color-border)] pt-3">
+      <div className="shrink-0 border-t border-[color:var(--color-border)] bg-[var(--color-surface-elevated)] pt-3 max-lg:sticky max-lg:-bottom-6 max-lg:z-10 max-lg:-mb-6 max-lg:pb-6">
         {descarte ? (
           <div className="space-y-2" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrarDescarte(); } }}>
             <label htmlFor={`${id}-motivo-descarte`} className={ROTULO}>Motivo del descarte (mínimo 5 caracteres)</label>
@@ -571,11 +571,11 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
             </div>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3 max-sm:gap-2 max-sm:[&>button]:!px-2.5">
             {revision && (
-              <p role="status" className={`m-0 min-w-0 text-xs ${revision.aviso ? 'basis-full' : 'flex-1 max-sm:basis-full'}`}>
+              <p role="status" className={`m-0 min-w-0 text-xs ${revision.aviso ? 'basis-full' : 'max-sm:hidden sm:flex-1 lg:max-[1360px]:basis-full'}`}>
                 {revision.aviso ? <span className="font-semibold text-[color:var(--kit-verde-texto)]">{revision.aviso}</span>
-                  : <span className="hidden sm:inline">{['Enter aplica', revision.quedan > 1 && 'Alt+S salta', releer && 'Alt+R relee'].filter(Boolean).join(' · ')}</span>}
+                  : ['Enter aplica', revision.quedan > 1 && 'Alt+S salta', releer && 'Alt+R relee'].filter(Boolean).map((t) => String(t).replace(/ /g, '\u00a0')).join(' · ')}
               </p>
             )}
             {!puedeAplicar && <p className={`mr-auto text-xs ${SECUNDARIO}`}>{COPY_NO_APLICAR}</p>}

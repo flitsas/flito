@@ -2143,7 +2143,7 @@ test.describe('Bug #15217 · la fila de un pendiente se resuelve sola', () => {
     await expect(filaDe(page, 'impuesto_dic_12.pdf').getByLabel(/^Placa o ID FLIT/)).toHaveValue('JWK780');
   });
 
-  for (const [ancho, alto] of [[390, 844], [768, 1024], [1024, 768]] as const) {
+  for (const [ancho, alto] of [[390, 844], [768, 1024], [1024, 768], [1280, 800]] as const) {
     test(`a ${ancho} px: sin desborde, el encabezado de carga ocupa la fila entera, la fila se resuelve y axe sin fallas graves`, async ({ page }) => {
       await page.setViewportSize({ width: ancho, height: alto });
       await simularCola(page);
@@ -2154,6 +2154,7 @@ test.describe('Bug #15217 · la fila de un pendiente se resuelve sola', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       const anchos = await page.locator('.kit-tabla-flit').evaluate((t) => [t.clientWidth, t.querySelector('th[scope="rowgroup"]')!.closest('tr')!.getBoundingClientRect().width]);
       expect(anchos[0] - anchos[1]).toBeLessThanOrEqual(4);
+      expect(await page.locator('.kit-tabla-flit').evaluate((t) => Math.max(...[t, ...t.children].map((e) => e.scrollWidth - e.clientWidth))), 'la tabla cabe sin desplazarla').toBeLessThanOrEqual(0);
       esperarSinViolacionesGraves(await correrAxe(page), `cola con pendientes a ${ancho} px`);
     });
   }
@@ -2193,6 +2194,7 @@ test.describe('Bug #15217 · Revisar uno tras otro', () => {
     await expect(d).toContainText('Segunda lectura:JWK 780');
     await page.keyboard.press('Alt+s');
     await expect(d).toHaveAccessibleName(/recibo_dic_17\.pdf/);
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
     await page.keyboard.press('Enter');
     // Sin sello: el foco va al motivo; con él, Enter aplica.
     await expect(d).toHaveAccessibleName(/liquidacion_KDL612\.pdf/);
@@ -2203,9 +2205,11 @@ test.describe('Bug #15217 · Revisar uno tras otro', () => {
     // RFP840 espera a su trámite: no se revisa.
     await expect(d).toHaveAccessibleName(/TRM905\.pdf/);
     expect(s.cuerpos.aplicar.at(-1)).toMatchObject({ motivo: 'El pago se hizo en el banco' });
+    await expect(combobox(d)).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(combobox(d)).toHaveValue('FLIT-20512 · TRM905');
+    await expect(d.getByRole('button', { name: 'Aplicar y seguir' })).toBeFocused();
     await page.keyboard.press('Enter');
     // Solo quedan los dos saltados: termina y lo dice.
     await expect(d).toHaveCount(0);
@@ -2261,6 +2265,8 @@ test.describe('Bug #15217 · Revisar uno tras otro', () => {
     await d.getByRole('button', { name: 'Está repetido' }).click();
     await d.getByRole('button', { name: 'Descartar', exact: true }).click();
     await expect(d).toHaveAccessibleName(/foto_recibo_03\.jpg/);
+    await expect(combobox(d)).toBeFocused();
+    await expect(combobox(d)).toBeInViewport({ ratio: 1 }); // el pie fijo no tapa lo enfocado
     expect(s.cuerpos.descartar).toEqual([{ motivo: 'Está repetido' }]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await page.keyboard.press('Escape');
