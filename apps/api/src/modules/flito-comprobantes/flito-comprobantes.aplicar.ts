@@ -47,11 +47,11 @@ import { createHash } from 'node:crypto';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  CAMPOS_COMPROBANTE, CodigoErrorComprobante, CONCEPTOS_COSTO, ConceptoCosto, CruceComprobante, EstadoComprobante, MotivoPendienteComprobante,
-  TipoSoporte, type CampoExtraido, type ComprobanteDetalleDto, type DescuentoBolsaDto, type ExtraccionComprobante,
+  aPesos, cambiaDatoSeguro, CampoComprobante, CAMPOS_COMPROBANTE, causasDeMotivo, CodigoErrorComprobante, CONCEPTOS_COSTO, ConceptoCosto,
+  CruceComprobante, EstadoComprobante, MotivoPendienteComprobante, TipoSoporte, type CampoExtraido, type CausaMotivo, type ComprobanteDetalleDto, type DescuentoBolsaDto, type ExtraccionComprobante,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoComprobantes, flitoDerechosTramite, flitoImpuestos, flitoSoportes, flitoTramites } from '../../db/schema.js';
+import { flitoComprobantes, flitoDerechosTramite, flitoImpuestos, flitoSoportes, flitoTramites, vehicles } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import { getEntityDocumentStream, uploadEntityDocument } from '../../services/storage.js';
 import { nombrePagina, recortarPaginas } from '../../shared/pdf/separar-paginas.js';
@@ -59,7 +59,9 @@ import { confirmar } from '../flito-revisiones/flito-revisiones.service.js';
 import {
   asignacionPreviaDe, bloquearTramite, bloquearTramiteVivo, fijarDesdeComprobante, tipoActivoDe, TramiteNoEncontradoError, type Ejecutor, type TipoCatalogo, type Tx,
 } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
-import { columnasDeLectura, ComprobanteError, detalle, type ComprobanteCtx } from './flito-comprobantes.service.js';
+import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { exigirMotivo, lecturaSeguraDe, type FilaLeida } from './flito-comprobantes.motivo.js';
+import { camposDe, columnasDeLectura, ComprobanteError, detalle, type ComprobanteCtx } from './flito-comprobantes.service.js';
 import {
   asegurarAltaImpuesto, comprobarDestinoPago, pagarEnTx, pagarTrasCommit, tieneDueno,
   type DestinoPago, type PagoArgs,
@@ -84,8 +86,8 @@ export const CARPETA_APLICADOS = `${CARPETA_COMPROBANTES}/tramites`;
 
 /**
  * `POST /:id/aplicar` (AC7). Un solo `tramiteId` (D11: el esquema no admite lista). SIN
- * `aceptarDiferencia` (ficha UX §7.7: el panel no conoce la tarifa antes de aplicar). El refine de
- * «trámite ≠ candidato sugerido ⇒ motivo» necesita la fila y vive en `aplicar`, no aquí.
+ * `aceptarDiferencia` (ficha UX §7.7: el panel no conoce la tarifa antes de aplicar). Cuándo hace falta
+ * `motivo` depende de lo leído (Bug #15217) y lo decide `exigirMotivo` en `aplicar`, no aquí.
  */
 export const aplicarSchema = z.object({
   tramiteId: z.string().guid(),
@@ -95,8 +97,7 @@ export const aplicarSchema = z.object({
   motivo: z.string().trim().min(5).max(500).optional(),
   /** Bug #12913: el tipo de servicio adicional que paga. Obligatorio en el pago SA; prohibido en el resto. */
   servicioTipoId: z.string().guid().optional(),
-}).refine((b) => Object.keys(b.campos).length === 0 || !!b.motivo, { message: 'Confirmar campos exige motivo', path: ['motivo'] })
-  .refine((b) => !esPagoSa(b) || !!b.servicioTipoId, { message: 'Aplicar un pago de servicios adicionales exige elegir el servicio', path: ['servicioTipoId'] })
+}).refine((b) => !esPagoSa(b) || !!b.servicioTipoId, { message: 'Aplicar un pago de servicios adicionales exige elegir el servicio', path: ['servicioTipoId'] })
   .refine((b) => esPagoSa(b) || b.servicioTipoId === undefined, { message: 'El servicio solo se elige al aplicar un pago de servicios adicionales', path: ['servicioTipoId'] });
 
 /** ¿Es el pago de servicios adicionales (el único caso que lleva `servicioTipoId`)? */
@@ -145,6 +146,8 @@ export interface AplicacionPreparada {
   respuesta(): Promise<ComprobanteDetalleDto>;
   /** Bug #15068: lo que la bolsa descontó en `enTx` (null antes de `enTx`, o con el corte apagado). */
   descuentoBolsa(): DescuentoBolsaDto | null;
+  /** Bug #15217: por qué hizo falta motivo, para la auditoría. */
+  causas: readonly CausaMotivo[];
 }
 
 // ─────────────────────────── Errores ─────────────────────────────────────────
@@ -174,6 +177,29 @@ export function repartirCampos(campos: Record<string, string>): { universales: R
     else throw datosInvalidos(`Campo desconocido: ${k}`);
   }
   return { universales, destino };
+}
+
+/**
+ * «95.000» → «95000»: `confirmar` guarda el texto tal cual y la columna solo admite un número, así que con el punto de miles
+ * el valor que la persona escribió se perdía. Lo que no es un número se deja como está.
+ */
+function conValorNormal(campos: Record<string, string>): Record<string, string> {
+  const pesos = campos[CampoComprobante.VALOR_TOTAL] === undefined ? null : aPesos(campos[CampoComprobante.VALOR_TOTAL]!.trim());
+  if (pesos === null) return campos;
+  return { ...campos, [CampoComprobante.VALOR_TOTAL]: Number.isInteger(pesos) ? String(pesos) : pesos.toFixed(2) };
+}
+
+/** Bug #15217: las causas de motivo, con lo guardado en la fila y la placa del trámite leída de la base. */
+async function causasDe(ej: Ejecutor, c: FilaLeida, body: AplicarBody, automatico: boolean): Promise<CausaMotivo[]> {
+  const seguro = lecturaSeguraDe(c);
+  let placa: string | null = null;
+  if (seguro.placa && !automatico) {
+    const [t] = await ej.select({ placa: vehicles.plate }).from(flitoTramites)
+      .leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId)).where(eq(flitoTramites.id, body.tramiteId)).limit(1);
+    placa = t?.placa ?? null;
+  }
+  const campos = camposDe(c.extraccion ?? {}, c.extraccionDestino as Record<string, CampoExtraido> | null, umbralPara(null));
+  return causasDeMotivo(seguro, { placa, concepto: body.concepto, esPago: body.esPago, cambiaDato: cambiaDatoSeguro(campos, body.campos) });
 }
 
 // ─────────────────────────── Soporte del destino ─────────────────────────────
@@ -280,7 +306,7 @@ function fechaPagoDe(fechaDocumento: string | null): Date | null {
 
 /**
  * `POST /:id/aplicar` (AC7 de #12629; pagos de #12630; honorarios de #12631). Orden: 404 → 409
- * `ya_resuelto` → 400 (Zod + «trámite ≠ sugerido exige motivo») → pago: guarda del dueño con `db` (409
+ * `ya_resuelto` → 400 (Zod y `motivo_requerido`) → pago: guarda del dueño con `db` (409
  * `ya_pagado` / `destino_no_admite`) o 400 `valor_requerido` del honorario, ANTES de S3 → recorte y
  * subida del hijo (fuera de la tx) → tx: `FOR UPDATE` sobre el comprobante (sigue pendiente, o 409),
  * `FOR UPDATE` sobre el trámite, guarda del dueño otra vez bajo el bloqueo (o 409 `tramite_liquidado`
@@ -289,6 +315,13 @@ function fechaPagoDe(fechaDocumento: string | null): Date | null {
  * carrera se pierde tras subir el hijo, el objeto de S3 queda huérfano (aceptado: la fila no lo referencia).
  */
 export async function aplicar(id: string, cuerpo: unknown, ctx: ComprobanteCtx, opciones: OpcionesAplicar = {}): Promise<ComprobanteDetalleDto> {
+  return (await aplicarConCausas(id, cuerpo, ctx, opciones)).comprobante;
+}
+
+/** `aplicar`, y además por qué hizo falta motivo (la ruta lo audita). */
+export async function aplicarConCausas(
+  id: string, cuerpo: unknown, ctx: ComprobanteCtx, opciones: OpcionesAplicar = {},
+): Promise<{ comprobante: ComprobanteDetalleDto; causas: readonly CausaMotivo[] }> {
   const plan = await prepararAplicacion(id, cuerpo, ctx, opciones);
   try {
     await db.transaction(async (tx) => { await plan.enTx(tx); });
@@ -296,7 +329,7 @@ export async function aplicar(id: string, cuerpo: unknown, ctx: ComprobanteCtx, 
     throw await plan.traducirError(e);
   }
   await plan.trasCommit();
-  return plan.respuesta();
+  return { comprobante: await plan.respuesta(), causas: plan.causas };
 }
 
 /** Las guardas y la subida a S3 de `aplicar`; devuelve lo que falta por hacer dentro y después de la tx. */
@@ -306,7 +339,8 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
   const [c] = await ej.select({
     id: flitoComprobantes.id, estado: flitoComprobantes.estado, soporteId: flitoComprobantes.soporteId, paginas: flitoComprobantes.paginas,
     tramiteId: flitoComprobantes.tramiteId, cruce: flitoComprobantes.cruce, tipoDocumento: flitoComprobantes.tipoDocumento,
-    extraccion: flitoComprobantes.extraccion, extraccionDestino: flitoComprobantes.extraccionDestino,
+    extraccion: flitoComprobantes.extraccion, extraccionDestino: flitoComprobantes.extraccionDestino, evidencia: flitoComprobantes.evidencia,
+    concepto: flitoComprobantes.concepto, esPago: flitoComprobantes.esPago,
   }).from(flitoComprobantes).where(eq(flitoComprobantes.id, id)).limit(1);
   if (!c) throw noEncontrado();
   if (c.estado !== EstadoComprobante.PENDIENTE) throw yaResuelto();
@@ -315,14 +349,15 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
   if (!parsed.success) throw datosInvalidos(parsed.error.issues[0]?.message ?? 'Cuerpo inválido');
   const body = parsed.data;
   const esSugerido = c.tramiteId !== null && body.tramiteId === c.tramiteId;
-  if (!esSugerido && !body.motivo) throw datosInvalidos('Asociar a un trámite distinto del sugerido exige motivo');
   const { universales, destino } = repartirCampos(body.campos);
+  const causas = await causasDe(ej, c, body, automatico);
+  exigirMotivo(causas, body.motivo, automatico);
 
   // Los campos que la persona escribió pasan a confianza 1 con su firma; los demás conservan la suya.
-  const extraccion = confirmar(c.extraccion as Extraccion, universales, ctx.userId) as ExtraccionComprobante;
+  const extraccion = confirmar(c.extraccion as Extraccion, conValorNormal(universales), ctx.userId) as ExtraccionComprobante;
   const extraccionDestinoBase = (c.extraccionDestino as Record<string, CampoExtraido> | null) ?? null;
   const extraccionDestino = extraccionDestinoBase || Object.keys(destino).length
-    ? (confirmar((extraccionDestinoBase ?? {}) as Extraccion, destino, ctx.userId) as Record<string, CampoExtraido>)
+    ? (confirmar((extraccionDestinoBase ?? {}) as Extraccion, conValorNormal(destino), ctx.userId) as Record<string, CampoExtraido>)
     : null;
   const lecturaBase = columnasDeLectura({ extraccion, extraccionDestino: extraccionDestino as never, tipoDestino: null });
   const lectura = opciones.valor ? { ...lecturaBase, valor: opciones.valor } : lecturaBase;
@@ -360,6 +395,7 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
     // D11: el aviso de saldo negativo viaja en la respuesta (null con el corte apagado: el campo no aparece).
     respuesta: async () => (bolsa ? { ...await detalle(id), bolsa } : detalle(id)),
     descuentoBolsa: () => bolsa,
+    causas,
   };
 
   /** HU #13902: después de cerrar la fila, en la MISMA tx (locks: comprobante → trámite → bolsa compañía). */
