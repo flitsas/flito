@@ -102,13 +102,16 @@ describe('0198 — análisis estático', () => {
     const INDICES_HOY = [...INDICES.filter((i) => i !== 'idx_flito_comprobantes_valor_documental'),
       'idx_flito_comprobantes_valor_documental_td_lg', 'idx_flito_comprobantes_valor_documental_sa',
       // Épica #14783 (ADR-0052): la 0326 añade el índice de `soporte_aplicado_id` (los cambios de soporte lo buscan).
-      'idx_flito_comprobantes_soporte_aplicado'];
+      'idx_flito_comprobantes_soporte_aplicado',
+      // Bug #15217: la 0393 añade la cola del reintento.
+      'idx_flito_comprobantes_reintento'];
     expect(cfg.indexes.map((i) => i.config.name).sort()).toEqual(INDICES_HOY.sort());
     expect(cfg.indexes.find((i) => i.config.name === 'idx_flito_comprobantes_valor_documental_td_lg')!.config.unique).toBe(true);
     // HU #13903: + `flito_comprobantes_sa_previo_chk` de la 0251 (estado previo de la puente de SA, AC11).
     // Épica #15147 (ADR-0066): la 0378 añade `flito_comprobantes_origen_chk` y `flito_comprobantes_correo_chk` (origen de la carga).
+    // Bug #15217: la 0393 añade `flito_comprobantes_auto_estado_chk`.
     expect(cfg.checks.map((c) => c.name).sort()).toEqual([...CHECKS, 'flito_comprobantes_servicio_tipo_chk', 'flito_comprobantes_sa_previo_chk',
-      'flito_comprobantes_origen_chk', 'flito_comprobantes_correo_chk'].sort());
+      'flito_comprobantes_origen_chk', 'flito_comprobantes_correo_chk', 'flito_comprobantes_auto_estado_chk'].sort());
     const fks = cfg.foreignKeys.map((fk) => {
       const r = fk.reference();
       return { col: r.columns[0]!.name, tabla: r.foreignTable[Symbol.for('drizzle:Name') as unknown as keyof typeof r.foreignTable] as unknown as string, onDelete: fk.onDelete };
