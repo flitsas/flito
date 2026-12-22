@@ -61,6 +61,6 @@ export async function conOtroRecibo(ids: readonly string[]): Promise<Set<string>
     where ${ES_RECIBO_PENDIENTE} and ${C.concepto} is not null and k.llave is not null`;
   const filas = await db.select({ id: sql<string>`x.id` }).from(sql`(with recibos as materialized (${llaves})
     select distinct uno.id from recibos uno join recibos otro on otro.concepto = uno.concepto and otro.llave = uno.llave and otro.id <> uno.id
-    where uno.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})) as x`);
+    where uno.id = any(${sql.param([...ids])}::uuid[])) as x`);
   return new Set(filas.map((f) => f.id));
 }

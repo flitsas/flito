@@ -16,7 +16,6 @@ process.env.TZ = 'UTC';
 //   · (6) esPago=false escribiendo `valor` → «valor NULL» cae.
 //   · AC6-M `descartado = true` siempre → «consolidado compartido: el soporte NO se libera» cae.
 //   · AC7-M `esPago: true` de un HONORARIO sin valor leído aplicando en vez de 400 → «400 valor_requerido» cae (HU #12631).
-//   · AC7-M2 aceptar `tramiteId ≠ sugerido` sin motivo → «400 datos_invalidos» cae.
 //   · AC9-M quitar `esUuid` → «id = 'abc' → 404» recibe 500 (fallback) y cae.
 //   · AC9-M2 `motivo: z.string()` → «motivo fuera de catálogo → 400» cae.
 //   · AC9-M3 quitar el limitador o ponerlo detrás de multer → «orden de la pila de POST /» cae.
@@ -132,16 +131,18 @@ const RECORTE = Buffer.from('%PDF-1.4\n%solo-p2\n');
 
 const campo = (valor: string | null, confianza: number) => ({ valor, confianza, confiable: confianza >= 0.85 });
 const extraccion = () => ({
-  [CampoComprobante.TIPO_DOCUMENTO]: campo('documento_no_pago', 0.95), [CampoComprobante.ES_COMPROBANTE_PAGO]: campo('false', 0.95),
+  [CampoComprobante.TIPO_DOCUMENTO]: campo('documento_no_pago', 0.95), [CampoComprobante.ES_COMPROBANTE_PAGO]: campo('false', 0.5),
   [CampoComprobante.CONCEPTO]: campo('soat', 0.95), [CampoComprobante.PLACA]: campo('ABC123', 0.9), [CampoComprobante.VIN]: campo(null, 0),
   [CampoComprobante.ID_FLIT]: campo('FLIT-ABC001', 0.7), [CampoComprobante.VALOR_TOTAL]: campo('350000', 0.5),
   [CampoComprobante.FECHA_PAGO]: campo('2026-09-10', 0.95), [CampoComprobante.NUMERO_DOCUMENTO]: campo('POL-1', 0.5), [CampoComprobante.EMISOR]: campo('Sura', 0.9),
 });
 
+/** Bug #15217: el sello se vio. Cuándo hace falta motivo se prueba en `flito-comprobantes.motivo.test.ts`. */
+const PAGO_VISTO = { v: 1, placas: { claude: null, local: null, nombre: null }, claudeInconsistente: false, local: { estado: 'corrida', formato: null, valor: null, valorVerificado: false, esPago: true } };
 /** La fila que `aplicar`/`descartar` leen primero. */
 const cabecera = (over: Record<string, unknown> = {}) => ({
   id: ID, estado: 'pendiente', soporteId: 'sop-1', paginas: null, tramiteId: T1, cruce: 'placa', tipoDocumento: 'documento_no_pago',
-  extraccion: extraccion(), extraccionDestino: { numeroPoliza: campo('POL-1', 0.6) }, ...over,
+  extraccion: extraccion(), extraccionDestino: { numeroPoliza: campo('POL-1', 0.6) }, evidencia: PAGO_VISTO, ...over,
 });
 const soporte = { id: 'sop-1', storageKey: 'flito/comprobantes/lote/x.pdf', nombreArchivo: 'lote.pdf', contentType: 'application/pdf' };
 const tramite = (over: Record<string, unknown> = {}) => ({ id: T1, idFlit: 'FLIT-ABC001', soatId: 'soat-1', ...over });
@@ -299,7 +300,7 @@ describe('AC6 — POST /:id/descartar', () => {
 // ═════════════════ AC7 · aplicar (esqueleto) ═══════════════════════════════════════════════════
 
 describe('AC7 — aplicarSchema y repartirCampos', () => {
-  it('tramiteId uuid, concepto del catálogo, esPago boolean, campos ≤ 200 (default {}), motivo 5..500; campos ⇒ motivo; SIN aceptarDiferencia; un solo tramiteId (D11)', () => {
+  it('tramiteId uuid, concepto del catálogo, esPago boolean, campos ≤ 200 (default {}), motivo 5..500; SIN aceptarDiferencia; un solo tramiteId (D11)', () => {
     const ok = aplicarSchema.safeParse({ tramiteId: T1, concepto: 'soat', esPago: false });
     expect(ok.success).toBe(true);
     expect(ok.success && ok.data.campos).toEqual({});
@@ -308,11 +309,10 @@ describe('AC7 — aplicarSchema y repartirCampos', () => {
     expect(aplicarSchema.safeParse({ tramiteId: T1, concepto: 'gmf', esPago: false }).success).toBe(false);
     expect(aplicarSchema.safeParse({ tramiteId: T1, concepto: 'soat', esPago: 'no' }).success).toBe(false);
     expect(aplicarSchema.safeParse({ tramiteId: T1, concepto: 'soat', esPago: false, campos: { placa: 'x'.repeat(201) }, motivo: 'corrijo la placa' }).success).toBe(false);
-    const sinMotivo = aplicarSchema.safeParse({ tramiteId: T1, concepto: 'soat', esPago: false, campos: { placa: 'ABC124' } });
-    expect(sinMotivo.success).toBe(false);
-    expect(!sinMotivo.success && sinMotivo.error.issues[0]!.path).toEqual(['motivo']);
+    // Bug #15217: corregir un campo no exige motivo por sí solo; depende de lo que se leyó y lo decide `exigirMotivo`.
+    expect(aplicarSchema.safeParse({ tramiteId: T1, concepto: 'soat', esPago: false, campos: { placa: 'ABC124' } }).success).toBe(true);
     expect(aplicarSchema.safeParse({ tramiteId: T1, concepto: 'soat', esPago: false, motivo: 'abcd' }).success).toBe(false);
-    // Bug #12913: tres refines encadenados (motivo, servicioTipoId obligatorio, servicioTipoId prohibido) → se desenvuelven hasta el objeto.
+    // Bug #12913: dos refines encadenados (servicioTipoId obligatorio, servicioTipoId prohibido) → se desenvuelven hasta el objeto.
     let base: { _def: { schema?: unknown; shape?: unknown } } = aplicarSchema as never;
     while (base._def.schema) base = base._def.schema as never;
     const shape = (base as unknown as { shape: Record<string, unknown> }).shape;
@@ -361,15 +361,18 @@ describe('AC7 — POST /:id/aplicar', () => {
     const r400 = await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send({ nada: true });
     expect(r400.status).toBe(400);
     expect(r400.body.codigo).toBe('datos_invalidos');
-    // AC7-M2: trámite distinto del sugerido sin motivo → 400 (cruce manual exige motivo).
-    kdb.when.selectOnce(T_COMP, [cabecera()]);
-    const rManual = await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(body({ tramiteId: T2 }));
-    expect(rManual.status).toBe(400);
-    expect(rManual.body.codigo).toBe('datos_invalidos');
     expect(kdb.transaction).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
     expect(espia.updates).toEqual([]);
     expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('Bug #15217 — un trámite distinto del sugerido, sin contradecir lo leído, se aplica sin motivo y queda como cruce manual', async () => {
+    const app = await buildApp();
+    armarAplicar({ tramiteId: T2 });
+    const res = await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(body());
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(espia.updatesEn(T_COMP)[0]!.datos).toMatchObject({ estado: 'aplicado', tramiteId: T1, cruce: 'manual', aplicadoMotivo: null });
   });
 
   it('AC7-M (HU #12631 AC2): esPago=true de un HONORARIO (tramite_digital / logistica / servicios_adicionales) SIN valorTotal leído → 400 valor_requerido sin tx, sin S3, sin escribir; ya no existe el 409 provisional', async () => {

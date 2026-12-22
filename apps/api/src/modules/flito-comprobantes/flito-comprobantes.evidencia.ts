@@ -57,24 +57,33 @@ export function placaEstrictaDeNombre(nombre: string): string | null {
 
 // ─────────────────────────── Reglas ──────────────────────────────────────────
 
+/** Las placas que leyó cada fuente, normalizadas y sin las vacías (con repetidas: son las coincidencias). */
+export const placasDe = (e: EvidenciaLectura): string[] =>
+  [e.placas.claude, e.placas.local, e.placas.nombre].map(normalizarPlaca).filter((p): p is string => p !== null);
+
 /**
  * `placaCandidato` es la del trámite al que se aplicaría (el cruce pudo llegar por ID FLIT o VIN): `null` = el trámite no
  * tiene placa y no puede confirmarse; `undefined` = no hay trámite todavía y solo se comparan las fuentes entre sí.
  */
 export function veredictoPlaca(e: EvidenciaLectura, placaCandidato?: string | null): ResultadoFuentesPlaca {
-  const fuentes = [e.placas.claude, e.placas.local, e.placas.nombre].map(normalizarPlaca).filter((p): p is string => p !== null);
+  const fuentes = placasDe(e);
   if (e.claudeInconsistente || new Set(fuentes).size > 1) return 'contradicen';
   if (fuentes.length < 2) return 'insuficiente';
   if (placaCandidato !== undefined && normalizarPlaca(placaCandidato) !== fuentes[0]) return 'contradicen';
   return 'coinciden';
 }
 
-/** El impuesto se da por pagado solo si alguna lectura vio la constancia de pago y ninguna la niega. */
-export function impuestoConPagoAfirmado(e: EvidenciaLectura, destino: ExtraccionImpuesto | null, umbral: number): boolean {
+/** Qué se sabe del sello de pago de un impuesto. Basta una lectura que lo niegue; `null` = documento anterior a la evidencia. */
+export function selloDe(e: EvidenciaLectura | null, destino: ExtraccionImpuesto | null, umbral: number): 'afirmado' | 'negado' | 'desconocido' {
   const sello: CampoExtraido | undefined = destino?.[CampoImpuesto.SELLO_PAGADO];
-  if (sello?.valor === 'false' || e.local.esPago === false) return false;
-  return e.local.esPago === true || (sello?.valor === 'true' && sello.confiable && sello.confianza >= umbral);
+  if (sello?.valor === 'false' || e?.local.esPago === false) return 'negado';
+  const afirmado = e?.local.esPago === true || (sello?.valor === 'true' && sello.confiable && sello.confianza >= umbral);
+  return afirmado ? 'afirmado' : 'desconocido';
 }
+
+/** El impuesto se da por pagado solo si alguna lectura vio la constancia de pago y ninguna la niega. */
+export const impuestoConPagoAfirmado = (e: EvidenciaLectura, destino: ExtraccionImpuesto | null, umbral: number): boolean =>
+  selloDe(e, destino, umbral) === 'afirmado';
 
 /** El OCR local verificó por dos vías un valor distinto. Con una sola vía no contradice: ahí es quien suele equivocarse. */
 export function valorContradicho(e: EvidenciaLectura, valor: string): boolean {
