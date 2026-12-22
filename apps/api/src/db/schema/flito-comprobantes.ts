@@ -11,10 +11,11 @@
 // Import circular a propósito (mismo patrón que `schema/permisos.ts`): las FK de Drizzle son callbacks
 // perezosos, así que el ciclo ESM resuelve sin problema.
 import {
-  pgTable, uuid, varchar, text, boolean, numeric, date, jsonb, integer, timestamp, index, uniqueIndex, check,
+  pgTable, uuid, varchar, text, boolean, numeric, date, jsonb, integer, smallint, timestamp, index, uniqueIndex, check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { ExtraccionComprobante } from '@operaciones/shared-types';
+import type { EvidenciaLectura } from '../../modules/flito-comprobantes/flito-comprobantes.evidencia.js';
 import { flitoServiciosAdicionalesTipos, flitoSoportes, flitoTramites, users } from '../schema.js';
 
 export const flitoComprobantes = pgTable('flito_comprobantes', {
@@ -58,6 +59,8 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
   extraccion: jsonb('extraccion').$type<ExtraccionComprobante>().notNull(),
   /** La lectura del extractor especializado (forma `ExtraccionSoat`/`ExtraccionImpuesto`/`ExtraccionDerechoTramite`), si la hubo. */
   extraccionDestino: jsonb('extraccion_destino'),
+  /** Bug #15217 (0393): las fuentes con que se contrastó la lectura. Repite la placa: NUNCA en listados ni logs. NULL = fila anterior. */
+  evidencia: jsonb('evidencia').$type<EvidenciaLectura>(),
   /** Valor leído/confirmado. COPIA para soat/impuesto/derecho; VERDAD para los tres honorarios. */
   valor: numeric('valor', { precision: 14, scale: 2 }),
   fechaDocumento: date('fecha_documento'),
@@ -85,6 +88,16 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
   origenCarga: varchar('origen_carga', { length: 20 }),
   correoRemitente: varchar('correo_remitente', { length: 320 }),
   correoAsunto: varchar('correo_asunto', { length: 500 }),
+  /**
+   * Bug #15217 (0393): si el sistema puede volver a intentarlo solo. 'habilitado' lo pone la carga; 'bloqueado', desaplicar
+   * (nunca más se aplica solo). NULL = anterior a la 0393: queda fuera del reintento. Sin DEFAULT a propósito.
+   */
+  autoEstado: varchar('auto_estado', { length: 12 }).$type<'habilitado' | 'bloqueado'>(),
+  autoEvaluadoEn: timestamp('auto_evaluado_en', { withTimezone: true }),
+  /** Rechazos de negocio al aplicarlo solo; al tercero se deja de intentar. Un fallo interno (almacenamiento, base, red) no suma. */
+  autoFallos: smallint('auto_fallos').notNull().default(0),
+  /** Fallos internos SEGUIDOS: no sacan la fila del reintento, solo la espacian a uno cada 24 h desde el tercero. */
+  autoFallosInternos: smallint('auto_fallos_internos').notNull().default(0),
   aplicadoAutomaticamente: boolean('aplicado_automaticamente').notNull().default(false),
   aplicadoPorId: integer('aplicado_por_id').references(() => users.id, { onDelete: 'restrict' }),
   aplicadoEn: timestamp('aplicado_en', { withTimezone: true }),
@@ -107,6 +120,9 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
   /** Épica #14783 (0326): el `NOT EXISTS … soporte_aplicado_id = sp.id` del predicado de conciliación. */
   soporteAplicadoIdx: index('idx_flito_comprobantes_soporte_aplicado').on(t.soporteAplicadoId)
     .where(sql`${t.soporteAplicadoId} IS NOT NULL`),
+  /** Bug #15217 (0393): la cola del reintento, rotada por última evaluación. */
+  reintentoIdx: index('idx_flito_comprobantes_reintento').on(sql`${t.autoEvaluadoEn} NULLS FIRST`, t.createdAt)
+    .where(sql`${t.estado} = 'pendiente' AND ${t.autoEstado} = 'habilitado'`),
   /**
    * D2: UNA verdad documental viva por (trámite, concepto) en trámite digital y logística. SOAT/
    * impuesto/derecho no entran: su verdad es la columna del destino (puede haber complementos).
@@ -151,6 +167,8 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
     sql`${t.origenCarga} IS NULL OR ${t.origenCarga} IN ('manual', 'correo')`),
   correoChk: check('flito_comprobantes_correo_chk',
     sql`${t.origenCarga} IS NOT DISTINCT FROM 'correo' OR (${t.correoRemitente} IS NULL AND ${t.correoAsunto} IS NULL)`),
+  autoEstadoChk: check('flito_comprobantes_auto_estado_chk',
+    sql`${t.autoEstado} IS NULL OR ${t.autoEstado} IN ('habilitado', 'bloqueado')`),
   paginasChk: check('flito_comprobantes_paginas_chk',
     sql`${t.paginas} IS NULL OR jsonb_typeof(${t.paginas}) = 'array'`),
 }));

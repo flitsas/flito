@@ -234,6 +234,8 @@
   .kit-tabla-flit[data-modo-kit="tarjetas-auto"] tbody > tr[data-marcada] { background: var(--kit-hover); }
   /* Fila de una sola celda que abarca toda la tabla (vacío, detalle expandido): ancho completo de la rejilla. */
   .kit-tabla-flit[data-modo-kit="tarjetas-auto"] tbody > tr:has(> td:only-child[colspan]) { grid-column: 1 / -1; }
+  /* Encabezado de grupo (Bug #15217): lo mismo cuando la celda única es un `th` de grupo. */
+  .kit-tabla-flit[data-modo-kit="tarjetas-auto"] tbody > tr:has(> th[scope="rowgroup"]:only-child) { grid-column: 1 / -1; }
   /* Cada celda es una fila «rótulo | valor» en rejilla: rótulo a ancho fijo a la izquierda y valor en `minmax(0,1fr)`
      a la derecha. Antes era flex en fila: una celda con varios bloques (id, tipo, etiqueta en «Trámite») ponía cada
      bloque como columna de la misma fila y los aplastaba hasta partir el texto letra por letra. En rejilla los hijos

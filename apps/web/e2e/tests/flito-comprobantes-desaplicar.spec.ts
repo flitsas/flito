@@ -340,7 +340,7 @@ test.describe('HU #13904 · AC6 — aviso de saldo negativo solo con la respuest
       body: JSON.stringify({ resultado: 'aplicado', comprobante: { ...detalle(), bolsa: { movimientos: [], omitidos: [], alertas: [{ bolsaId: BOLSA_ID, bolsaNombre: '', alcance: 'cliente', saldoResultante: -5000 }] } } }),
     }));
     await page.goto('/flito/comprobantes');
-    await page.getByRole('button', { name: 'Asociar recibo.pdf' }).click();
+    await page.getByRole('button', { name: 'Ver recibo.pdf' }).click();
     const dialog = page.getByRole('dialog', { name: /^Comprobante · / });
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     await expect(dialog).toHaveCount(0);

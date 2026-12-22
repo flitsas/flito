@@ -56,6 +56,7 @@ export async function runAnthropicHealthCheckOnce(): Promise<AnthropicHealthRepo
     { key: 'haiku', id: env.ANTHROPIC_MODEL_HAIKU },
     { key: 'sonnet', id: env.ANTHROPIC_MODEL_SONNET },
     { key: 'drflit', id: env.ANTHROPIC_MODEL_DRFLIT },
+    { key: 'comprobantes', id: env.ANTHROPIC_MODEL_COMPROBANTES },
   ];
   const models = candidatos.filter((m, i) => Boolean(m.id) && candidatos.findIndex((o) => o.id === m.id) === i);
 

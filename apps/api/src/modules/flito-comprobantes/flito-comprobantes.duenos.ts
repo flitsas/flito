@@ -136,16 +136,16 @@ async function altaImpuestoSinFila(lector: Lector, tramiteId: string, tipoSoport
     .innerJoin(organismosTransitoConfig, eq(flitoTramites.organismoCodigo, organismosTransitoConfig.codigo))
     .where(eq(flitoTramites.id, tramiteId)).limit(1);
   if (!t?.organismoCodigo || t.companiaId == null || t.vehiculoId == null) {
-    throw noAdmite('Ese trámite no tiene un impuesto que atar', false);
+    throw noAdmite('Ese trámite no tiene un impuesto que atar', true);
   }
   const modalidad = await modalidadVigente(t.organismoCodigo, lector);
   // Misma regla que el sync: solo hay fila cuando FLITO gestiona. Si gestiona y no hay fila → error.
   if (flitoGestionaImpuesto(Boolean(t.impuestosAutogestionable), modalidad)) {
-    throw noAdmite('Ese trámite no tiene un impuesto que atar', false);
+    throw noAdmite('Ese trámite no tiene un impuesto que atar', true);
   }
   // Solo usa `select`; el lector de la guarda (db o tx) basta.
   if (await impuestoBloqueantePorVehiculo(lector as never, t.vehiculoId, anioGravableEnCurso(), tramiteId)) {
-    throw noAdmite('Otro trámite de este vehículo ya tiene el impuesto del año', false);
+    throw noAdmite('Otro trámite de este vehículo ya tiene el impuesto del año', true);
   }
   // Candidato en memoria (como registro manual): `candidatoPorImpuestoId` lee con `db`, no vería el insert de la tx.
   const impuestoId = randomUUID();

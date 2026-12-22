@@ -74,6 +74,7 @@ const TRAMITE = '5a3c4c2e-0f9b-4e6e-9a1d-2c3b4a5d6e7f';
 const candidato = () => ({
   tramiteId: TRAMITE, idFlit: 'FLIT-ARHZZ1', placa: 'ABC123', vin: null, tipoTramite: 'MATRICULA', empresa: 'Acme', flitEstado: 'Aprobado',
   soatId: 'soat-1', soatEstado: 'solicitado', impuestoEstado: null, derechoId: null, liquidacionId: null,
+  impuestosAutogestionable: true, organismoCodigo: '11001', organismoAutogestiona: false,
   docTramiteDigital: false, docLogistica: false, docServiciosAdicionales: false, createdAt: new Date('2026-09-01T00:00:00Z'),
 });
 const LOTE = '9c1d4d5e-3b7a-4c2e-9f0a-1b2c3d4e5f60';
@@ -579,6 +580,49 @@ describe('HU #12632 — auto-aplicación con COMPROBANTES_AUTO_APLICAR', () => {
 });
 
 // ═════════════════ Épica #15147 (ADR-0066 D3) · meta de origen «correo» ═══════════════════════════
+describe('Bug #15217 — evidencia, reintento y segunda fuente en la carga', () => {
+  const evidencia = (over: Record<string, unknown> = {}) => ({
+    v: 1, placas: { claude: 'ABC123', local: null, nombre: 'ABC123' }, claudeInconsistente: false,
+    local: { estado: 'innecesaria', formato: null, valor: null, valorVerificado: false, esPago: null }, ...over,
+  });
+  const lecturaDerecho = (e: unknown) => ({
+    ...lecturaCompleta({ [CampoComprobante.TIPO_DOCUMENTO]: campo('recibo_derecho', 0.95), [CampoComprobante.CONCEPTO]: campo('derecho', 0.95) }),
+    tipoDestino: 'recibo_derecho' as const, extraccionDestino: { placa: campo('ABC123', 0.95), valorTotal: campo('350000', 0.95) },
+    evidencia: e, claudeFallo: false,
+  });
+
+  it('el INSERT lleva la evidencia y `habilitado`; sin lectura (OCR caído), evidencia NULL y también `habilitado`', async () => {
+    leerMock.mockResolvedValueOnce(lecturaDerecho(evidencia())).mockRejectedValueOnce(new OcrNoDisponibleError(503, 'caído'));
+    await cargarLote([archivo('ABC123.pdf', PDF), archivo('b.pdf', PDF_B)], LOTE, CTX);
+    const [conLectura, sinLectura] = espia.insertsEn(T_COMP);
+    expect(conLectura!.datos).toMatchObject({ evidencia: evidencia(), autoEstado: 'habilitado' });
+    expect(sinLectura!.datos).toMatchObject({ evidencia: null, autoEstado: 'habilitado' });
+  });
+
+  it('recibo de derecho con dos fuentes de placa → termina aplicado; con una sola → pendiente', async () => {
+    leerMock.mockResolvedValueOnce(lecturaDerecho(evidencia()))
+      .mockResolvedValueOnce(lecturaDerecho(evidencia({ placas: { claude: 'ABC123', local: null, nombre: null } })));
+    aplicarMock.mockResolvedValue({ id: 'c-1', tipoDocumento: 'recibo_derecho', placaLeida: 'ABC123', valor: '350000.00' });
+    const res = await cargarLote([archivo('ABC123.pdf', PDF), archivo('b.pdf', PDF_B)], LOTE, CTX);
+    expect(aplicarMock).toHaveBeenCalledTimes(1);
+    expect(aplicarMock).toHaveBeenCalledWith('c-1', { tramiteId: TRAMITE, concepto: 'derecho', esPago: true, campos: {} }, CTX, { automatico: true });
+    expect(res.aplicados.map((a) => a.archivo)).toEqual(['ABC123.pdf']);
+    expect(res.pendientes.map((p) => p.archivo)).toEqual(['b.pdf']);
+  });
+
+  it('parte con el modelo de Comprobantes; el nombre solo es fuente con un documento; un presupuesto para todo el envío', async () => {
+    particionarMock
+      .mockImplementationOnce(async (a: { buffer: Buffer; nombre: string }) => unico(a.buffer, a.nombre))
+      .mockResolvedValueOnce({ documentos: [sub(PDF_B, 'x - pág 1.pdf', [1]), sub(PDF_B, 'x - pág 2.pdf', [2])], paginasNoLeidas: [], metodo: 'modelo' });
+    await cargarLote([archivo('a.pdf', PDF), archivo('x.pdf', PDF_B)], LOTE, CTX);
+    expect(particionarMock.mock.calls[0]![1]).toEqual({ modelo: env.ANTHROPIC_MODEL_COMPROBANTES, maxTokens: 8000 });
+    const contextos = leerMock.mock.calls.map((l) => l[2] as { nombreEsFuente: boolean; presupuesto: object });
+    expect(contextos.map((x) => x.nombreEsFuente)).toEqual([true, false, false]);
+    expect(new Set(contextos.map((x) => x.presupuesto)).size).toBe(1);
+    expect(contextos[0]!.presupuesto).toEqual({ restanteMs: 60_000 });
+  });
+});
+
 describe('Épica #15147 — cargarLote con meta de origen', () => {
   const META = { origenCarga: 'correo' as const, correoRemitente: 'ana@proveedor.com', correoAsunto: 'Pago de la póliza' };
 

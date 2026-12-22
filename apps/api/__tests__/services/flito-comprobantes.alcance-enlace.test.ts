@@ -100,6 +100,24 @@ describe('Habeas Data (bloqueante de security) — la compañía no recibe nombr
     expect(JSON.stringify(r.body)).not.toMatch(NOMBRES);
   });
 
+  it('Bug #15217: a la compañía ni `otroReciboIgual` ni `reintentoAutomatico`, que lo delataría; sin enlace sí', async () => {
+    const { env } = await import('../../src/config/env.js');
+    const antes = [env.COMPROBANTES_REINTENTO_CRON_ENABLED, env.COMPROBANTES_AUTO_APLICAR] as const;
+    env.COMPROBANTES_REINTENTO_CRON_ENABLED = true; env.COMPROBANTES_AUTO_APLICAR = '1';
+    const pendiente = { ...FILA, estado: 'pendiente', reintentoAutomatico: true };
+    const pedir = async (enlace: string, repetidos: unknown[]) => {
+      h.cap.responder(...(enlace === 'compania' ? [[{ c: C, p: null }]] : []), [{ total: 1 }], [pendiente], repetidos);
+      const r = await request(await app()).get('/api/flito/comprobantes').set('Authorization', await como(enlace, enlace === 'compania' ? undefined : 'admin'));
+      return [r.body.items[0].reintentoAutomatico, r.body.items[0].otroReciboIgual];
+    };
+    try {
+      expect(await pedir('compania', [])).toEqual([false, false]);
+      expect(await pedir('compania', [{ id: ID }])).toEqual([false, false]);
+      expect(await pedir('ninguno', [])).toEqual([true, false]);
+      expect(await pedir('ninguno', [{ id: ID }])).toEqual([false, true]);
+    } finally { [env.COMPROBANTES_REINTENTO_CRON_ENABLED, env.COMPROBANTES_AUTO_APLICAR] = antes; }
+  });
+
   it('compañía: detalle sin esos nombres ni `diferenciaAceptadaPorNombre`', async () => {
     h.cap.responder([{ c: C, p: null }], [FILA], [LECTURA]);
     const r = await request(await app()).get(`/api/flito/comprobantes/${ID}`).set('Authorization', await como('compania'));
