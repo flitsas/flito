@@ -2306,3 +2306,48 @@ test.describe('Bug #15217 · lo que manda el servidor sobre la fila', () => {
     await expect(page.getByText('rate_limit_crudo')).toHaveCount(0);
   });
 });
+
+test.describe('Bug #15217 · el motivo al adjuntar como documentación', () => {
+  /** Mutantes: no pedir nunca motivo en documentación; pedirlo por el sello o por el tipo, que solo valen en un pago. */
+  test('lo piden la placa, el concepto y el dato que contradicen lo seguro; el sello y «no es un pago» no', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const seguro = { placa: 'KDL612', concepto: 'impuesto' as const, esPago: false, sinSello: true, selloNegado: true };
+    const s = await simularCola(page, { filas: [
+      pendiente({ n: 1, nombre: 'liquidacion.pdf', lote: 1, concepto: 'impuesto', valor: 896000, placa: 'KDL612', falta: 'sin_sello', candidatos: [T.sinSello, T.b], seguro, mas: { esPago: false } }),
+    ] });
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Ver liquidacion.pdf' }).click();
+    const d = page.getByRole('dialog');
+    const elegir = async (idFlit: string) => {
+      if (await d.getByRole('button', { name: 'Quitar trámite' }).count()) await d.getByRole('button', { name: 'Quitar trámite' }).click();
+      await combobox(d).focus();
+      await d.getByRole('option', { name: new RegExp(idFlit) }).click();
+    };
+    const pregunta = d.getByLabel(/¿Por qué/);
+    await elegir(T.sinSello.idFlit);
+    await expect(d.getByLabel(/No tiene sello de pago/)).toBeVisible(); // como pago sí
+    await d.getByRole('radio', { name: 'Documentación del trámite' }).check();
+    await expect(pregunta).toHaveCount(0);
+
+    await elegir(T.b.idFlit);
+    await expect(d.getByLabel('Las lecturas coinciden en KDL 612. ¿Por qué usas otra placa?')).toBeVisible();
+    await elegir(T.sinSello.idFlit);
+    await expect(pregunta).toHaveCount(0);
+
+    await d.getByRole('combobox', { name: 'Concepto' }).selectOption('derecho');
+    await expect(d.getByLabel('¿Por qué cambias el concepto leído?')).toBeVisible();
+    await d.getByRole('combobox', { name: 'Concepto' }).selectOption('impuesto');
+    await expect(pregunta).toHaveCount(0);
+
+    await d.getByLabel('Número de documento').fill('7700438');
+    await expect(d.getByLabel('¿Por qué cambias lo leído?')).toBeVisible();
+    await d.getByRole('button', { name: 'Adjuntar', exact: true }).click();
+    await expect(d.getByLabel('¿Por qué cambias lo leído?')).toBeFocused();
+    expect(s.cuerpos.aplicar).toHaveLength(0);
+    await page.keyboard.type('Se leyó mal un dígito');
+    await d.getByRole('button', { name: 'Adjuntar', exact: true }).click();
+    await expect.poll(() => s.cuerpos.aplicar).toEqual([{
+      tramiteId: T.sinSello.tramiteId, concepto: 'impuesto', esPago: false, campos: { numeroDocumento: '7700438' }, motivo: 'Se leyó mal un dígito',
+    }]);
+  });
+});
