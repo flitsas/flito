@@ -23,7 +23,7 @@ import FiltrosPlegables from '../components/flit/FiltrosPlegables';
 import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, MOTIVOS_PENDIENTE_COMPROBANTE,
   ORIGEN_CARGA_COMPROBANTE, TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteDetalleDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
-  type ListaComprobantesDto, type MotivoPendienteComprobante, type OrigenCargaComprobante, type ResultadoMasivoComprobantesDto,
+  type ListaComprobantesDto, type MotivoPendienteComprobante, type OrigenCargaComprobante, type ResultadoCargaComprobantes, type ResultadoMasivoComprobantesDto,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../lib/api';
 import { comprobantesApi } from '../lib/comprobantesApi';
@@ -294,6 +294,7 @@ export default function FlitoComprobantes() {
   };
   /** Un pendiente que dejó de serlo: sale de la vista al momento y la cola se refresca por detrás. */
   const retirar = (c: ComprobanteListaDto, r?: ComprobanteListaDto) => {
+    revision.resuelto(c.id);
     borradores.quitar(c.id);
     setSeleccion((s) => { if (!s.has(c.id)) return s; const n = new Set(s); n.delete(c.id); return n; });
     if (r) estados.current.set(c.id, r.estado);
@@ -317,7 +318,8 @@ export default function FlitoComprobantes() {
 
   // ── «Revisar uno tras otro»: el mismo modal cambia de documento ──
   const quedan = data?.resumen?.ayuda ?? 0;
-  const revision = useRevision({ orden, quedan, pagina: page, listar: (pg) => listar(pg, PAGE_SIZE, 'pendiente'), onPagina: setPage });
+  const filtro = [pill, asociacion, concepto, origen, motivo, chipCarga?.loteId, idFlitOk, placaOk, sinDescuento].join('|');
+  const revision = useRevision({ orden, quedan, filtro, pagina: page, listar: (pg) => listar(pg, PAGE_SIZE, 'pendiente'), onPagina: setPage });
   const ultimoPaso = useRef(0);
 
   const abrir = (c: ComprobanteListaDto, apertura: AperturaDetalle & { aviso?: string; movido?: boolean } = {}) => {
@@ -345,7 +347,7 @@ export default function FlitoComprobantes() {
   };
   const { aplicar, aplicando } = useAplicarFila({
     de: borradores.de, poner: borradores.poner, onAbrir: abrir, onYaResuelto: yaResuelto,
-    onAplicado: (c, r, texto) => { enfocarSiguiente(c, false); revision.resuelto(c.id); resuelto(c, texto, alertasDe(r), r); },
+    onAplicado: (c, r, texto) => { enfocarSiguiente(c, false); resuelto(c, texto, alertasDe(r), r); },
   });
   const releerFila = async (c: ComprobanteListaDto): Promise<string> => {
     const antes = borradores.de(c);
@@ -374,7 +376,6 @@ export default function FlitoComprobantes() {
   const alResuelto = (texto: string, alertas: AlertaSaldoBolsa[] = []) => {
     const c = abierto?.c;
     if (c && abierto?.revision) {
-      revision.resuelto(c.id);
       setToast(''); setAlertasSaldo(alertas);
       retirar(c);
       void pasar(c, Math.max(0, quedan - 1), texto);
@@ -401,8 +402,10 @@ export default function FlitoComprobantes() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const alListo = (loteId: string) => {
+  const alListo = (loteId: string, r: ResultadoCargaComprobantes) => {
     setModalCarga(false);
+    // A la pestaña donde quedó lo de esta carga. Con solo duplicados o fallidos no hay a dónde ir.
+    if (r.pendientes.length > 0) cambiarPill('pendiente'); else if (r.aplicados.length > 0) cambiarPill('aplicado');
     ponerChipCarga(loteId, new Date().toISOString());
     anunciarAlRefrescar.current = true;
     setNonce((n) => n + 1);
@@ -467,7 +470,9 @@ export default function FlitoComprobantes() {
 
   const alResultadoMasivo = (r: ResultadoMasivoComprobantesDto) => {
     // Los omitidos y fallidos quedan seleccionados para reintentar o revisar; el resto sale de la selección.
-    setSeleccion(new Set(r.filas.filter((f) => f.resultado === 'omitido' || f.resultado === 'fallido').map((f) => f.id)));
+    const siguen = new Set(r.filas.filter((f) => f.resultado === 'omitido' || f.resultado === 'fallido').map((f) => f.id));
+    for (const f of r.filas) if (!siguen.has(f.id)) revision.resuelto(f.id);
+    setSeleccion(siguen);
     setAvisoTope('');
     refrescar();
   };
@@ -686,7 +691,7 @@ export default function FlitoComprobantes() {
       {abierto && (
         <DetalleComprobante id={abierto.id} inicial={abierto.inicial} apertura={abierto} onBorrador={(d) => { if (abierto.c) borradores.poner(abierto.c, borradorDesdePanel(d)); }}
           revision={abierto.revision && abierto.c ? {
-            quedan: Math.max(1, quedan), aviso: abierto.revision.aviso, pasando: abierto.revision.pasando,
+            quedan: revision.porRevisar(abierto.id), puedeSaltar: quedan > 1, aviso: abierto.revision.aviso, pasando: abierto.revision.pasando,
             onSaltar: () => { if (abierto.c) { revision.saltar(abierto.id); void pasar(abierto.c, quedan, ''); } },
             onYaResuelto: () => alResuelto('Alguien ya había resuelto el anterior.'),
           } : null}

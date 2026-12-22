@@ -88,7 +88,7 @@ export async function simularCola(page: Page, o: OpcionesCola = {}): Promise<Col
     const cuerpo = () => (req.postDataJSON() ?? {}) as Record<string, unknown>;
     if (!id || id === 'buscar') {
       const f = id ? cuerpo() : Object.fromEntries(url.searchParams);
-      const todas = s.filas.filter((c) => !f.estado || c.estado === f.estado);
+      const todas = s.filas.filter((c) => (!f.estado || c.estado === f.estado) && (!f.loteId || c.loteId === f.loteId));
       const pg = Number(f.page ?? 1);
       const deAyuda = todas.filter((c) => c.resolucion && !c.resolucion.espera).length;
       return json({ items: todas.slice((pg - 1) * tam, pg * tam), total: todas.length, page: pg, pageSize: tam,

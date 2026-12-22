@@ -37,7 +37,7 @@ import {
   ADMISION_LABEL, AYUDA_MOTIVO, CAMPOS_OCULTOS, MOTIVO_MAX, MOTIVO_MIN, aplicarComprobante, chipConfianza, deltaCampos,
   alertasSaldo, descartarComprobante, errorComprobante, esCampoEditable, labelCampo, llaveSugerido, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
-import { MAX_SUGERIDAS, causasDe, preguntaMotivo, toastAplicado, type InicialPanel } from '../../lib/comprobantesResolucion';
+import { ADMISION_TITULO, MAX_SUGERIDAS, causasDe, preguntaMotivo, toastAplicado, type InicialPanel } from '../../lib/comprobantesResolucion';
 import Placa, { formatoPlaca } from '../flit/Placa';
 import StatusChip from '../flit/StatusChip';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
@@ -101,7 +101,10 @@ function candidatoDe(detalle: ComprobanteDetalleDto): CandidatoTramiteDto | null
 
 /** «Revisar uno tras otro». */
 export interface RevisionPanel {
+  /** Los que faltan por ver, contando este. */
   quedan: number;
+  /** Hay otros pendientes, aunque ya se hayan saltado. */
+  puedeSaltar: boolean;
   /** Qué pasó con el anterior; se dice en el pie, no en un toast que tape el siguiente. */
   aviso: string;
   onSaltar: () => void;
@@ -138,10 +141,11 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
 
   const conceptoInicial = (inicial ? inicial.concepto : detalle.concepto) ?? '';
   // Una liquidación de impuesto sin sello se lee como «no es un pago». En la revisión se pregunta, como en la fila: que Enter no la
-  // adjunte sin más. El API manda `sinSello` con cualquier concepto, pero solo dice algo de un impuesto.
-  const impuestoSinSello = conceptoInicial === 'impuesto' && !!detalle.resolucion?.seguro.sinSello;
-  const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial || (revision && impuestoSinSello) ? true : detalle.esPago);
+  // adjunte sin más. El API manda `sinSello` con cualquier concepto, pero solo dice algo de un impuesto. Sin registro del impuesto no
+  // hay pago posible: se queda en lo que se leyó.
   const [tramite, setTramite] = useState<CandidatoTramiteDto | null>(() => (inicial ? detalle.candidatos.find((c) => c.tramiteId === inicial.tramite?.tramiteId) ?? inicial.tramite : candidatoDe(detalle)));
+  const impuestoSinSello = conceptoInicial === 'impuesto' && !!detalle.resolucion?.seguro.sinSello && tramite?.admite?.impuesto !== 'sin_registro';
+  const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial || (revision && impuestoSinSello) ? true : detalle.esPago);
   const [concepto, setConcepto] = useState<ConceptoCosto | ''>(conceptoInicial);
   const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(detalle.campos.map((c) => [c.campo, c.valor ?? ''])));
   const [motivo, setMotivo] = useState(inicial?.motivo ?? '');
@@ -199,7 +203,10 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   useEffect(() => { setCausasApi([]); }, [tramite, concepto, esPago, valores]);
 
   const admision = tramite && concepto ? tramite.admite?.[concepto] : undefined;
-  const avisoYaPagado = esPago === true && concepto !== '' && admision === 'ya_pagado';
+  // Lo que ya se sabe que el API va a rechazar se dice antes de enviar. Con su respuesta a la vista, manda la respuesta.
+  const avisoSinPago = esPago !== true || !concepto || respuesta?.tipo === 'camino' ? null
+    : admision === 'ya_pagado' ? `Ese ${cosaPagada(concepto)} ya está pagado.`
+      : admision === 'sin_registro' ? `${ADMISION_TITULO.sin_registro}. Regístralo en el detalle del trámite o adjunta este documento como documentación.` : null;
   const idFlitElegido = tramite?.idFlit ?? '';
   const pideTipo = esPagoSa(esPago, concepto);
   const faltaTipo = pideTipo && !servicioTipo;
@@ -270,7 +277,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     if (!revision?.atajos) return undefined;
     const alTeclear = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || enviando || descarte) return;
-      if (e.code === 'KeyS' && revision.quedan > 1) { e.preventDefault(); revision.onSaltar(); }
+      if (e.code === 'KeyS' && revision.puedeSaltar) { e.preventDefault(); revision.onSaltar(); }
       if (e.code === 'KeyR' && releer && !releer.leyendo) { e.preventDefault(); releer.onReleer(); }
     };
     window.addEventListener('keydown', alTeclear);
@@ -492,9 +499,9 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           </div>
         )}
 
-        {avisoYaPagado && (
+        {avisoSinPago && (
           <div role="status" aria-live="polite" className={`${CAJA} ${SECUNDARIO}`}>
-            <p>Ese {cosaPagada(concepto as ConceptoCosto)} ya está pagado.</p>
+            <p>{avisoSinPago}</p>
             <GradientButton type="button" variant="secondary" size="sm" onClick={() => { setEsPago(false); setRespuesta(null); }}>Adjuntar como documentación</GradientButton>
           </div>
         )}
@@ -578,7 +585,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
             {revision && (
               <p role="status" className={`m-0 min-w-0 text-xs ${revision.aviso ? 'basis-full' : 'max-sm:hidden sm:flex-1 lg:max-[1360px]:basis-full'}`}>
                 {revision.aviso ? <span className="font-semibold text-[color:var(--kit-verde-texto)]">{revision.aviso}</span>
-                  : ['Enter aplica', revision.quedan > 1 && 'Alt+S salta', releer && 'Alt+R relee'].filter(Boolean).map((t) => String(t).replace(/ /g, '\u00a0')).join(' · ')}
+                  : ['Enter aplica', revision.puedeSaltar && 'Alt+S salta', releer && 'Alt+R relee'].filter(Boolean).map((t) => String(t).replace(/ /g, '\u00a0')).join(' · ')}
               </p>
             )}
             {!puedeAplicar && <p className={`mr-auto text-xs ${SECUNDARIO}`}>{COPY_NO_APLICAR}</p>}
@@ -590,7 +597,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
               <button ref={botonDescartarRef} type="button" className={claseBoton('alerta')} data-variante="alerta" disabled={enviando}
                 onClick={() => setDescarte({ motivo: '', error: null, enviando: false })}>Descartar</button>
             )}
-            {revision && revision.quedan > 1 && <GradientButton type="button" variant="secondary" disabled={enviando} onClick={revision.onSaltar}>Saltar</GradientButton>}
+            {revision?.puedeSaltar && <GradientButton type="button" variant="secondary" disabled={enviando} onClick={revision.onSaltar}>Saltar</GradientButton>}
             {puedeAplicar && !sinCombobox && (
               <GradientButton ref={primariaRef} type="submit" disabled={enviando || faltaTipo}
                 aria-describedby={faltaTipo ? `${id}-razon-aplicar` : undefined}>
