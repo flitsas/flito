@@ -29,13 +29,13 @@ const DESTINO = {
   logistica: null,
 };
 const TIPO = { derecho: 'recibo_derecho', impuesto: 'recibo_impuesto', soat: 'factura_soat', logistica: 'cuenta_cobro' };
-const decidir = (concepto: keyof typeof TIPO, e: unknown, destino: object = {}) => decidirAutoAplicar({
+const decidir = (concepto: keyof typeof TIPO, e: unknown, destino: object = {}, c: object = cruce) => decidirAutoAplicar({
   extraccion: {
     [CampoComprobante.TIPO_DOCUMENTO]: campo(TIPO[concepto]), [CampoComprobante.ES_COMPROBANTE_PAGO]: campo('true'), [CampoComprobante.CONCEPTO]: campo(concepto),
     [CampoComprobante.PLACA]: campo('ABC123'), [CampoComprobante.VALOR_TOTAL]: campo('90000'),
   },
   tipoDestino: null, extraccionDestino: DESTINO[concepto] && { ...DESTINO[concepto], ...destino }, evidencia: e, claudeFallo: false,
-} as never, cruce as never, UMBRAL);
+} as never, c as never, UMBRAL);
 
 beforeEach(() => { env.COMPROBANTES_AUTO_APLICAR = '1'; });
 
@@ -52,6 +52,12 @@ describe.each(['derecho', 'impuesto'] as const)('%s exige dos fuentes', (concept
   it('un valor local distinto con una sola vía no lo frena', () => {
     expect(decidir(concepto, evidencia({ local: { valor: '98000', valorVerificado: false } }))).toHaveProperty('body');
   });
+});
+
+it.each(['no_gestionado', 'sin_registro'])('Bug #15217 — impuesto %s con todo lo demás en regla: no se aplica solo', (impuesto) => {
+  const [candidato] = cruce.candidatos;
+  const sinRegistro = { ...cruce, candidatos: [{ ...candidato, admite: { ...candidato!.admite, impuesto } }] };
+  expect(decidir('impuesto', evidencia(), {}, sinRegistro)).toEqual({ razon: 'destino_no_admite' });
 });
 
 describe('constancia de pago del impuesto', () => {

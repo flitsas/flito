@@ -137,6 +137,36 @@ describe.skipIf(!URL_BASE)('Bug #15217 — resolución de pendientes contra Post
     expect(await resolver(b)).toMatchObject({ falta: 'ya_pagado', espera: false });
   });
 
+  it('impuesto sin registro: la admisión coincide con la guarda de aplicar, y ninguno espera', async () => {
+    const { sql } = conexion;
+    const { comprobarDestinoPago } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.duenos.js');
+    const { db } = await import('../../src/db/client.js');
+    const [gestionado, autogestionado] = (await sql`SELECT codigo FROM organismos_transito_config ORDER BY codigo LIMIT 2`).map((o) => o.codigo as string);
+    await sql`DELETE FROM flito_organismo_vigencias WHERE organismo_codigo IN (${gestionado!}, ${autogestionado!})`;
+    await sql`INSERT INTO flito_organismo_vigencias (organismo_codigo, modalidad, desde, motivo, actor_nombre) VALUES (${gestionado!}, 'requiere_gestion', now(), 'prueba', 'prueba')`;
+    const compania = async (autogestiona: boolean): Promise<number> => (await sql`INSERT INTO clients (name, document, impuestos_autogestionable)
+      VALUES ('Compañía de prueba', ${`PRUEBA-${n += 1}`}, ${autogestiona}) RETURNING id`)[0]!.id as number;
+    const [conGestion, sinGestion] = [await compania(false), await compania(true)];
+
+    const casos: [string, string, number | null, string | null, 'no_gestionado' | 'sin_registro'][] = [
+      ['compañía autogestionada', 'XQM111', sinGestion, gestionado!, 'no_gestionado'],
+      ['organismo sin vigencia abierta', 'XQM222', conGestion, autogestionado!, 'no_gestionado'],
+      ['FLITO lo gestiona', 'XQM333', conGestion, gestionado!, 'sin_registro'],
+      ['sin organismo', 'XQM444', sinGestion, null, 'sin_registro'],
+      ['sin compañía', 'XQM555', null, autogestionado!, 'sin_registro'],
+    ];
+    for (const [caso, placa, companiaId, organismo, esperada] of casos) {
+      const t = await tramite(placa);
+      await sql`UPDATE flito_tramites SET compania_id = ${companiaId}, organismo_codigo = ${organismo} WHERE id = ${t}`;
+      const r = await resolver(await comprobante({ motivo: 'destino_no_admite', concepto: 'impuesto', placa, tramiteId: t }));
+      expect(r.candidatos[0]!.admite.impuesto, caso).toBe(esperada);
+      expect(r, caso).toMatchObject({ falta: 'no_admite', espera: false });
+      const guarda = comprobarDestinoPago(db, t, 'impuesto', 'recibo_impuesto');
+      if (esperada === 'no_gestionado') await expect(guarda, caso).resolves.toMatchObject({ altaImpuesto: expect.any(Object) });
+      else await expect(guarda, caso).rejects.toMatchObject({ codigo: 'destino_no_admite', extra: { puedeAdjuntar: true } });
+    }
+  });
+
   it('el filtro por ID FLIT o placa también cuenta y resume', async () => {
     const t = await tramite('XQK999', { flitEstado: 'En trámite', idFlit: 'PRUEBA-15217-F' });
     await comprobante({ motivo: 'destino_no_admite', placa: 'XQK999', tramiteId: t });

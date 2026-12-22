@@ -57,6 +57,7 @@ const fila = (over: Record<string, unknown> = {}) => ({
 });
 const tramite = (over: Record<string, unknown> = {}) => ({
   tramiteId: T1, idFlit: 'FLIT-1', placa: PLACA, vin: null, tipoTramite: 'TRASPASO', empresa: 'Acme', flitEstado: 'Aprobado', soatId: null, soatEstado: null,
+  impuestosAutogestionable: false, organismoCodigo: '11001', organismoAutogestiona: false,
   impuestoEstado: null, derechoId: null, liquidacionId: null, docTramiteDigital: false, docLogistica: false, createdAt: new Date('2026-12-01T00:00:00Z'), ...over,
 });
 const espia = crearEspia(kdb);
