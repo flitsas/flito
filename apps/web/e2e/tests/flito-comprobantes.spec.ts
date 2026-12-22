@@ -2351,3 +2351,47 @@ test.describe('Bug #15217 · el motivo al adjuntar como documentación', () => {
     }]);
   });
 });
+
+test.describe('Bug #15217 · en la revisión, la falta de sello solo propone pago en un impuesto', () => {
+  /** Mutante: mirar `sinSello` sin el concepto (el API lo manda `true` con cualquier documento sin sello). */
+  test('derecho sin decidir: nada marcado y Enter no envía; derecho «no es un pago»: documentación; impuesto: pago con motivo', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const conSinSello = { sinSello: true, selloNegado: true };
+    const s = await simularCola(page, { filas: [
+      pendiente({ n: 1, nombre: '1-dudoso.pdf', lote: 1, concepto: 'derecho', valor: 428600, placa: 'HBN264', falta: 'una_lectura', candidatos: [T.concepto], seguro: { ...conSinSello, esPago: null }, mas: { esPago: null } }),
+      pendiente({ n: 2, nombre: '2-no-es-pago.pdf', lote: 1, concepto: 'derecho', valor: 428600, placa: 'HBN264', falta: 'una_lectura', candidatos: [T.concepto], seguro: { ...conSinSello, esPago: false }, mas: { esPago: false } }),
+      pendiente({ n: 3, nombre: '3-liquidacion.pdf', lote: 1, concepto: 'impuesto', valor: 896000, placa: 'KDL612', falta: 'sin_sello', candidatos: [T.sinSello], seguro: { ...conSinSello, esPago: false }, mas: { esPago: false } }),
+    ] });
+    await page.goto(RUTA);
+    // «Sin pago» habla del sello: solo en el impuesto.
+    await expect(filaDe(page, '3-liquidacion.pdf')).toContainText('Sin pago');
+    await expect(filaDe(page, '1-dudoso.pdf')).not.toContainText('Sin pago');
+    await expect(filaDe(page, '2-no-es-pago.pdf')).toContainText('Documentación');
+    await expect(filaDe(page, '2-no-es-pago.pdf')).not.toContainText('Sin pago');
+
+    await page.getByRole('button', { name: 'Revisar uno tras otro' }).click();
+    const d = page.getByRole('dialog', { name: /^Comprobante · / });
+    const pago = d.getByRole('radio', { name: 'Comprobante de pago' });
+    const documentacion = d.getByRole('radio', { name: 'Documentación del trámite' });
+    await expect(d).toHaveAccessibleName(/1-dudoso\.pdf/);
+    await expect(combobox(d)).toHaveValue('FLIT-20488 · HBN264');
+    await expect(pago).toBeFocused();
+    await expect(pago).not.toBeChecked();
+    await expect(documentacion).not.toBeChecked();
+    await page.keyboard.press('Enter');
+    await expect(d.getByRole('alert')).toHaveText('Di si es un comprobante de pago o documentación.');
+    expect(s.cuerpos.aplicar).toHaveLength(0);
+
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveAccessibleName(/2-no-es-pago\.pdf/);
+    await expect(documentacion).toBeChecked();
+    await expect(d.getByLabel(/¿Por qué/)).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Adjuntar y seguir' })).toBeFocused();
+
+    await page.keyboard.press('Alt+s');
+    await expect(d).toHaveAccessibleName(/3-liquidacion\.pdf/);
+    await expect(pago).toBeChecked();
+    await expect(d.getByLabel('No tiene sello de pago. ¿Por qué lo aplicas como pago?')).toBeFocused();
+    expect(s.cuerpos.aplicar).toHaveLength(0);
+  });
+});

@@ -177,9 +177,9 @@ export default function FilaComprobante({ c, op, conCasilla, seleccionable, marc
   );
 }
 
-/** Lo que matiza el tipo de documento. «No es un pago» ya lo dice el tipo. */
+/** Lo que matiza el tipo de documento. «No es un pago» ya lo dice el tipo. El sello solo dice algo de un impuesto, aunque el API lo mande siempre. */
 function sinPago(c: ComprobanteListaDto): string | null {
-  if (c.estado === 'pendiente' && c.resolucion?.seguro.selloNegado) return 'Sin pago';
+  if (c.estado === 'pendiente' && c.concepto === 'impuesto' && c.resolucion?.seguro.selloNegado) return 'Sin pago';
   return c.esPago === false && c.tipoDocumento !== 'documento_no_pago' ? 'Documentación' : null;
 }
 

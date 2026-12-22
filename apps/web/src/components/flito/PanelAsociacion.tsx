@@ -136,10 +136,13 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const veReporteCostos = hasPage(user, 'finanzas_reporte_costos');
   const id = useId();
 
-  // Una liquidación sin sello se lee como «no es un pago». En la revisión se pregunta, como en la fila: que Enter no la adjunte sin más.
-  const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial || (revision && detalle.resolucion?.seguro.sinSello) ? true : detalle.esPago);
+  const conceptoInicial = (inicial ? inicial.concepto : detalle.concepto) ?? '';
+  // Una liquidación de impuesto sin sello se lee como «no es un pago». En la revisión se pregunta, como en la fila: que Enter no la
+  // adjunte sin más. El API manda `sinSello` con cualquier concepto, pero solo dice algo de un impuesto.
+  const impuestoSinSello = conceptoInicial === 'impuesto' && !!detalle.resolucion?.seguro.sinSello;
+  const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial || (revision && impuestoSinSello) ? true : detalle.esPago);
   const [tramite, setTramite] = useState<CandidatoTramiteDto | null>(() => (inicial ? detalle.candidatos.find((c) => c.tramiteId === inicial.tramite?.tramiteId) ?? inicial.tramite : candidatoDe(detalle)));
-  const [concepto, setConcepto] = useState<ConceptoCosto | ''>((inicial ? inicial.concepto : detalle.concepto) ?? '');
+  const [concepto, setConcepto] = useState<ConceptoCosto | ''>(conceptoInicial);
   const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(detalle.campos.map((c) => [c.campo, c.valor ?? ''])));
   const [motivo, setMotivo] = useState(inicial?.motivo ?? '');
   /** Causas que devolvió un 400 `motivo_requerido`; valen para la decisión enviada y se sueltan al cambiarla. */

@@ -382,7 +382,8 @@ const tramiteFilaDemo = (n: number, admite: Record<string, string> = {}) => ({
 /** Qué le falta a un pendiente y qué se propone. */
 const resolucionDemo = (falta: string, p: Record<string, unknown> = {}) => ({
   falta, espera: false, diasReintento: null, candidatos: [], sugeridos: [],
-  seguro: { placa: null, concepto: null, esPago: true, sinSello: false, selloNegado: false }, ...p,
+  // Como el API: `sinSello` llega con cualquier documento sin sello afirmado (ninguno de estos es un impuesto).
+  seguro: { placa: null, concepto: null, esPago: true, sinSello: true, selloNegado: false }, ...p,
 });
 
 function comprobante(i: number, p: Record<string, unknown>) {

@@ -32,7 +32,8 @@ export function pendiente(r: Receta): Fila {
     reintentoAutomatico: !!r.espera, otroReciboIgual: r.falta === 'otro_recibo',
     resolucion: {
       falta: r.falta, espera: !!r.espera, diasReintento: r.dias ?? null, candidatos: filas(r.candidatos), sugeridos: filas(r.sugeridos),
-      seguro: { placa: null, concepto: null, esPago: true, sinSello: false, selloNegado: false, ...r.seguro },
+      // Como el API: `sinSello` llega con cualquier documento sin sello afirmado, salvo el recibo de caja de impuesto.
+      seguro: { placa: null, concepto: null, esPago: true, sinSello: r.concepto !== 'impuesto' && r.mas?.tipoDocumento !== 'recibo_caja_impuesto', selloNegado: false, ...r.seguro },
     },
     campos: [campo('esComprobantePago', 'true'), campo('concepto', r.concepto), campo('tipoDocumento', 'recibo_derecho'), campo('placa', r.placa), campo('vin', null), campo('idFlit', null),
       campo('valorTotal', r.valor === null ? null : String(r.valor)), campo('fechaPago', '2026-12-14'), campo('numeroDocumento', '7700437'), campo('emisor', 'Movilidad Norte')],
