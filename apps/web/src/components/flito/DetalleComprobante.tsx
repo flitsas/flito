@@ -14,30 +14,29 @@
 // HU #13904: la ficha de un APLICADO gana un pie con «Desaplicar» / «Reemplazar» (`CorregirAplicado`,
 // cada uno guardado por su función). Tras un 200 el detalle se repinta con lo devuelto, sin cerrar.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import {
-  CONCEPTO_COSTO_LABEL, CodigoErrorComprobante, MotivoPendienteComprobante,
+  CONCEPTO_COSTO_LABEL, MotivoPendienteComprobante,
   TIPO_DOCUMENTO_COMPROBANTE_LABEL, type ComprobanteDetalleDto, type CruceComprobante,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import {
   ASOCIACION_COMPROBANTE_LABEL, RUTA_COMPROBANTES, TONO_ASOCIACION, abrirArchivoComprobante, asociacionDe, chipConfianza, esPdfArchivo,
-  hrefVerTramite, labelCampo, pesosComprobante, textoAsociacion, textoCarga, textoPaginas, type AlertaSaldoBolsa,
+  hrefVerTramite, labelCampo, pesosComprobante, releerComprobante, textoAsociacion, textoCarga, textoPaginas, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
+import { textoErrorReleer } from '../../lib/comprobantesResolucion';
 import { hasPage } from '../../lib/permissions';
 import FlitModal from '../flit/FlitModal';
 import StatusChip, { type ChipTone } from '../flit/StatusChip';
 import VisorPdf from '../flit/VisorPdf';
 import VisorSoportes from '../flit/VisorSoportes';
 import CorregirAplicado, { type Correccion } from './CorregirAplicado';
-import PanelAsociacion from './PanelAsociacion';
+import PanelAsociacion, { type InicialPanel } from './PanelAsociacion';
+import type { AperturaDetalle } from './comprobantes/useAplicarFila';
 import GradientButton from '../flit/GradientButton';
 
 const COPY_SIN_LECTURA = 'FLITO no pudo leer este documento.';
-const COPY_RELEER_503 = 'El lector sigue sin estar disponible. Inténtalo más tarde.';
-const COPY_RELEER_429 = 'Hay demasiadas relecturas seguidas. Espera unos minutos y vuelve a intentarlo.';
-const COPY_RELEER_FALLO = 'No se pudo releer. Vuelve a intentarlo.';
 const COPY_SIN_ARCHIVO = 'Tu usuario no puede abrir el archivo. Pídele a un administrador la función “Abrir el archivo de un comprobante”.';
 
 const CRUCE_LABEL: Record<CruceComprobante, string> = { id_flit: 'ID FLIT', vin: 'VIN', placa: 'placa', manual: 'asociación manual' };
@@ -64,7 +63,7 @@ function useArchivoComprobante(id: string, habilitado: boolean) {
   return { archivo, error, reintentar: () => setNonce((n) => n + 1) };
 }
 
-export default function DetalleComprobante({ id, onClose, onColaActualizada, onResuelto, onCorregido, restoreFocusRef }: {
+export default function DetalleComprobante({ id, onClose, onColaActualizada, onResuelto, onCorregido, restoreFocusRef, inicial = null, apertura, onBorrador }: {
   id: string;
   onClose: () => void;
   /** Tras releer con éxito, o al pulsar «Actualizar la cola» en un 404 / `ya_resuelto`: la página refresca y anuncia. */
@@ -74,6 +73,10 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   /** HU #13904: desaplicado o reemplazado con éxito: la página muestra el toast (y las alertas de saldo) y refresca, SIN cerrar. */
   onCorregido: (toast: string, alertas: AlertaSaldoBolsa[]) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
+  /** Bug #15217: lo que la persona llevaba en la fila, y por qué «Aplicar» abrió el detalle. */
+  inicial?: InicialPanel | null;
+  apertura?: AperturaDetalle;
+  onBorrador?: ComponentProps<typeof PanelAsociacion>['onBorrador'];
 }) {
   const { user, hasFuncion } = useAuth();
   const [detalle, setDetalle] = useState<ComprobanteDetalleDto | null>(null);
@@ -113,13 +116,11 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   const releer = useCallback(async () => {
     setReleyendo(true); setErrorReleer(null);
     try {
-      const d = await api.post<ComprobanteDetalleDto>(`${RUTA_COMPROBANTES}/${id}/releer`);
+      const d = await releerComprobante(id);
       setDetalle(d); setVersion((v) => v + 1);
       onColaActualizada();
     } catch (e) {
-      const codigo = e instanceof ApiError ? (e.rawDetails as { codigo?: string } | null)?.codigo : undefined;
-      const sigueCaido = (e instanceof ApiError && e.status === 503) || codigo === CodigoErrorComprobante.OCR_NO_DISPONIBLE;
-      setErrorReleer(sigueCaido ? COPY_RELEER_503 : e instanceof ApiError && e.status === 429 ? COPY_RELEER_429 : COPY_RELEER_FALLO);
+      setErrorReleer(textoErrorReleer(e));
     } finally {
       setReleyendo(false);
     }
@@ -256,7 +257,8 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
               {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="kit-esqueleto h-4" style={{ width: i < 3 ? '60%' : '100%' }} />)}
             </div>
           ) : detalle.estado === 'pendiente' ? (
-            <PanelAsociacion key={`${detalle.id}-${version}`} detalle={detalle} onResuelto={onResuelto} onActualizarCola={actualizarCola}>
+            <PanelAsociacion key={`${detalle.id}-${version}`} detalle={detalle} onResuelto={onResuelto} onActualizarCola={actualizarCola} onBorrador={onBorrador}
+              {...(version === 0 && { inicial, foco: apertura?.foco, errorInicial: apertura?.error })}>
               {cabecera}
             </PanelAsociacion>
           ) : (

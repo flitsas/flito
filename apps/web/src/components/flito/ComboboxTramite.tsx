@@ -40,7 +40,7 @@ type Busqueda =
   | { estado: 'lista'; texto: string; resultados: CandidatoTramiteDto[] }
   | { estado: 'error'; texto: string };
 
-export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir, concepto, puedeBuscar, abrirAlMontar, inputRef, invalido, errorId }: {
+export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir, concepto, puedeBuscar, abrirAlMontar, inputRef, invalido, errorId, textoInicial = '' }: {
   /** El `<label for>` visible «Trámite» vive en el panel. */
   inputId: string;
   sugeridos: readonly Sugerido[];
@@ -54,10 +54,12 @@ export default function ComboboxTramite({ inputId, sugeridos, elegido, onElegir,
   inputRef: RefObject<HTMLInputElement>;
   invalido: boolean;
   errorId: string;
+  /** Bug #15217: lo que la persona alcanzó a escribir en la fila. */
+  textoInicial?: string;
 }) {
   const id = useId();
   const listboxId = `${id}-listbox`;
-  const [texto, setTexto] = useState('');
+  const [texto, setTexto] = useState(textoInicial);
   const [abierta, setAbierta] = useState(abrirAlMontar);
   const [activo, setActivo] = useState(0);
   const [busqueda, setBusqueda] = useState<Busqueda>({ estado: 'inactiva' });

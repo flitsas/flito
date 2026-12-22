@@ -32,13 +32,14 @@ import { rutaServiciosDeTramite, tipoIdsDe } from '../../lib/serviciosAdicionale
 import BuscadorTipoServicio from '../finanzas/BuscadorTipoServicio';
 import {
   ADMISION_LABEL, AYUDA_MOTIVO, CAMPOS_OCULTOS, MOTIVO_MAX, MOTIVO_MIN, aplicarComprobante, chipConfianza, deltaCampos,
-  alertasSaldo, descartarComprobante, errorComprobante, esCampoEditable, labelCampo, llaveSugerido, pesosComprobante, type AlertaSaldoBolsa,
+  alertasSaldo, descartarComprobante, errorComprobante, esCampoEditable, labelCampo, llaveSugerido, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
-import { causasDe, preguntaMotivo } from '../../lib/comprobantesResolucion';
+import { causasDe, preguntaMotivo, toastAplicado } from '../../lib/comprobantesResolucion';
 import StatusChip from '../flit/StatusChip';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
 import { flitInp } from '../flit/flitPageKit';
 import ComboboxTramite, { type Sugerido } from './ComboboxTramite';
+import type { FocoDetalle } from './comprobantes/useAplicarFila';
 
 // Copy exacto de la ficha UX §7.6 / slim §5 (AC3, AC4, AC5, AC7).
 export const MSG_ES_PAGO = 'Di si es un comprobante de pago o documentación.';
@@ -93,27 +94,10 @@ function candidatoDe(detalle: ComprobanteDetalleDto): CandidatoTramiteDto | null
     ?? { tramiteId: fijado.id, idFlit: fijado.idFlit, placa: fijado.placa, vin: null, tipoTramite: null, empresa: null, flitEstado: null, liquidado: false, admite: {} as CandidatoTramiteDto['admite'] };
 }
 
-/** El servicio elegido en un pago SA: si ya estaba asignado, el toast dice que su valor se actualizó. */
-interface ServicioAplicado { nombre: string; valor: number; yaAsignado: boolean }
+/** Lo que la persona ya llevaba en la fila cuando abrió el detalle. */
+export interface InicialPanel { tramite: CandidatoTramiteDto | null; q: string; concepto: ConceptoCosto | null; motivo: string }
 
-function toastAplicado(c: ComprobanteDetalleDto, esPago: boolean, idFlit: string, concepto: ConceptoCosto, servicio?: ServicioAplicado): string {
-  const id = c.tramite?.idFlit ?? idFlit;
-  if (!esPago) return `Documentación adjuntada a ${id}.`;
-  if (servicio) {
-    const valor = pesosComprobante(servicio.valor);
-    return servicio.yaAsignado
-      ? `Pago aplicado. «${servicio.nombre}» de ${id} se actualizó a ${valor}.`
-      : `Pago aplicado. «${servicio.nombre}» quedó asignado a ${id} por ${valor}.`;
-  }
-  let texto = `Comprobante aplicado a ${id} · ${CONCEPTO_COSTO_LABEL[c.concepto ?? concepto]}.`;
-  if (c.marcadoPorDiferencia && c.diferenciaTarifa !== null && c.diferenciaTarifa !== 0) {
-    const signo = c.diferenciaTarifa > 0 ? '+' : '−';
-    texto += ` El valor difiere de la tarifa (${signo}${pesosComprobante(Math.abs(c.diferenciaTarifa))}): acéptala desde el reporte de costos.`;
-  }
-  return texto;
-}
-
-export default function PanelAsociacion({ detalle, children, onResuelto, onActualizarCola }: {
+export default function PanelAsociacion({ detalle, children, onResuelto, onActualizarCola, inicial = null, foco, errorInicial, onBorrador }: {
   detalle: ComprobanteDetalleDto;
   /** La cabecera del detalle (estado, carga, «Leído») y, si toca, el bloque de Releer: van dentro del área que desplaza. */
   children: ReactNode;
@@ -121,6 +105,14 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   onResuelto: (toast: string, alertas?: AlertaSaldoBolsa[]) => void;
   /** `ya_resuelto` / 404: cierra y refresca la cola. */
   onActualizarCola: () => void;
+  /** Bug #15217: el borrador de la fila. */
+  inicial?: InicialPanel | null;
+  /** «Aplicar» en la fila abrió el detalle porque falta esto: se lleva el foco ahí. La fila aplica siempre como pago. */
+  foco?: FocoDetalle;
+  /** La respuesta del API a ese «Aplicar» (p. ej. un 409 con `puedeAdjuntar`): se explica aquí, sin volver a enviarla. */
+  errorInicial?: unknown;
+  /** Trámite, concepto o motivo cambiados aquí: la fila muestra lo mismo al cerrar. */
+  onBorrador?: (d: { tramite: CandidatoTramiteDto | null; concepto: ConceptoCosto | null; motivo: string }) => void;
 }) {
   const { hasFuncion, user } = useAuth();
   const puedeAplicar = hasFuncion('comprobantes.comprobante.aplicar');
@@ -129,11 +121,11 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const veReporteCostos = hasPage(user, 'finanzas_reporte_costos');
   const id = useId();
 
-  const [esPago, setEsPago] = useState<boolean | null>(detalle.esPago);
-  const [tramite, setTramite] = useState<CandidatoTramiteDto | null>(() => candidatoDe(detalle));
-  const [concepto, setConcepto] = useState<ConceptoCosto | ''>(detalle.concepto ?? '');
+  const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial ? true : detalle.esPago);
+  const [tramite, setTramite] = useState<CandidatoTramiteDto | null>(() => (inicial ? detalle.candidatos.find((c) => c.tramiteId === inicial.tramite?.tramiteId) ?? inicial.tramite : candidatoDe(detalle)));
+  const [concepto, setConcepto] = useState<ConceptoCosto | ''>((inicial ? inicial.concepto : detalle.concepto) ?? '');
   const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(detalle.campos.map((c) => [c.campo, c.valor ?? ''])));
-  const [motivo, setMotivo] = useState('');
+  const [motivo, setMotivo] = useState(inicial?.motivo ?? '');
   /** Causas que devolvió un 400 `motivo_requerido`; valen para la decisión enviada y se sueltan al cambiarla. */
   const [causasApi, setCausasApi] = useState<CausaMotivo[]>([]);
   const [errores, setErrores] = useState<Partial<Record<Clave, string>>>({});
@@ -159,10 +151,21 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   // Foco al abrir (slim §6): al input del combobox, después de que la trampa de foco del modal
   // haya puesto el suyo en el diálogo (el efecto del hijo corre antes que el del padre).
   useEffect(() => {
-    const t = setTimeout(() => refs.tramite.current?.focus(), 0);
+    if (errorInicial) manejarError(errorInicial);
+    if (foco === 'valorTotal') setErrores({ valorTotal: MSG_VALOR });
+    const t = setTimeout(() => refs[foco ?? 'tramite'].current?.focus(), 0);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const avisado = useRef({ tramite, concepto, motivo });
+  useEffect(() => {
+    const a = avisado.current;
+    if (a.tramite === tramite && a.concepto === concepto && a.motivo === motivo) return;
+    avisado.current = { tramite, concepto, motivo };
+    onBorrador?.({ tramite, concepto: concepto || null, motivo });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tramite, concepto, motivo]);
+
   const camposTodos = detalle.campos.some((c) => c.campo === 'valorTotal') ? detalle.campos : [...detalle.campos, CAMPO_VALOR_VACIO];
   const camposVisibles = camposTodos.filter((c) => !CAMPOS_OCULTOS.has(c.campo) && !(c.campo === 'valorTotal' && esPago === false));
   const delta = deltaCampos(camposTodos, valores);
@@ -362,7 +365,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           {sinCombobox
             ? <p className={`text-xs ${SECUNDARIO}`}>{COPY_SIN_BUSCAR_NI_SUGERIDOS}</p>
             : <ComboboxTramite inputId={`${id}-tramite`} sugeridos={sugeridos} elegido={tramite} onElegir={(c) => { setTramite(c); setRespuesta(null); }} concepto={concepto || null}
-                puedeBuscar={puedeBuscar} abrirAlMontar={!detalle.tramite && sugeridos.length > 0} inputRef={refs.tramite} invalido={!!errores.tramite} errorId={errorId('tramite')} />}
+                puedeBuscar={puedeBuscar} textoInicial={inicial && !inicial.tramite ? inicial.q : ''} abrirAlMontar={!detalle.tramite && sugeridos.length > 0} inputRef={refs.tramite} invalido={!!errores.tramite} errorId={errorId('tramite')} />}
           {alerta('tramite')}
         </div>
 

@@ -241,6 +241,9 @@ export const aplicarComprobante = (id: string, body: AplicarComprobanteBody) =>
 export const descartarComprobante = (id: string, motivo: string) =>
   api.post<{ ok: true }>(`${RUTA_COMPROBANTES}/${id}/descartar`, { motivo });
 
+/** Vuelve a leer un pendiente; devuelve el detalle, que puede llegar ya aplicado. */
+export const releerComprobante = (id: string) => api.post<ComprobanteDetalleDto>(`${RUTA_COMPROBANTES}/${id}/releer`);
+
 // ─────────────── Corregir un aplicado (HU #13904, Feature #13886, UX slim 13904) ──────────────────
 
 export const desaplicarComprobante = (id: string, body: DesaplicarComprobanteDto) =>
