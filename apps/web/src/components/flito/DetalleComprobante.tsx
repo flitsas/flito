@@ -3,7 +3,7 @@
 // editables, Aplicar / Adjuntar / Descartar) o la ficha en SOLO LECTURA si ya está aplicado o
 // descartado (UX §7.8: sin botones, ausentes y no `disabled`).
 //
-// «Releer» sobre un pendiente `ocr_no_disponible` (C-L5) vuelve a pedir la lectura y repinta el
+// «Releer» sobre cualquier pendiente (C-L5; Bug #15217: ya no solo `ocr_no_disponible`) vuelve a pedir la lectura y repinta el
 // panel entero (candidatos incluidos, slim D-14). Nunca pinta `extraccion` cruda: solo `campos[]`
 // con el nivel de confianza que calcula el servidor (D11). AC8: si el archivo es PDF lo dice el
 // `contentType` del DTO o la cabecera `%PDF`, nunca `blob.type`.
@@ -36,6 +36,8 @@ import GradientButton from '../flit/GradientButton';
 
 const COPY_SIN_LECTURA = 'FLITO no pudo leer este documento.';
 const COPY_RELEER_503 = 'El lector sigue sin estar disponible. Inténtalo más tarde.';
+const COPY_RELEER_429 = 'Hay demasiadas relecturas seguidas. Espera unos minutos y vuelve a intentarlo.';
+const COPY_RELEER_FALLO = 'No se pudo releer. Vuelve a intentarlo.';
 const COPY_SIN_ARCHIVO = 'Tu usuario no puede abrir el archivo. Pídele a un administrador la función “Abrir el archivo de un comprobante”.';
 
 const CRUCE_LABEL: Record<CruceComprobante, string> = { id_flit: 'ID FLIT', vin: 'VIN', placa: 'placa', manual: 'asociación manual' };
@@ -117,7 +119,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
     } catch (e) {
       const codigo = e instanceof ApiError ? (e.rawDetails as { codigo?: string } | null)?.codigo : undefined;
       const sigueCaido = (e instanceof ApiError && e.status === 503) || codigo === CodigoErrorComprobante.OCR_NO_DISPONIBLE;
-      setErrorReleer(sigueCaido ? COPY_RELEER_503 : errorMessage(e));
+      setErrorReleer(sigueCaido ? COPY_RELEER_503 : e instanceof ApiError && e.status === 429 ? COPY_RELEER_429 : COPY_RELEER_FALLO);
     } finally {
       setReleyendo(false);
     }
@@ -128,7 +130,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   const campoTipo = detalle?.campos.find((c) => c.campo === 'tipoDocumento');
   const chipTipo = campoTipo ? chipConfianza(campoTipo) : { texto: 'Sin lectura', tono: 'neutral' as ChipTone };
   const sinLectura = detalle?.motivoPendiente === MotivoPendienteComprobante.OCR_NO_DISPONIBLE;
-  const puedeReleer = sinLectura && detalle?.estado === 'pendiente' && hasFuncion('comprobantes.comprobante.releer');
+  const puedeReleer = detalle?.estado === 'pendiente' && hasFuncion('comprobantes.comprobante.releer');
   const actualizarCola = () => { onColaActualizada(); onClose(); };
   // HU #13904: repinta con lo devuelto (pendiente → panel; descartado → solo lectura) y lleva el foco
   // al diálogo, cuyo nombre accesible es el título de la ficha repintada.
@@ -197,9 +199,9 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
         )}
       </div>
 
-      {sinLectura && (
+      {(sinLectura || puedeReleer) && (
         <div className="space-y-2">
-          <p style={{ color: 'var(--color-text-primary)' }}>{COPY_SIN_LECTURA}</p>
+          {sinLectura && <p style={{ color: 'var(--color-text-primary)' }}>{COPY_SIN_LECTURA}</p>}
           {puedeReleer && (
             <div className="flex flex-wrap items-center gap-3">
               <GradientButton variant="secondary" type="button" disabled={releyendo} onClick={releer}>Releer</GradientButton>

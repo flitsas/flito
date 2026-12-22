@@ -530,7 +530,7 @@ test.describe('HU #12612 · AC6 — Releer', () => {
     ['tipoDocumento', 'esComprobantePago', 'concepto', 'placa', 'vin', 'idFlit', 'valorTotal', 'fechaPago', 'numeroDocumento', 'emisor'].map((c) => campo(c, null, null)),
   );
 
-  /** Mutante: pintar «Releer» para todo pendiente / sin la función. */
+  /** Mutante: pintar «Releer» sin la función. */
   test('con ocr_no_disponible y la función: línea + Releer → POST, «Releyendo…», repinta y anuncia; 503 → alert y campos intactos', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER);
     await mockCola(page, { items: [fila({ motivoPendiente: 'ocr_no_disponible' })], total: 1, page: 1, pageSize: 50 });
@@ -566,12 +566,12 @@ test.describe('HU #12612 · AC6 — Releer', () => {
     await expect(lectura).toContainText('Leído: Recibo de impuesto');
     await expect(lectura).toContainText('Leído, pendiente de asociar');
     await expect(lectura).not.toContainText('FLITO no pudo leer este documento.');
-    await expect(dialog.getByRole('button', { name: 'Releer' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Releer' })).toBeEnabled(); // Bug #15217: cualquier pendiente se relee
     await expect(page.locator('p.sr-only[role="status"]')).toHaveText('Cola actualizada: 1 pendientes');
     expect(releidos).toBe(2);
   });
 
-  test('con otro motivo, o sin la función, el botón no existe', async ({ page }) => {
+  test('Bug #15217 · con otro motivo también se relee, sin decir que no se pudo leer; un 500 no pinta el texto del API; sin la función el botón no existe', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER);
     await mockCola(page, { items: [fila({})], total: 1, page: 1, pageSize: 50 });
     await mockDetalle(page, detalle());
@@ -579,8 +579,11 @@ test.describe('HU #12612 · AC6 — Releer', () => {
     await page.goto(RUTA);
     await page.getByRole('button', { name: 'Asociar recibo.pdf' }).click();
     await expect(page.getByRole('dialog').getByRole('region', { name: 'Lectura' })).toContainText('Leído: Recibo de impuesto');
-    await expect(page.getByRole('dialog').getByRole('button', { name: 'Releer' })).toHaveCount(0);
     await expect(page.getByRole('dialog').getByText('FLITO no pudo leer este documento.')).toHaveCount(0);
+    await page.route(new RegExp(`/api/flito/comprobantes/${UUID_A}/releer$`), (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'ECONNRESET' }) }));
+    await page.getByRole('dialog').getByRole('button', { name: 'Releer' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('No se pudo releer. Vuelve a intentarlo.');
 
     await loginAs(page, FINANCIERA_USER, { funciones: SIN_RELEER });
     await mockDetalle(page, SIN_LECTURA());
@@ -627,6 +630,10 @@ const CAMPOS_BASE = [
 /** Un pendiente con el cruce fijado a un candidato único (D-1) y lecturas confiables de (1) y (3). */
 const detalleFijado = (extra: Record<string, unknown> = {}, campos = CAMPOS_BASE, candidatos: unknown[] = [candidato()]) =>
   ({ ...detalle({ ...FIJADO, ...extra }, campos), candidatos });
+
+/** Bug #15217: lo que trae `resolucion`. Por defecto, una lectura segura de todo lo de `CAMPOS_BASE`. */
+const seguro = (extra: Record<string, unknown> = {}) => ({ placa: 'XYZ789', concepto: 'impuesto', esPago: true, sinSello: false, selloNegado: false, ...extra });
+const resolucion = (extra: Record<string, unknown> = {}) => ({ falta: 'revisar', espera: false, diasReintento: null, seguro: seguro(), candidatos: [candidato()], sugeridos: [], ...extra });
 
 type Interceptado = { bodies: Record<string, unknown>[] };
 type Respuesta = { status: number; body: unknown };
@@ -805,16 +812,20 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
   });
 });
 
-test.describe('HU #12634 · AC2 — motivo solo cuando hay algo que justificar', () => {
-  /** Mutantes: mandar `motivo` vacío o `campos` completos siempre (el body exacto cae); no montar el motivo al cambiar concepto o marca. */
-  test('sugerido sin cambios → body sin motivo ni campos; editar Valor monta el motivo y viaja solo el delta; concepto y marca también lo montan', async ({ page }) => {
+test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta', () => {
+  const abrirCon = async (page: Page, r: unknown, candidatos: unknown[] = [candidato()]) => {
+    await mockDetalle(page, detalleFijado({ resolucion: r }, CAMPOS_BASE, candidatos));
+    return abrirPanel(page);
+  };
+
+  /** Mutantes: mandar `motivo` vacío o `campos` completos siempre (el body exacto cae); pedir motivo por un campo con confianza baja. */
+  test('sin cambios → body sin motivo ni campos; cambiar un valor seguro pide motivo y viaja solo el delta; uno dudoso no lo pide; concepto seguro sí; documentación no', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER);
     const gets = await mockCola(page, { items: [fila(FIJADO)], total: 1, page: 1, pageSize: 50 });
-    await mockDetalle(page, detalleFijado());
     await mockArchivoPdf(page);
     const aplicar = await mockPost(page, RUTA_APLICAR, aplicado200);
-    let dialog = await abrirPanel(page);
-    await expect(dialog.getByLabel('Por qué cambias lo leído')).toHaveCount(0);
+    let dialog = await abrirCon(page, resolucion());
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     const antes = gets.length;
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     await expect.poll(() => aplicar.bodies.length).toBe(1);
@@ -825,13 +836,17 @@ test.describe('HU #12634 · AC2 — motivo solo cuando hay algo que justificar',
     await expect(page.getByRole('heading', { level: 1, name: 'Finanzas — Comprobantes' })).toBeFocused();
 
     dialog = await abrirPanel(page);
+    await dialog.getByLabel('Número de documento').fill('2026-00999'); // leído con confianza baja
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
+    await dialog.getByLabel('Número de documento').fill('2026-00123');
+    await dialog.getByLabel('Valor', { exact: true }).fill('312.000'); // el mismo valor escrito de otra forma
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await dialog.getByLabel('Valor', { exact: true }).fill('350000');
-    const motivo = dialog.getByLabel('Por qué cambias lo leído');
-    await expect(motivo).toBeVisible();
+    const motivo = dialog.getByLabel('¿Por qué cambias lo leído?');
     await expect(motivo).toHaveAttribute('maxlength', '500');
     await expect(motivo).toHaveAccessibleDescription(/Queda en la auditoría del comprobante\. No escribas datos personales/);
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Escribe por qué cambias lo leído (mínimo 5 caracteres).');
+    await expect(dialog.getByRole('alert')).toHaveText('Escribe el motivo (mínimo 5 caracteres).');
     await expect(motivo).toBeFocused();
     await expect(motivo).toHaveAttribute('aria-invalid', 'true');
     expect(aplicar.bodies).toHaveLength(1);
@@ -842,12 +857,58 @@ test.describe('HU #12634 · AC2 — motivo solo cuando hay algo que justificar',
 
     dialog = await abrirPanel(page);
     await dialog.getByRole('combobox', { name: 'Concepto' }).selectOption('soat');
-    await expect(dialog.getByLabel('Por qué cambias lo leído')).toBeVisible();
+    await expect(dialog.getByLabel('¿Por qué cambias el concepto leído?')).toBeVisible();
     await dialog.getByRole('combobox', { name: 'Concepto' }).selectOption('impuesto');
-    await expect(dialog.getByLabel('Por qué cambias lo leído')).toHaveCount(0);
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await dialog.getByRole('radio', { name: 'Documentación del trámite' }).check();
-    await expect(dialog.getByLabel('Por qué cambias lo leído')).toBeVisible();
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Adjuntar' })).toBeVisible();
+  });
+
+  /** Mutantes: quitar `sin_sello`; decir «No tiene sello» cuando no se pudo saber; pedir motivo por elegir un trámite no sugerido. */
+  test('sello, placa y tipo: cada causa hace su pregunta; otro trámite sin contradicción no pide nada', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER);
+    await mockCola(page, { items: [fila(FIJADO)], total: 1, page: 1, pageSize: 50 });
+    await mockArchivoPdf(page);
+    const OTRO = candidato({ tramiteId: TRAMITE_2, idFlit: 'FLIT-10300', placa: 'XYZ788' });
+    const elegirOtro = async (dialog: Locator) => {
+      await dialog.getByRole('button', { name: 'Quitar trámite' }).click();
+      await dialog.getByRole('option', { name: /FLIT-10300/ }).click();
+    };
+    let dialog = await abrirCon(page, resolucion({ seguro: seguro({ sinSello: true, selloNegado: true }) }));
+    await expect(dialog.getByLabel('No tiene sello de pago. ¿Por qué lo aplicas como pago?')).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Documentación del trámite' }).check();
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
+    dialog = await abrirCon(page, resolucion({ seguro: seguro({ sinSello: true }) }));
+    await expect(dialog.getByLabel('No vimos el sello de pago. ¿Por qué lo aplicas como pago?')).toBeVisible();
+    dialog = await abrirCon(page, resolucion({ seguro: seguro({ esPago: false }) }));
+    await expect(dialog.getByLabel('El documento no parece un pago. ¿Por qué lo aplicas como pago?')).toBeVisible();
+    dialog = await abrirCon(page, resolucion(), [candidato(), OTRO]);
+    await elegirOtro(dialog);
+    await expect(dialog.getByLabel('Las lecturas coinciden en XYZ 789. ¿Por qué usas otra placa?')).toBeVisible();
+    dialog = await abrirCon(page, resolucion({ seguro: seguro({ placa: null }) }), [candidato(), OTRO]);
+    await elegirOtro(dialog);
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
+  });
+
+  /** Mutante: inventar una causa con `resolucion: null`, o pintar el 400 como error sin abrir el campo. */
+  test('resolucion null: no se inventa causa; el 400 motivo_requerido abre el campo con la pregunta de la causa y el reintento lleva el motivo', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER);
+    await mockCola(page, { items: [fila(FIJADO)], total: 1, page: 1, pageSize: 50 });
+    await mockArchivoPdf(page);
+    const aplicar = await mockPost(page, RUTA_APLICAR, (body) => (body.motivo ? aplicado200(body)
+      : { status: 400, body: { error: 'Falta el motivo', codigo: 'motivo_requerido', causas: ['sin_sello', 'cambia_dato'] } }));
+    const dialog = await abrirCon(page, null);
+    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Aplicar' }).click();
+    const motivo = dialog.getByLabel('No vimos el sello de pago. ¿Por qué lo aplicas como pago?');
+    await expect(motivo).toBeFocused();
+    await expect(dialog.getByRole('alert')).toHaveText('Escribe el motivo (mínimo 5 caracteres).');
+    await motivo.fill('El banco confirmó el pago');
+    await dialog.getByRole('button', { name: 'Aplicar' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(aplicar.bodies[1]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: true, campos: { valorTotal: '350000' }, motivo: 'El banco confirmó el pago' });
   });
 });
 
@@ -883,16 +944,15 @@ test.describe('HU #12634 · AC3 — validación al pulsar, no botón muerto', ()
     await dialog.getByRole('listbox').getByRole('option').first().click();
     await dialog.getByRole('combobox', { name: 'Concepto' }).selectOption('impuesto');
     await primaria.click();
-    await expect(alerts).toHaveText(['Escribe el valor pagado: sin valor no se puede aplicar un pago.', 'Escribe por qué cambias lo leído (mínimo 5 caracteres).']);
+    await expect(alerts).toHaveText(['Escribe el valor pagado: sin valor no se puede aplicar un pago.']);
     await expect(dialog.getByLabel('Valor', { exact: true })).toBeFocused();
     expect(aplicar.bodies).toHaveLength(0);
     await dialog.getByLabel('Valor', { exact: true }).fill('312000');
-    await dialog.getByLabel('Por qué cambias lo leído').fill('Elegido a mano');
     await primaria.click();
     await expect(dialog.getByRole('button', { name: 'Aplicando…' })).toBeDisabled();
     release();
     await expect(dialog).toHaveCount(0);
-    expect(aplicar.bodies[0]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: true, campos: { valorTotal: '312000' }, motivo: 'Elegido a mano' });
+    expect(aplicar.bodies[0]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: true, campos: { valorTotal: '312000' } });
   });
 });
 
@@ -903,7 +963,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
   test('409 destino_no_admite y ya_pagado con puedeAdjuntar → bloque sin rojo + «Adjuntar como documentación» → 2.º POST esPago:false conservando lo escrito; sin puedeAdjuntar → sin botón', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER);
     await mockCola(page, { items: [fila(FIJADO)], total: 1, page: 1, pageSize: 50 });
-    await mockDetalle(page, detalleFijado());
+    await mockDetalle(page, detalleFijado({ resolucion: resolucion() }));
     await mockArchivoPdf(page);
     let modo: 'destino' | 'pagado' | 'sin_boton' = 'destino';
     const aplicar = await mockPost(page, RUTA_APLICAR, (body) => {
@@ -915,7 +975,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     const rojo = await dangerInk(page);
     let dialog = await abrirPanel(page);
     await dialog.getByLabel('Valor', { exact: true }).fill('350000');
-    await dialog.getByLabel('Por qué cambias lo leído').fill('Valor corregido');
+    await dialog.getByLabel('¿Por qué cambias lo leído?').fill('Valor corregido');
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     let alerta = dialog.getByRole('alert');
     await expect(alerta).toContainText('FLIT-10250 no admite Impuesto como pago: Los pagos se aplican en la siguiente entrega. Puedes adjuntar este documento como documentación del trámite.');

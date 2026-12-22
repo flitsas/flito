@@ -14,15 +14,15 @@
 //    (el API da 400 si llega de más).
 //  · Se decide por `codigo` del `ErrorComprobanteDto`, nunca por texto. Un 409 con `puedeAdjuntar`
 //    es un CAMINO (bloque sin rojo + «Adjuntar como documentación»), no un error (slim D-8).
-//  · Al servidor viaja solo el delta de campos (D-7) y el motivo solo cuando hay algo que justificar
-//    (AC2: campo editado, trámite ≠ sugerido, concepto o marca de pago distintos de lo leído).
+//  · Al servidor viaja solo el delta de campos (D-7) y el motivo solo cuando hace falta. Bug #15217: lo decide
+//    `causasDeMotivo` con `resolucion.seguro` del detalle; si el API responde 400 `motivo_requerido`, manda el API.
 //  · Nunca se pinta `extraccion` cruda: solo `campos[]` con el nivel que calcula el servidor.
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CONCEPTOS_COSTO, CONCEPTO_COSTO_LABEL, CodigoErrorComprobante,
-  type AplicarComprobanteBody, type CampoComprobanteDto, type CandidatoTramiteDto, type ComprobanteDetalleDto, type ConceptoCosto,
+  type AplicarComprobanteBody, type CampoComprobanteDto, type CandidatoTramiteDto, type CausaMotivo, type ComprobanteDetalleDto, type ConceptoCosto,
   type ServicioAdicionalTipo, type ServiciosAdicionalesDeTramite,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../../lib/api';
@@ -34,6 +34,7 @@ import {
   ADMISION_LABEL, AYUDA_MOTIVO, CAMPOS_OCULTOS, MOTIVO_MAX, MOTIVO_MIN, aplicarComprobante, chipConfianza, deltaCampos,
   alertasSaldo, descartarComprobante, errorComprobante, esCampoEditable, labelCampo, llaveSugerido, pesosComprobante, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
+import { causasDe, preguntaMotivo } from '../../lib/comprobantesResolucion';
 import StatusChip from '../flit/StatusChip';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
 import { flitInp } from '../flit/flitPageKit';
@@ -44,7 +45,7 @@ export const MSG_ES_PAGO = 'Di si es un comprobante de pago o documentación.';
 export const MSG_TRAMITE = 'Elige el trámite al que pertenece.';
 export const MSG_CONCEPTO = 'Elige el concepto.';
 export const MSG_VALOR = 'Escribe el valor pagado: sin valor no se puede aplicar un pago.';
-export const MSG_MOTIVO = 'Escribe por qué cambias lo leído (mínimo 5 caracteres).';
+export const MSG_MOTIVO = 'Escribe el motivo (mínimo 5 caracteres).';
 export const MSG_TIPO_SERVICIO = 'Elige el tipo de servicio para aplicar este pago.';
 export const RAZON_SIN_TIPO = 'Elige el tipo de servicio para aplicar.';
 const COPY_TIPO_DE_BAJA = 'Ese tipo de servicio ya no está activo. Elige otro.';
@@ -133,6 +134,8 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const [concepto, setConcepto] = useState<ConceptoCosto | ''>(detalle.concepto ?? '');
   const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(detalle.campos.map((c) => [c.campo, c.valor ?? ''])));
   const [motivo, setMotivo] = useState('');
+  /** Causas que devolvió un 400 `motivo_requerido`; valen para la decisión enviada y se sueltan al cambiarla. */
+  const [causasApi, setCausasApi] = useState<CausaMotivo[]>([]);
   const [errores, setErrores] = useState<Partial<Record<Clave, string>>>({});
   const [enviando, setEnviando] = useState(false);
   const [respuesta, setRespuesta] = useState<Respuesta | null>(null);
@@ -164,12 +167,11 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const camposVisibles = camposTodos.filter((c) => !CAMPOS_OCULTOS.has(c.campo) && !(c.campo === 'valorTotal' && esPago === false));
   const delta = deltaCampos(camposTodos, valores);
 
-  // AC2: hay algo que justificar si se editó un campo, se eligió un trámite distinto del fijado, o
-  // se cambió el concepto o la marca de pago respecto a lo LEÍDO (elegir donde no había lectura no cambia nada).
-  const tramiteCambiado = tramite !== null && tramite.tramiteId !== detalle.tramite?.id;
-  const conceptoCambiado = detalle.concepto !== null && concepto !== '' && concepto !== detalle.concepto;
-  const pagoCambiado = detalle.esPago !== null && esPago !== null && esPago !== detalle.esPago;
-  const motivoMontado = tramiteCambiado || delta !== undefined || conceptoCambiado || pagoCambiado;
+  const seguro = detalle.resolucion?.seguro ?? null;
+  const causas = causasDe(seguro, { tramite, concepto, esPago, campos: detalle.campos, cambios: delta });
+  const causa = causas[0] ?? causasApi[0] ?? null;
+  const motivoMontado = causa !== null;
+  useEffect(() => { setCausasApi([]); }, [tramite, concepto, esPago, valores]);
 
   const admision = tramite && concepto ? tramite.admite?.[concepto] : undefined;
   const avisoYaPagado = esPago === true && concepto !== '' && admision === 'ya_pagado';
@@ -240,6 +242,9 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           return;
         }
         setRespuesta({ tipo: 'documentado', texto: `${idFlitElegido} ya tiene un valor de ${nombreConcepto} documentado con otro comprobante. Para usar este, descarta el anterior.`, anteriorId: err.comprobanteAnteriorId ?? null }); return;
+      case CodigoErrorComprobante.MOTIVO_REQUERIDO:
+        setCausasApi(err.causas ?? ['cambia_dato']);
+        setErrores({ motivo: MSG_MOTIVO }); setTimeout(() => refs.motivo.current?.focus(), 0); return;
       case CodigoErrorComprobante.VALOR_REQUERIDO:
         setErrores({ valorTotal: MSG_VALOR }); requestAnimationFrame(() => refs.valorTotal.current?.focus()); return;
       case CodigoErrorComprobante.DATOS_INVALIDOS:
@@ -272,7 +277,7 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     const tipo = esPagoSa(ep, concepto) ? servicioTipo : null;
     if (tipo) body.servicioTipoId = tipo.id;
     if (delta) body.campos = delta;
-    if (motivo.trim()) body.motivo = motivo.trim().slice(0, MOTIVO_MAX);
+    if (motivoMontado && motivo.trim()) body.motivo = motivo.trim().slice(0, MOTIVO_MAX);
     setEnviando(true); setErrores({});
     try {
       const r = await aplicarComprobante(detalle.id, body);
@@ -429,9 +434,9 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
           })}
         </div>
 
-        {motivoMontado && (
+        {causa && (
           <div className="space-y-1">
-            <label htmlFor={`${id}-motivo`} className={ROTULO}>Por qué cambias lo leído</label>
+            <label htmlFor={`${id}-motivo`} className={ROTULO}>{preguntaMotivo(causa, seguro)}</label>
             <textarea id={`${id}-motivo`} ref={refs.motivo} className={`${flitInp} min-h-[64px]`} value={motivo} maxLength={MOTIVO_MAX}
               aria-describedby={`${id}-ayuda-motivo${errores.motivo ? ` ${errorId('motivo')}` : ''}`} aria-invalid={errores.motivo ? true : undefined}
               onChange={(e) => setMotivo(e.target.value)} />
