@@ -3,6 +3,9 @@
 // editables, Aplicar / Adjuntar / Descartar) o la ficha en SOLO LECTURA si ya está aplicado o
 // descartado (UX §7.8: sin botones, ausentes y no `disabled`).
 //
+// Bug #15217: con `revision` es un paso de «Revisar uno tras otro»: el mismo modal cambia de documento (la página cambia `id`)
+// y dice cuántos quedan.
+//
 // «Releer» sobre cualquier pendiente (C-L5; Bug #15217: ya no solo `ocr_no_disponible`) vuelve a pedir la lectura y repinta el
 // panel entero (candidatos incluidos, slim D-14). Nunca pinta `extraccion` cruda: solo `campos[]`
 // con el nivel de confianza que calcula el servidor (D11). AC8: si el archivo es PDF lo dice el
@@ -14,30 +17,29 @@
 // HU #13904: la ficha de un APLICADO gana un pie con «Desaplicar» / «Reemplazar» (`CorregirAplicado`,
 // cada uno guardado por su función). Tras un 200 el detalle se repinta con lo devuelto, sin cerrar.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import {
-  CONCEPTO_COSTO_LABEL, CodigoErrorComprobante, MotivoPendienteComprobante,
+  CONCEPTO_COSTO_LABEL, MotivoPendienteComprobante,
   TIPO_DOCUMENTO_COMPROBANTE_LABEL, type ComprobanteDetalleDto, type CruceComprobante,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import {
   ASOCIACION_COMPROBANTE_LABEL, RUTA_COMPROBANTES, TONO_ASOCIACION, abrirArchivoComprobante, asociacionDe, chipConfianza, esPdfArchivo,
-  hrefVerTramite, labelCampo, pesosComprobante, textoAsociacion, textoCarga, textoPaginas, type AlertaSaldoBolsa,
+  hrefVerTramite, labelCampo, pesosComprobante, releerComprobante, textoAsociacion, textoCarga, textoPaginas, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
+import { inicialDesdeFila, textoErrorReleer, textoFalta, type InicialPanel } from '../../lib/comprobantesResolucion';
 import { hasPage } from '../../lib/permissions';
 import FlitModal from '../flit/FlitModal';
 import StatusChip, { type ChipTone } from '../flit/StatusChip';
 import VisorPdf from '../flit/VisorPdf';
 import VisorSoportes from '../flit/VisorSoportes';
 import CorregirAplicado, { type Correccion } from './CorregirAplicado';
-import PanelAsociacion from './PanelAsociacion';
+import PanelAsociacion, { type RevisionPanel } from './PanelAsociacion';
+import type { AperturaDetalle } from './comprobantes/useAplicarFila';
 import GradientButton from '../flit/GradientButton';
 
 const COPY_SIN_LECTURA = 'FLITO no pudo leer este documento.';
-const COPY_RELEER_503 = 'El lector sigue sin estar disponible. Inténtalo más tarde.';
-const COPY_RELEER_429 = 'Hay demasiadas relecturas seguidas. Espera unos minutos y vuelve a intentarlo.';
-const COPY_RELEER_FALLO = 'No se pudo releer. Vuelve a intentarlo.';
 const COPY_SIN_ARCHIVO = 'Tu usuario no puede abrir el archivo. Pídele a un administrador la función “Abrir el archivo de un comprobante”.';
 
 const CRUCE_LABEL: Record<CruceComprobante, string> = { id_flit: 'ID FLIT', vin: 'VIN', placa: 'placa', manual: 'asociación manual' };
@@ -64,16 +66,22 @@ function useArchivoComprobante(id: string, habilitado: boolean) {
   return { archivo, error, reintentar: () => setNonce((n) => n + 1) };
 }
 
-export default function DetalleComprobante({ id, onClose, onColaActualizada, onResuelto, onCorregido, restoreFocusRef }: {
+export default function DetalleComprobante({ id, onClose, onColaActualizada, onResuelto, onCorregido, restoreFocusRef, inicial = null, apertura, onBorrador, revision = null }: {
   id: string;
   onClose: () => void;
-  /** Tras releer con éxito, o al pulsar «Actualizar la cola» en un 404 / `ya_resuelto`: la página refresca y anuncia. */
-  onColaActualizada: () => void;
+  /** Tras releer con éxito (con lo releído), o al pulsar «Actualizar la cola» en un 404 / `ya_resuelto`: la página refresca y anuncia. */
+  onColaActualizada: (releido?: ComprobanteDetalleDto) => void;
   /** Aplicado, adjuntado o descartado con éxito: la página muestra el toast, refresca y cierra. */
   onResuelto: (toast: string, alertas?: AlertaSaldoBolsa[]) => void;
   /** HU #13904: desaplicado o reemplazado con éxito: la página muestra el toast (y las alertas de saldo) y refresca, SIN cerrar. */
   onCorregido: (toast: string, alertas: AlertaSaldoBolsa[]) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
+  /** Bug #15217: lo que la persona llevaba en la fila, y por qué «Aplicar» abrió el detalle. */
+  inicial?: InicialPanel | null;
+  apertura?: AperturaDetalle;
+  onBorrador?: ComponentProps<typeof PanelAsociacion>['onBorrador'];
+  /** `pasando`: resuelto o saltado, a la espera del siguiente. `onYaResuelto`: otra persona lo resolvió antes. */
+  revision?: (Omit<RevisionPanel, 'atajos'> & { pasando: boolean; onYaResuelto: () => void }) | null;
 }) {
   const { user, hasFuncion } = useAuth();
   const [detalle, setDetalle] = useState<ComprobanteDetalleDto | null>(null);
@@ -81,8 +89,11 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   const [error, setError] = useState<{ texto: string; noExiste: boolean } | null>(null);
   const [nonce, setNonce] = useState(0);
   const [version, setVersion] = useState(0);
+  /** Lo que propone la lectura nueva tras «Releer». */
+  const [inicialReleido, setInicialReleido] = useState<InicialPanel | null>(null);
   const [releyendo, setReleyendo] = useState(false);
   const [errorReleer, setErrorReleer] = useState<string | null>(null);
+  const [notaReleer, setNotaReleer] = useState('');
   const [esPdf, setEsPdf] = useState<boolean | null>(null);
   const [errorSoporte, setErrorSoporte] = useState<string | null>(null);
   const lecturaRef = useRef<HTMLElement>(null);
@@ -100,6 +111,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   useEffect(() => {
     let vivo = true;
     setDetalle(null); setError(null);
+    setVersion(0); setReleyendo(false); setErrorReleer(null); setNotaReleer('');
     api.get<ComprobanteDetalleDto>(`${RUTA_COMPROBANTES}/${id}`)
       .then((d) => { if (vivo) setDetalle(d); })
       .catch((e) => {
@@ -110,20 +122,26 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
     return () => { vivo = false; };
   }, [id, nonce]);
 
-  const releer = useCallback(async () => {
-    setReleyendo(true); setErrorReleer(null);
+  const idVigente = useRef(id);
+  useEffect(() => { idVigente.current = id; }, [id]);
+  const releer = async () => {
+    setReleyendo(true); setErrorReleer(null); setNotaReleer('');
     try {
-      const d = await api.post<ComprobanteDetalleDto>(`${RUTA_COMPROBANTES}/${id}/releer`);
-      setDetalle(d); setVersion((v) => v + 1);
-      onColaActualizada();
+      const d = await releerComprobante(id);
+      if (idVigente.current !== id) return;
+      if (revision && d.estado !== 'pendiente') {
+        onResuelto(d.estado === 'aplicado' ? `Con la nueva lectura, FLITO lo aplicó${d.tramite ? ` a ${d.tramite.idFlit}` : ''}.` : 'Alguien ya lo resolvió.');
+        return;
+      }
+      if (detalle && JSON.stringify([d.campos, d.candidatos, d.resolucion]) === JSON.stringify([detalle.campos, detalle.candidatos, detalle.resolucion])) setNotaReleer('La lectura no cambió.');
+      else { setDetalle(d); setInicialReleido(inicialDesdeFila(d)); setVersion((v) => v + 1); }
+      onColaActualizada(d);
     } catch (e) {
-      const codigo = e instanceof ApiError ? (e.rawDetails as { codigo?: string } | null)?.codigo : undefined;
-      const sigueCaido = (e instanceof ApiError && e.status === 503) || codigo === CodigoErrorComprobante.OCR_NO_DISPONIBLE;
-      setErrorReleer(sigueCaido ? COPY_RELEER_503 : e instanceof ApiError && e.status === 429 ? COPY_RELEER_429 : COPY_RELEER_FALLO);
+      if (idVigente.current === id) setErrorReleer(textoErrorReleer(e));
     } finally {
-      setReleyendo(false);
+      if (idVigente.current === id) setReleyendo(false);
     }
-  }, [id, onColaActualizada]);
+  };
 
   const paginas = detalle ? textoPaginas(detalle.paginas) : null;
   const titulo = detalle ? `Comprobante · ${detalle.archivo.nombre}${paginas ? ` · ${paginas}` : ''}` : 'Comprobante';
@@ -131,11 +149,11 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   const chipTipo = campoTipo ? chipConfianza(campoTipo) : { texto: 'Sin lectura', tono: 'neutral' as ChipTone };
   const sinLectura = detalle?.motivoPendiente === MotivoPendienteComprobante.OCR_NO_DISPONIBLE;
   const puedeReleer = detalle?.estado === 'pendiente' && hasFuncion('comprobantes.comprobante.releer');
-  const actualizarCola = () => { onColaActualizada(); onClose(); };
+  const actualizarCola = () => { if (revision) revision.onYaResuelto(); else { onColaActualizada(); onClose(); } };
   // HU #13904: repinta con lo devuelto (pendiente → panel; descartado → solo lectura) y lleva el foco
   // al diálogo, cuyo nombre accesible es el título de la ficha repintada.
   const alCorregido = (c: Correccion) => {
-    setDetalle(c.detalle); setVersion((v) => v + 1);
+    setDetalle(c.detalle); setInicialReleido(null); setVersion((v) => v + 1);
     onCorregido(c.toast, c.alertas);
     requestAnimationFrame(() => lecturaRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus());
   };
@@ -146,7 +164,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   };
   const motivoFicha = detalle?.estado === 'aplicado' ? detalle.aplicadoMotivo : detalle?.estado === 'descartado' ? detalle.descartadoMotivo : null;
   const asociacion = detalle ? asociacionDe(detalle) : null;
-  const segundoTexto = detalle ? textoAsociacion(detalle, true) : '';
+  const segundoTexto = !detalle ? '' : detalle.estado === 'pendiente' ? textoFalta(detalle) : textoAsociacion(detalle, true);
   // AC3: «Ver trámite» solo con placa y con la página; «Ver soportes» solo con trámite y la función
   // (la ruta `GET /flito/tramites/:id/soportes` la exige). Sin guarda el control NO existe.
   // En un pendiente ambos apuntan a `detalle.tramite` (el cruce fijado), nunca al combobox.
@@ -199,25 +217,16 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
         )}
       </div>
 
-      {(sinLectura || puedeReleer) && (
-        <div className="space-y-2">
-          {sinLectura && <p style={{ color: 'var(--color-text-primary)' }}>{COPY_SIN_LECTURA}</p>}
-          {puedeReleer && (
-            <div className="flex flex-wrap items-center gap-3">
-              <GradientButton variant="secondary" type="button" disabled={releyendo} onClick={releer}>Releer</GradientButton>
-              {releyendo && <span role="status" aria-live="polite" className="text-xs">Releyendo…</span>}
-            </div>
-          )}
-          {errorReleer && <p role="alert" className="text-[color:var(--kit-rojo-texto)]">{errorReleer}</p>}
-        </div>
-      )}
+      {sinLectura && <p style={{ color: 'var(--color-text-primary)' }}>{COPY_SIN_LECTURA}</p>}
     </>
   );
 
   return (
-    <FlitModal title={titulo} onClose={onClose} full restoreFocusRef={restoreFocusRef}>
-      <div className="grid h-full min-h-0 grid-cols-1 gap-4 lg:grid-cols-[55fr_45fr] lg:grid-rows-[minmax(0,1fr)]" aria-busy={!detalle && !error}>
-        <section aria-label="Documento" className="flex min-h-0 flex-col gap-2 max-lg:max-h-[45vh]">
+    <FlitModal title={titulo} onClose={onClose} full restoreFocusRef={restoreFocusRef}
+      antetitulo={revision ? (revision.quedan === 1 ? 'Es el último por revisar' : `Quedan ${revision.quedan} por revisar`) : undefined}>
+      {/* Por debajo de 1024 px desplaza el modal entero, con el pie pegado abajo: dos zonas con scroll dejaban el formulario sin sitio. */}
+      <div className="grid grid-cols-1 gap-4 lg:h-full lg:min-h-0 lg:grid-cols-[55fr_45fr] lg:grid-rows-[minmax(0,1fr)]" aria-busy={!detalle && !error}>
+        <section aria-label="Documento" className="flex min-h-0 flex-col gap-2 max-lg:h-[40vh]">
           <div className="min-h-0 flex-1">
             {!puedeAbrirArchivo ? (
               <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{COPY_SIN_ARCHIVO}</p>
@@ -231,7 +240,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
             ) : esPdf ? (
               <VisorPdf url={archivo.url} nombre={detalle.archivo.nombre} paginaInicial={detalle.paginas?.[0]} />
             ) : (
-              <div className="h-full overflow-auto rounded-md" style={{ background: 'var(--color-border)' }}>
+              <div role="group" aria-label="Imagen del documento" tabIndex={0} className="flit-focus h-full overflow-auto rounded-md" style={{ background: 'var(--color-border)' }}>
                 <img src={archivo.url} alt={detalle.archivo.nombre} className="w-full rounded-sm bg-[var(--color-surface-elevated)]" />
               </div>
             )}
@@ -251,12 +260,15 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
                 ? <GradientButton variant="secondary" onClick={actualizarCola}>Actualizar la cola</GradientButton>
                 : <GradientButton variant="secondary" onClick={() => setNonce((n) => n + 1)}>Reintentar</GradientButton>}
             </div>
-          ) : !detalle ? (
+          ) : !detalle || revision?.pasando ? (
             <div className="space-y-3" aria-hidden="true">
               {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="kit-esqueleto h-4" style={{ width: i < 3 ? '60%' : '100%' }} />)}
             </div>
           ) : detalle.estado === 'pendiente' ? (
-            <PanelAsociacion key={`${detalle.id}-${version}`} detalle={detalle} onResuelto={onResuelto} onActualizarCola={actualizarCola}>
+            <PanelAsociacion key={`${detalle.id}-${version}`} detalle={detalle} onResuelto={onResuelto} onActualizarCola={actualizarCola} onBorrador={onBorrador}
+              releer={puedeReleer ? { leyendo: releyendo, nota: notaReleer, error: errorReleer, onReleer: () => void releer() } : null}
+              revision={revision && { quedan: revision.quedan, aviso: revision.aviso, onSaltar: revision.onSaltar, atajos: !verSoportes }}
+              {...(version === 0 ? { inicial, foco: apertura?.foco, errorInicial: apertura?.error } : { inicial: inicialReleido })}>
               {cabecera}
             </PanelAsociacion>
           ) : (

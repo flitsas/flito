@@ -237,7 +237,7 @@ test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
 
   test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER, { funciones: FUNCIONES }); });
 
-  test('chip Correo solo en la fila de correo (la manual dice «Manual» sin chip) y el filtro Origen consulta con origenCarga (mata: filtro sin parámetro)', async ({ page }) => {
+  test('«Por correo» solo en la fila de correo, sin el remitente (Bug #15217: queda en el detalle), y el filtro Origen consulta con origenCarga (mata: filtro sin parámetro)', async ({ page }) => {
     const gets: string[] = [];
     await mockOutlook(page, conexion({ estado: 'pausada_auth' }));
     await page.route(/\/api\/flito\/comprobantes(\?|$)/, (route) => {
@@ -250,8 +250,9 @@ test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
       return route.fulfill(json({ items, total: items.length, page: 1, pageSize: 50 }));
     });
     await page.goto('/flito/comprobantes');
-    await expect(page.getByText('de ops@demo.example')).toBeVisible();
-    await expect(page.locator('[data-flit-chip]', { hasText: 'Correo' })).toHaveCount(1);
+    await expect(page.getByRole('row', { name: /recibo\.pdf/ })).toContainText('Por correo');
+    await expect(page.locator('tbody').getByText('Por correo')).toHaveCount(1);
+    await expect(page.getByText(/ops@demo\.example/)).toHaveCount(0);
     await expect(page.getByRole('alert').filter({ hasText: 'Tu Outlook está pausado.' })).toBeVisible();
     await page.getByLabel('Origen de carga').selectOption('correo');
     await expect(page.getByText('No hay comprobantes llegados por correo con estos filtros.')).toBeVisible();
@@ -270,7 +271,7 @@ test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
     await page.route(/\/api\/flito\/comprobantes\/[0-9a-f-]+\/archivo$/, (route) => route.fulfill({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4 t' }));
 
     await page.goto('/flito/comprobantes');
-    await page.getByRole('button', { name: /^Asociar recibo\.pdf/ }).click();
+    await page.getByRole('button', { name: /^Ver recibo\.pdf/ }).click();
     const bloque = page.getByRole('group', { name: 'Correo' });
     await expect(bloque).toBeVisible();
     await expect(bloque).toContainText('De: recaudo-notaria-doce-bogota@notaria12.example');
@@ -279,7 +280,7 @@ test.describe('Épica #15147 · delta de la cola de Comprobantes', () => {
 
     cuerpo = { ...base, origenCarga: 'manual', correoRemitente: null, correoAsunto: null, campos, candidatos: [] };
     await page.reload();
-    await page.getByRole('button', { name: /^Asociar recibo\.pdf/ }).click();
+    await page.getByRole('button', { name: /^Ver recibo\.pdf/ }).click();
     await expect(page.getByRole('dialog', { name: /Comprobante/ })).toBeVisible();
     await expect(page.getByText('Leído:').first()).toBeVisible();
     await expect(page.getByRole('group', { name: 'Correo' })).toHaveCount(0);
