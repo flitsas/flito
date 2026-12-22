@@ -977,7 +977,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await entrarComoAdminDemo(page);
 
     await page.goto('/flito/comprobantes');
-    await expect(page.getByRole('button', { name: /Asociar comprobante-demo-1/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ver comprobante-demo-1.pdf' })).toBeVisible();
 
     // Paso 1 — Cargar comprobantes.
     await page.getByRole('button', { name: 'Cargar comprobantes' }).click();
@@ -990,16 +990,16 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await sinFoco(page);
 
-    // Paso 4 — La cola agrupada por carga, con sus filtros. Épica #15147: se baja lo justo para ver a la vez el
-    // filtro «Origen», la columna Origen con el chip «Correo» y la barra flotante fuera del encuadre.
+    // Paso 4 — La cola agrupada por carga, con sus filtros. Bug #15217: se baja hasta ver las cuatro filas (lista para
+    // aplicar, placa parecida, sin lectura y en espera), con la barra flotante fuera del encuadre.
     const mostrarBarraCola = await sinBarraFlotante(page);
-    await page.evaluate(() => window.scrollBy(0, 220));
+    await page.evaluate(() => window.scrollBy(0, 480));
     await capturar(page, dir, '02-cola');
     await page.evaluate(() => window.scrollTo(0, 0));
     await mostrarBarraCola();
 
     // Paso 5 y «Asociar y aplicar» — el documento a la izquierda, lo leído a la derecha.
-    await page.getByRole('button', { name: /Asociar comprobante-demo-1/ }).click();
+    await page.getByRole('button', { name: 'Ver comprobante-demo-1.pdf' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('img', { name: 'comprobante-demo-1.pdf' })).toBeVisible();
     await capturar(page, dir, '03-asociar');
