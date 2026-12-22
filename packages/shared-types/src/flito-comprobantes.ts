@@ -383,7 +383,11 @@ export interface CampoComprobanteDto {
   confirmadoPor?: string | null;
 }
 
-export type AdmisionConcepto = 'admite' | 'ya_pagado' | 'no_gestionado' | 'estado_no_permitido' | 'liquidado' | 'ya_documentado';
+/**
+ * `no_gestionado`: el trámite no tiene registro de ese concepto. En impuesto, además, FLITO no lo gestiona: al aplicar a mano se da de alta (#15068).
+ * `sin_registro` (Bug #15217): solo impuesto. No tiene registro y tampoco se puede dar de alta (FLITO sí lo gestiona, o falta el organismo o la compañía): el pago siempre se rechaza.
+ */
+export type AdmisionConcepto = 'admite' | 'ya_pagado' | 'no_gestionado' | 'sin_registro' | 'estado_no_permitido' | 'liquidado' | 'ya_documentado';
 
 /** F2: un trámite que la llave leída alcanza y qué concepto admite. Sin datos de persona. */
 export interface CandidatoTramiteDto {

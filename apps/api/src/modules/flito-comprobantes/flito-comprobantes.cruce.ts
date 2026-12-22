@@ -24,6 +24,7 @@ import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import {
   clients, flitoComprobantes, flitoDerechosTramite, flitoImpuestos, flitoLiquidaciones, flitoSoat, flitoTramites, vehicles,
 } from '../../db/schema.js';
+import { organismoAutogestionaSql } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 
 /** Tope del buscador manual (`POST /tramites/buscar`): más de 20 no es «buscar», es listar. */
 export const MAX_CANDIDATOS_BUSQUEDA = 20;
@@ -114,6 +115,9 @@ export const PROYECCION_CANDIDATO = {
   soatId: flitoTramites.soatId,
   soatEstado: flitoSoat.estado,
   impuestoEstado: flitoImpuestos.estado,
+  impuestosAutogestionable: clients.impuestosAutogestionable,
+  organismoCodigo: flitoTramites.organismoCodigo,
+  organismoAutogestiona: organismoAutogestionaSql(flitoTramites.organismoCodigo),
   derechoId: flitoDerechosTramite.id,
   liquidacionId: flitoLiquidaciones.id,
   docTramiteDigital: documentado(ConceptoCosto.TRAMITE_DIGITAL),
@@ -133,6 +137,11 @@ export interface FilaCandidato {
   soatId: string | null;
   soatEstado: string | null;
   impuestoEstado: string | null;
+  /** `null` = el trámite no tiene compañía (la columna es NOT NULL). */
+  impuestosAutogestionable: boolean | null;
+  organismoCodigo: string | null;
+  /** Con `organismoCodigo` NULL también es false. */
+  organismoAutogestiona: boolean;
   derechoId: string | null;
   liquidacionId: string | null;
   docTramiteDigital: boolean | null;
@@ -153,12 +162,20 @@ function consultaCandidatos() {
 
 // ─────────────────────────── admite por concepto ─────────────────────────────
 
-/** SOAT e impuesto comparten regla: `solicitado` admite, `pagado` ya está, sin registro no se gestiona aquí, otro estado no permite. */
-function admiteSolicitado(estado: string | null | undefined, existe: boolean): AdmisionConcepto {
-  if (!existe) return 'no_gestionado';
+/** SOAT e impuesto con registro comparten regla: `solicitado` admite, `pagado` ya está, otro estado no permite. */
+function admiteSolicitado(estado: string | null | undefined): AdmisionConcepto {
   if (estado === 'solicitado') return 'admite';
   if (estado === 'pagado') return 'ya_pagado';
   return 'estado_no_permitido';
+}
+
+/**
+ * Bug #15217: impuesto sin registro. La misma regla que `altaImpuestoSinFila` (duenos): al aplicar se da de alta si hay
+ * compañía y organismo y uno de los dos autogestiona; si FLITO lo gestiona, o falta alguno, el pago se rechaza.
+ */
+function impuestoSinRegistro(f: FilaCandidato): AdmisionConcepto {
+  if (f.impuestosAutogestionable == null || !f.organismoCodigo) return 'sin_registro';
+  return f.impuestosAutogestionable || f.organismoAutogestiona ? 'no_gestionado' : 'sin_registro';
 }
 
 /** Honorarios: sellado → `liquidado`; ya hay un pago aplicado del concepto → `ya_documentado`; si no, admite. */
@@ -169,7 +186,8 @@ function admiteHonorario(liquidado: boolean, documentado: boolean): AdmisionConc
 }
 
 /**
- * `admite[concepto]` de un candidato (AC3). Derecho: trámite `aprobado` sin derecho registrado admite;
+ * `admite[concepto]` de un candidato (AC3). Sin registro, el SOAT no se gestiona aquí y el impuesto depende de si se
+ * puede dar de alta. Derecho: trámite `aprobado` sin derecho registrado admite;
  * con derecho ya está pagado; no aprobado no permite. La logística autogestionada NO se calcula aquí:
  * sería informativa (no bloquea aplicar, cierre (e)) y exigiría mirar `logistica_autogestionable`, que
  * AC2 deja fuera del SQL (D8).
@@ -177,10 +195,12 @@ function admiteHonorario(liquidado: boolean, documentado: boolean): AdmisionConc
 export function admiteDe(f: FilaCandidato): Record<ConceptoCosto, AdmisionConcepto> {
   const liquidado = f.liquidacionId !== null && f.liquidacionId !== undefined;
   const aprobado = (f.flitEstado ?? '').toLowerCase() === 'aprobado';
+  const haySoat = f.soatId !== null && f.soatId !== undefined;
+  const hayImpuesto = f.impuestoEstado !== null && f.impuestoEstado !== undefined;
   const hayDerecho = f.derechoId !== null && f.derechoId !== undefined;
   return {
-    soat: admiteSolicitado(f.soatEstado, f.soatId !== null && f.soatId !== undefined),
-    impuesto: admiteSolicitado(f.impuestoEstado, f.impuestoEstado !== null && f.impuestoEstado !== undefined),
+    soat: haySoat ? admiteSolicitado(f.soatEstado) : 'no_gestionado',
+    impuesto: hayImpuesto ? admiteSolicitado(f.impuestoEstado) : impuestoSinRegistro(f),
     derecho: hayDerecho ? 'ya_pagado' : aprobado ? 'admite' : 'estado_no_permitido',
     tramite_digital: admiteHonorario(liquidado, f.docTramiteDigital === true),
     logistica: admiteHonorario(liquidado, f.docLogistica === true),

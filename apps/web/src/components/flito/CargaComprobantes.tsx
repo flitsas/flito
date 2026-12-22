@@ -24,8 +24,8 @@ const COPY_ZIP = 'FLITO no abre ZIP en esta carga: sube los PDF o las imágenes 
 
 export default function CargaComprobantes({ onClose, onListo, onVerOriginal }: {
   onClose: () => void;
-  /** «Listo»: cierra, refresca la cola y la deja filtrada por esta carga. */
-  onListo: (loteId: string) => void;
+  /** «Listo»: cierra, refresca la cola y la deja filtrada por esta carga, en la pestaña donde quedó. */
+  onListo: (loteId: string, resultado: ResultadoCargaComprobantes) => void;
   /** «Ver el original» de un duplicado: abre el detalle de ese comprobante ENCIMA del modal. */
   onVerOriginal: (comprobanteId: string) => void;
 }) {
@@ -60,7 +60,7 @@ export default function CargaComprobantes({ onClose, onListo, onVerOriginal }: {
   };
 
   return (
-    <FlitModal title="Cargar comprobantes" onClose={resultado ? () => onListo(loteId) : onClose} wide>
+    <FlitModal title="Cargar comprobantes" onClose={resultado ? () => onListo(loteId, resultado) : onClose} wide>
       {!resultado ? (
         <div className="space-y-3">
           <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
@@ -93,7 +93,7 @@ export default function CargaComprobantes({ onClose, onListo, onVerOriginal }: {
             <StatusChip tone="danger">Fallidos {resultado.fallidos.length}</StatusChip>
           </div>
           <TablaResultadoCarga resultado={resultado} items={seleccion.items} onVerOriginal={onVerOriginal} />
-          <GradientButton onClick={() => onListo(loteId)}>Listo</GradientButton>
+          <GradientButton onClick={() => onListo(loteId, resultado)}>Listo</GradientButton>
         </div>
       )}
     </FlitModal>

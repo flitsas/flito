@@ -69,6 +69,7 @@ const TRAMITE = '5a3c4c2e-0f9b-4e6e-9a1d-2c3b4a5d6e7f';
 const candidato = () => ({
   tramiteId: TRAMITE, idFlit: 'FLIT-XYZ', placa: 'XYZ789', vin: null, tipoTramite: 'TRASPASO', empresa: 'Acme', flitEstado: 'Aprobado',
   soatId: null, soatEstado: null, impuestoEstado: 'solicitado', derechoId: null, liquidacionId: null,
+  impuestosAutogestionable: true, organismoCodigo: '11001', organismoAutogestiona: false,
   docTramiteDigital: false, docLogistica: false, docServiciosAdicionales: false, createdAt: new Date('2026-09-01T00:00:00Z'),
 });
 const BASE = '/api/flito/comprobantes';

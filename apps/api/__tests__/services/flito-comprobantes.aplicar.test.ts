@@ -98,7 +98,7 @@ vi.mock('../../src/shared/logger.js', () => ({ loggerFor: () => logMock, logger:
 const { fijarFuenteDePermisos } = await import('../../src/shared/permisos-efectivos.js');
 const {
   flitoComprobantes, flitoSoportes, flitoTramites, flitoImpuestos, flitoDerechosTramite, flitoSoat, flitoEstadoHistorial, auditLogs,
-  flitoLiquidaciones, flitoTarifasVigencias, flitoTramiteServiciosAdicionales, flitoServiciosAdicionalesTipos,
+  flitoLiquidaciones, flitoTarifasVigencias, flitoTramiteServiciosAdicionales, flitoServiciosAdicionalesTipos, flitoOrganismoVigencias,
 } = await import('../../src/db/schema.js');
 const { DerechoError } = await import('../../src/modules/flito-derechos/flito-derechos.service.js');
 const { aplicar, aplicarSchema, repartirCampos, CARPETA_APLICADOS } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.aplicar.js');
@@ -119,6 +119,7 @@ const T_LIQ = getTableName(flitoLiquidaciones);
 const T_TAR = getTableName(flitoTarifasVigencias);
 const T_SA = getTableName(flitoTramiteServiciosAdicionales);
 const T_TIPOS = getTableName(flitoServiciosAdicionalesTipos);
+const T_VIG = getTableName(flitoOrganismoVigencias);
 /** Bug #12913: el tipo de servicio adicional que paga el comprobante SA. */
 const TIPO = '8d2e1f3a-4b5c-4d6e-9f70-1a2b3c4d5e6f';
 const BASE = '/api/flito/comprobantes';
@@ -779,17 +780,40 @@ describe('HU #12630 — POST /:id/aplicar con esPago=true: SOAT / impuesto / der
     ['soat', 'soat_id NULL', { soatId: null }, {}, false],
     ['soat', 'SOAT con_novedad', { soatId: 'soat-1', soatEstado: 'con_novedad' }, {}, true],
     ['soat', 'SOAT pendiente', { soatId: 'soat-1', soatEstado: 'pendiente' }, {}, true],
-    ['impuesto', 'sin fila de impuesto', {}, { imp: [] }, false],
     ['impuesto', 'impuesto pendiente', {}, { imp: [impuesto({ estado: 'pendiente' })] }, true],
     ['impuesto', 'impuesto con_novedad', {}, { imp: [impuesto({ estado: 'con_novedad' })] }, true],
     ['derecho', 'trámite no aprobado', { flitEstado: 'en_revision' }, {}, true],
-  ] as const)('AC4 — %s · %s → 409 destino_no_admite con puedeAdjuntar según haya destino que atar, sin S3 ni tx', async (concepto, _caso, tram, extra, puedeAdjuntar) => {
+  ] as const)('AC4 — %s · %s → 409 destino_no_admite con su puedeAdjuntar, sin S3 ni tx', async (concepto, _caso, tram, extra, puedeAdjuntar) => {
     const app = await buildApp();
     kdb.when.selectOnce(T_COMP, [cabecera({ paginas: [2] })]).select(T_TRAM, [tramite(tram)]).select(T_IMP, extra.imp ?? []).select(T_DER, []);
     const res = await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(pago({ concepto }));
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ codigo: 'destino_no_admite', detalle: expect.any(String), puedeAdjuntar });
     sinEscrituras();
+  });
+
+  it.each([
+    ['FLITO lo gestiona', { organismoCodigo: '11001', companiaId: 1, vehiculoId: 9, impuestosAutogestionable: false }, []],
+    ['al trámite le falta el organismo', { organismoCodigo: null, companiaId: 1, vehiculoId: 9, impuestosAutogestionable: true }, []],
+    ['otro trámite del vehículo ya tiene el del año', { organismoCodigo: '11001', companiaId: 1, vehiculoId: 9, impuestosAutogestionable: true },
+      [{ id: 'imp-2', tramiteId: T2, estado: 'solicitado', extraccion: null, pagadoEn: null, estadoTramite: null }]],
+  ])('Bug #15217 — impuesto sin registro que no se puede dar de alta (%s): 409 con puedeAdjuntar=true, y la misma petición con esPago=false se acepta sin atar impuesto', async (_caso, tram, bloqueantes) => {
+    const app = await buildApp();
+    const enviar = async (esPago: boolean) => request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(pago({ concepto: 'impuesto', esPago }));
+    kdb.when.selectOnce(T_COMP, [cabecera({ paginas: [2] })]).select(T_TRAM, [tramite(tram)]).selectOnce(T_IMP, []).selectOnce(T_IMP, bloqueantes)
+      .select(T_VIG, [{ modalidad: 'requiere_gestion' }]);
+    const rechazo = await enviar(true);
+    expect(rechazo.status).toBe(409);
+    expect(rechazo.body).toMatchObject({ codigo: 'destino_no_admite', detalle: expect.any(String), puedeAdjuntar: true });
+    sinEscrituras();
+
+    kdb.reset(); espia.reiniciar(); espiarFor();
+    armarAplicar();
+    kdb.when.select(T_TRAM, [tramite(tram)]).select(T_IMP, []);
+    expect((await enviar(false)).status).toBe(200);
+    expect(espia.updatesEn(T_SOP)[0]!.datos).toEqual({ tipo: 'documento_tramite' });
+    expect(espia.updatesEn(T_COMP)[0]!.datos).toMatchObject({ estado: 'aplicado', concepto: 'impuesto', esPago: false, valor: null });
+    expect(espia.insertsEn(T_IMP)).toEqual([]);
   });
 
   it('AC4 — la misma petición con esPago=false sobre un SOAT pagado se adjunta como documentación (camino de #12629): sin guarda, sin dueño, es_pago=false y valor NULL', async () => {
