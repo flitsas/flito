@@ -17,6 +17,7 @@ import {
   MotivoPendienteComprobante, TipoDocumentoComprobante, type AsociacionComprobante, type CampoComprobanteDto,
   type CampoExtraido, type ComprobanteDetalleDto, type ComprobanteListaDto, type ErrorComprobanteDto,
   type ExtraccionComprobante, type FuentesPlacaDto, type ListaComprobantesDto, type NivelConfianza, type OrigenCargaComprobante,
+  type ResolucionComprobanteDto,
 } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
@@ -26,8 +27,9 @@ import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.servi
 import type { LecturaSubDocumento } from './flito-comprobantes.ocr.js';
 import { candidatosPorLlave, type ResultadoCruce } from './flito-comprobantes.cruce.js';
 import { exigeDosFuentes, veredictoPlaca, type EvidenciaLectura } from './flito-comprobantes.evidencia.js';
-import { EXPR_REINTENTO_AUTOMATICO } from './flito-comprobantes.expr.js';
+import { CONDICION_ESPERA, EXPR_ESPERA, EXPR_REINTENTO_AUTOMATICO } from './flito-comprobantes.expr.js';
 import { conOtroRecibo } from './flito-comprobantes.otro-recibo.js';
+import { resolucionesDe } from './flito-comprobantes.resolucion.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { actorVisible, companiaDeAlcance } from '../../shared/alcance-filas.js';
 
@@ -329,17 +331,18 @@ const iso = (d: Date | string | null | undefined): string | null => (d ? new Dat
 const num = (v: string | number | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
 
 /** Lo que `consultaLista` calcula además de las columnas. */
-type FilaCalculada = FilaLista & { ocrConcepto: string | null; reintentoAutomatico: boolean };
+type FilaCalculada = FilaLista & { ocrConcepto: string | null; reintentoAutomatico: boolean; esperaTramite: boolean };
 
 /** Lo mismo que mira el cron: apagado, prometer un reintento sería falso. */
 const reintentoEncendido = (): boolean => env.COMPROBANTES_REINTENTO_CRON_ENABLED && env.COMPROBANTES_AUTO_APLICAR !== '0';
+
+const seReintenta = (r: FilaCalculada, repetido: boolean): boolean => reintentoEncendido() && r.reintentoAutomatico === true && !repetido;
 
 /**
  * `alcance` decide la proyección (HU #13426, Habeas Data): la compañía no recibe quién de FLIT subió,
  * aplicó o descartó (`actorVisible`). `subidoPorNombre` es `string` en el contrato: va `''`, su vacío.
  */
-function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetidos: ReadonlySet<string>): ComprobanteListaDto {
-  const repetido = repetidos.has(r.id!);
+function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetido: boolean, resolucion: ResolucionComprobanteDto | null): ComprobanteListaDto {
   const sinEnlace = alcance.enlace === 'ninguno';
   const actor = <T>(v: T): T | null => actorVisible(alcance, v);
   const esCorreo = r.origenCarga === 'correo';
@@ -379,9 +382,9 @@ function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetidos: Readon
     correoRemitente: esCorreo ? r.correoRemitente ?? null : null,
     correoAsunto: esCorreo ? r.correoAsunto ?? null : null,
     // A quien tiene enlace no se le dice ninguno de los dos: el otro recibo puede no ser de su compañía, y el primero lo delataría.
-    reintentoAutomatico: sinEnlace && reintentoEncendido() && r.reintentoAutomatico === true && !repetido,
+    reintentoAutomatico: sinEnlace && seReintenta(r, repetido),
     otroReciboIgual: sinEnlace && repetido,
-    resolucion: null,
+    resolucion,
   };
 }
 
@@ -389,7 +392,8 @@ function consultaLista() {
   // `ocrConcepto`: solo el concepto leído y confiable (no la extracción entera, que nunca sale en el listado).
   const ocrConcepto = sql<string | null>`case when ${flitoComprobantes.extraccion}->'concepto'->>'confiable' = 'true' then ${flitoComprobantes.extraccion}->'concepto'->>'valor' end`.as('ocr_concepto');
   const reintentoAutomatico = sql<boolean>`${EXPR_REINTENTO_AUTOMATICO}`.as('reintento_automatico');
-  return db.select({ ...PROYECCION_LISTA, ocrConcepto, reintentoAutomatico }).from(flitoComprobantes)
+  const esperaTramite = sql<boolean>`${EXPR_ESPERA}`.as('espera_tramite');
+  return db.select({ ...PROYECCION_LISTA, ocrConcepto, reintentoAutomatico, esperaTramite }).from(flitoComprobantes)
     .innerJoin(flitoSoportes, eq(flitoSoportes.id, flitoComprobantes.soporteId))
     .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId))
     .leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
@@ -397,19 +401,50 @@ function consultaLista() {
     .leftJoin(descartadoPor, eq(descartadoPor.id, flitoComprobantes.descartadoPorId));
 }
 
-/** Las filas de `consultaLista` como DTO, con lo que depende de los demás pendientes. */
-async function aDtos(filas: unknown[], alcance: AlcanceResuelto): Promise<ComprobanteListaDto[]> {
-  const calculadas = filas as FilaCalculada[];
-  const repetidos = await conOtroRecibo(calculadas.filter((r) => r.estado === EstadoComprobante.PENDIENTE).map((r) => r.id!));
-  return calculadas.map((r) => aListaDto(r, alcance, repetidos));
+const pendientesDe = (filas: FilaCalculada[]): FilaCalculada[] => filas.filter((r) => r.estado === EstadoComprobante.PENDIENTE);
+
+/**
+ * Las filas de `consultaLista` como DTO. `conResolucion` (Bug #15217): solo para quien puede aplicar y no tiene enlace; a
+ * los demás no se les calcula, ni cuesta una consulta.
+ */
+async function aDtos(filas: FilaCalculada[], alcance: AlcanceResuelto, repetidos: ReadonlySet<string>, conResolucion: boolean): Promise<ComprobanteListaDto[]> {
+  const resoluciones = await resolucionesDe(!conResolucion ? [] : pendientesDe(filas).map((r) => ({
+    id: r.id!, estado: r.estado, tipoDocumento: r.tipoDocumento, concepto: r.concepto as ConceptoCosto | null, esPago: r.esPago,
+    placaLeida: r.placaLeida, vinLeido: r.vinLeido, idFlitLeido: r.idFlitLeido, detallePendiente: r.detallePendiente, createdAt: r.createdAt!,
+    otroRecibo: repetidos.has(r.id!), seReintenta: seReintenta(r, repetidos.has(r.id!)), esperaTramite: r.esperaTramite === true,
+  })));
+  return filas.map((r) => aListaDto(r, alcance, repetidos.has(r.id!), resoluciones.get(r.id!) ?? null));
 }
 
-export async function listar(f: FiltrosListado, alcance: AlcanceResuelto = { enlace: 'ninguno' }): Promise<ListaComprobantesDto> {
-  const where = and(condicionesListado(f), condicionAlcanceComprobantes(alcance)); // página y COUNT
-  const [conteo] = await db.select({ total: sql<number>`count(*)::int` }).from(flitoComprobantes).where(where);
+/** Los que esperan a su trámite en TODO el filtro (las tablas unidas son las que miran los filtros por ID FLIT y placa). */
+async function idsEnEspera(where: SQL | undefined): Promise<string[]> {
+  const filas = await db.select({ id: flitoComprobantes.id }).from(flitoComprobantes)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId)).leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
+    .where(and(where, CONDICION_ESPERA));
+  return filas.map((r) => r.id);
+}
+
+/**
+ * `puedeAplicar`: el usuario tiene `comprobantes.comprobante.aplicar`. El resumen cuenta TODO el filtro, no la página, y sale
+ * de la misma condición que `resolucion.espera`.
+ */
+export async function listar(f: FiltrosListado, alcance: AlcanceResuelto = { enlace: 'ninguno' }, puedeAplicar = false): Promise<ListaComprobantesDto> {
+  const conResolucion = puedeAplicar && alcance.enlace === 'ninguno';
+  const conResumen = conResolucion && (f.estado === EstadoComprobante.PENDIENTE || f.asociacion === 'pendiente');
+  const where = and(condicionesListado(f), condicionAlcanceComprobantes(alcance)); // página, COUNT y resumen
+  const [conteo] = await db.select({ total: sql<number>`count(*)::int` }).from(flitoComprobantes)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId)).leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
+    .where(where);
   const filas = await consultaLista().where(where).orderBy(...ordenListado())
-    .limit(f.pageSize).offset((f.page - 1) * f.pageSize);
-  return { items: await aDtos(filas, alcance), total: conteo?.total ?? 0, page: f.page, pageSize: f.pageSize, resumen: null };
+    .limit(f.pageSize).offset((f.page - 1) * f.pageSize) as FilaCalculada[];
+  const esperan = conResumen && reintentoEncendido() ? await idsEnEspera(where) : [];
+  const repetidos = await conOtroRecibo([...new Set([...pendientesDe(filas).map((r) => r.id!), ...esperan])]);
+  const total = conteo?.total ?? 0;
+  const enEspera = esperan.filter((id) => !repetidos.has(id)).length;
+  return {
+    items: await aDtos(filas, alcance, repetidos, conResolucion), total, page: f.page, pageSize: f.pageSize,
+    resumen: conResumen ? { ayuda: Math.max(0, total - enEspera), esperan: enEspera } : null,
+  };
 }
 
 // ─────────────────────────── Detalle ─────────────────────────────────────────
@@ -437,9 +472,11 @@ function fuentesDePlaca(evidencia: EvidenciaLectura | null, base: ComprobanteLis
   return { ...evidencia.placas, resultado: veredictoPlaca(evidencia, base.tramite ? base.tramite.placa : undefined) };
 }
 
-export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: 'ninguno' }): Promise<ComprobanteDetalleDto> {
+export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: 'ninguno' }, puedeAplicar = false): Promise<ComprobanteDetalleDto> {
   // HU #13426 (AC2): el alcance va EN EL WHERE: lo ajeno responde igual que lo inexistente (404).
-  const [base] = await aDtos(await consultaLista().where(and(eq(flitoComprobantes.id, id), condicionAlcanceComprobantes(alcance))).limit(1), alcance);
+  const filas = await consultaLista().where(and(eq(flitoComprobantes.id, id), condicionAlcanceComprobantes(alcance))).limit(1) as FilaCalculada[];
+  const repetidos = await conOtroRecibo(pendientesDe(filas).map((r) => r.id!));
+  const [base] = await aDtos(filas, alcance, repetidos, puedeAplicar && alcance.enlace === 'ninguno');
   if (!base) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El comprobante no existe');
   // Lo que SOLO el detalle expone: la lectura cruda y, para la ficha (HU #12634 AC6), los motivos y el
   // soporte hijo aplicado; y la constancia de la diferencia aceptada (F3, HU #12654: quién, cuándo y

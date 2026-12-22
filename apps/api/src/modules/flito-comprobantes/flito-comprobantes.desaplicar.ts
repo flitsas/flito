@@ -275,7 +275,7 @@ export async function visibleEnAlcance(id: string, alcance: AlcanceResuelto): Pr
 // ─────────────────────────── Operaciones ─────────────────────────────────────
 
 /** `POST /:id/desaplicar` (AC1-AC6, AC8, AC9). 404 → 409 no_aplicado / dueno_no_reversible → 400 → tx. */
-export async function desaplicar(id: string, cuerpo: unknown, ctx: ComprobanteCtx): Promise<{ comprobante: ComprobanteDetalleDto; destino: DestinoDesaplicacion; motivo: string }> {
+export async function desaplicar(id: string, cuerpo: unknown, ctx: ComprobanteCtx, puedeAplicar = false): Promise<{ comprobante: ComprobanteDetalleDto; destino: DestinoDesaplicacion; motivo: string }> {
   await leerAplicado(id);
   const parsed = desaplicarSchema.safeParse(cuerpo ?? {});
   if (!parsed.success) throw datosInvalidos('Elige el destino (pendiente o descartado) y escribe un motivo de 5 a 500 caracteres');
@@ -290,7 +290,7 @@ export async function desaplicar(id: string, cuerpo: unknown, ctx: ComprobanteCt
   }
   log.info({ comprobanteId: id, tramiteId: original.tramiteId, concepto: original.concepto, esPago: original.esPago, destino, por: ctx.userId },
     'Comprobante desaplicado');
-  return { comprobante: await detalle(id), destino, motivo: texto };
+  return { comprobante: await detalle(id, undefined, puedeAplicar), destino, motivo: texto };
 }
 
 /**

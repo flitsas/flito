@@ -20,18 +20,18 @@ import {
   type EstadoComprobante, type MotivoPendienteComprobante,
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
-import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { exigirFuncion, funcionesConcedidas } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
-import { comprobantesCargaLimiter, comprobantesMasivoLimiter, comprobantesReleerLimiter } from '../../shared/middleware/rateLimiter.js';
+import { comprobantesCargaLimiter, comprobantesMasivoLimiter, comprobantesReleerLimiter, comprobantesTramitesLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esUuid } from '../../shared/utils/uuid.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { cargarLote, type ArchivoCargado } from './flito-comprobantes.carga.js';
 import { ComprobanteError, detalle, listar, normalizarLlave, urlArchivo, type ComprobanteCtx } from './flito-comprobantes.service.js';
 import { releer } from './flito-comprobantes.relectura.js';
 import { comprobanteDeMovimiento } from '../flito-bolsas/flito-bolsas.movimiento-extras.js';
-import { candidatosPorTexto } from './flito-comprobantes.cruce.js';
-import { aceptarDiferencia, aplicar, descartar, motivoSchema } from './flito-comprobantes.aplicar.js';
+import { buscarTramites } from './flito-comprobantes.resolucion.js';
+import { aceptarDiferencia, aplicarConCausas, descartar, motivoSchema } from './flito-comprobantes.aplicar.js';
 import { aplicarMasivo, aplicarMasivoSchema, descartarMasivo, descartarMasivoSchema } from './flito-comprobantes.masivo.js';
 import { desaplicar, reemplazar, visibleEnAlcance } from './flito-comprobantes.desaplicar.js';
 import { previewReclasificar, reclasificar, reclasificarSchema } from './flito-comprobantes.reclasificar.js';
@@ -40,6 +40,10 @@ export { aplicarSchema } from './flito-comprobantes.aplicar.js';
 
 const router = Router();
 router.use(authMiddleware);
+
+/** Bug #15217: «qué falta» y los trámites sugeridos son para quien puede aplicar. Es una sonda: no registra intento denegado. */
+const FN_APLICAR = 'comprobantes.comprobante.aplicar';
+const puedeAplicar = async (req: Request): Promise<boolean> => (await funcionesConcedidas(req, [FN_APLICAR])).has(FN_APLICAR);
 
 const ctxDe = (user: { sub: number; username: string; role: string }): ComprobanteCtx => ({ userId: user.sub, username: user.username, role: user.role });
 
@@ -138,7 +142,7 @@ router.post('/buscar', exigirFuncion('comprobantes.cola.ver'), async (req: Reque
   const placaN = placa ? normalizarLlave(placa) : undefined;
   if (placa && (placaN?.length ?? 0) < 3) { res.status(400).json({ error: 'La placa lleva al menos 3 letras o números', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
   try {
-    const lista = await listar({ ...resto, ...(idFlit ? { idFlit: idFlit.toUpperCase().replace(/\s+/g, '') } : {}), ...(placaN ? { placa: placaN } : {}) }, await alcanceDe(req));
+    const lista = await listar({ ...resto, ...(idFlit ? { idFlit: idFlit.toUpperCase().replace(/\s+/g, '') } : {}), ...(placaN ? { placa: placaN } : {}) }, await alcanceDe(req), await puedeAplicar(req));
     await registrarLecturaCorreo(req, lista.items, 'cola de comprobantes');
     res.setHeader('Cache-Control', 'no-store');
     res.json(lista);
@@ -149,30 +153,34 @@ router.get('/', exigirFuncion('comprobantes.cola.ver'), async (req: Request, res
   const parsed = listarSchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
   try {
-    const lista = await listar(parsed.data, await alcanceDe(req));
+    const lista = await listar(parsed.data, await alcanceDe(req), await puedeAplicar(req));
     await registrarLecturaCorreo(req, lista.items, 'cola de comprobantes');
+    res.setHeader('Cache-Control', 'no-store');
     res.json(lista);
   } catch (e) { handleError(res, e); }
 });
 
 // ── Buscador de trámites: por BODY, para que la llave no quede en la URL ni en los logs de acceso ──
-export const buscarTramitesSchema = z.object({ buscar: z.string().trim().min(3).max(60) });
+export const buscarTramitesSchema = z.object({
+  buscar: z.string().trim().min(3).max(60),
+  concepto: z.enum(CONCEPTOS_COSTO as [ConceptoCosto, ...ConceptoCosto[]]).optional(),
+});
 
 // HU #13426 (P-2, riesgo §7.3): busca entre TODOS los trámites y solo sirve a `aplicar` → cerrado a enlaces.
-router.post('/tramites/buscar', soloSinEnlace(), exigirFuncion('comprobantes.tramites.buscar'), async (req: Request, res: Response) => {
+router.post('/tramites/buscar', soloSinEnlace(), exigirFuncion('comprobantes.tramites.buscar'), comprobantesTramitesLimiter, async (req: Request, res: Response) => {
   const parsed = buscarTramitesSchema.safeParse(req.body ?? {});
-  if (!parsed.success) { res.status(400).json({ error: 'Escribe entre 3 y 60 caracteres', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.path[0] === 'concepto' ? 'Concepto inválido' : 'Escribe entre 3 y 60 caracteres', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
   try {
-    const candidatos = await candidatosPorTexto(parsed.data.buscar);
+    const encontrados = await buscarTramites(parsed.data.buscar, parsed.data.concepto ?? null);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ candidatos });
+    res.json(encontrados);
   } catch (e) { handleError(res, e); }
 });
 
 // ── Detalle ──────────────────────────────────────────────────────────────────────────────────────
 router.get('/:id', exigirFuncion('comprobantes.comprobante.ver'), exigirIdUuid, async (req: Request, res: Response) => {
   try {
-    const dto = await detalle(req.params.id, await alcanceDe(req));
+    const dto = await detalle(req.params.id, await alcanceDe(req), await puedeAplicar(req));
     await registrarLecturaCorreo(req, [dto], 'detalle de comprobante');
     res.setHeader('Cache-Control', 'no-store');
     res.json(dto);
@@ -204,7 +212,7 @@ router.get('/movimientos-bolsa/:movimientoId/archivo', exigirFuncion('comprobant
 // ── Releer: cualquier pendiente (Bug #15217); nunca crea filas ─────────────────────────────────────
 router.post('/:id/releer', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.releer'), comprobantesReleerLimiter, exigirIdUuid, async (req: Request, res: Response) => {
   try {
-    const dto = await releer(req.params.id, ctxDe(req.user!));
+    const dto = await releer(req.params.id, ctxDe(req.user!), await puedeAplicar(req));
     await audit(req, { action: 'update', resource: 'flito_comprobante', resourceId: req.params.id, detail: `Comprobante releído: ${dto.motivoPendiente}.` });
     res.setHeader('Cache-Control', 'no-store');
     res.json(dto);
@@ -262,8 +270,9 @@ router.post('/reclasificar', soloSinEnlace(), exigirFuncion('comprobantes.compro
 // ── Aplicar: 404 → 409 ya_resuelto → 400 → (pago: guarda del dueño 409 ya_pagado/destino_no_admite) → tx con FOR UPDATE ─
 router.post('/:id/aplicar', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.aplicar'), exigirIdUuid, async (req: Request, res: Response) => {
   try {
-    const comprobante = await aplicar(req.params.id, req.body, ctxDe(req.user!));
-    const motivo = typeof req.body?.motivo === 'string' && req.body.motivo.trim() ? ` Motivo: ${req.body.motivo.trim()}` : '';
+    const { comprobante, causas } = await aplicarConCausas(req.params.id, req.body, ctxDe(req.user!));
+    const escrito = typeof req.body?.motivo === 'string' && req.body.motivo.trim() ? ` Motivo: ${req.body.motivo.trim()}` : '';
+    const motivo = `${causas.length > 0 ? ` Causas: ${causas.join(', ')}.` : ''}${escrito}`;
     const detail = comprobante.esPago
       ? `Comprobante aplicado como pago de ${comprobante.concepto} al trámite ${comprobante.tramite?.idFlit ?? '—'} (cruce ${comprobante.cruce}).${motivo}`
       : `Comprobante adjuntado como documentación del trámite ${comprobante.tramite?.idFlit ?? '—'} (${comprobante.concepto}, cruce ${comprobante.cruce}).${motivo}`;
@@ -319,7 +328,7 @@ function sinEnlaceONoExiste(): (req: Request, res: Response, next: (e?: unknown)
 
 router.post('/:id/desaplicar', exigirFuncion('comprobantes.comprobante.desaplicar'), sinEnlaceONoExiste(), exigirIdUuid, async (req: Request, res: Response) => {
   try {
-    const { comprobante, destino, motivo } = await desaplicar(req.params.id, req.body, ctxDe(req.user!));
+    const { comprobante, destino, motivo } = await desaplicar(req.params.id, req.body, ctxDe(req.user!), await puedeAplicar(req));
     // El rastro de la desaplicación (quién/cuándo/motivo, AC1-AC2).
     await audit(req, { action: 'update', resource: 'flito_comprobante', resourceId: req.params.id, detail: `Comprobante desaplicado a ${destino}: ${motivo}` });
     res.setHeader('Cache-Control', 'no-store');

@@ -138,7 +138,7 @@ export async function guardarRelectura({ fila, lectura, cruce }: Relectura, { ha
 /** Con algo decidido a mano (un campo, el trámite o haberlo desaplicado), aplicar también le toca a una persona. */
 export const admiteAutomatico = (f: FilaPrevia): boolean => !f.conConfirmados && f.cruce !== CruceComprobante.MANUAL && f.autoEstado !== 'bloqueado';
 
-export async function releer(id: string, ctx: ComprobanteCtx): Promise<ComprobanteDetalleDto> {
+export async function releer(id: string, ctx: ComprobanteCtx, puedeAplicar = false): Promise<ComprobanteDetalleDto> {
   const relectura = await leerDeNuevo(id);
   await guardarRelectura(relectura);
   if (admiteAutomatico(relectura.fila)) {
@@ -149,5 +149,5 @@ export async function releer(id: string, ctx: ComprobanteCtx): Promise<Comproban
       log.warn({ comprobanteId: id, ...resumenFallo(e) }, 'Auto-aplicación tras releer fallida: el comprobante queda pendiente');
     }
   }
-  return detalle(id);
+  return detalle(id, undefined, puedeAplicar);
 }
