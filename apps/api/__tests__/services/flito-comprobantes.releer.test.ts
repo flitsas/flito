@@ -371,6 +371,20 @@ describe('Bug #15217 — releer respeta lo que ya había', () => {
     expect(aplicarMock).not.toHaveBeenCalled();
   });
 
+  it('solo escribe si `auto_estado` sigue siendo el leído: si alguien lo aplicó y lo desaplicó entre medias, 409', async () => {
+    const app = await buildApp();
+    for (const leido of ['habilitado', null]) {
+      kdb.reset(); espia.reiniciar();
+      leerMock.mockResolvedValue(aprobable());
+      kdb.when.selectOnce(T_COMP, [cabecera({ autoEstado: leido })]).selectOnce(T_SOP, [soporte]).select(T_TRAM, [candidato()]).update(T_COMP, []);
+      expect((await pedir(app)).status).toBe(409);
+      const q = renderizar(espia.updatesEn(T_COMP)[0]!.condiciones[0] as never);
+      const n = /"flito_comprobantes"\."auto_estado" is not distinct from \$(\d+)/.exec(q.sql);
+      expect(q.params[Number(n![1]) - 1]).toBe(leido);
+      expect(aplicarMock).not.toHaveBeenCalled();
+    }
+  });
+
   it('más de 60 relecturas en 15 minutos por persona → 429 sin leer', async () => {
     const app = await buildApp();
     const token = `Bearer ${await testToken({ sub: 4321, username: 'otra@flitsas.io', role: 'financiera' })}`;

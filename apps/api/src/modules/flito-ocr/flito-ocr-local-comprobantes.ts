@@ -23,14 +23,23 @@ export interface AnalisisLocal {
 
 const NO_RECONOCIDO: AnalisisLocal = { formato: null, placa: null, valor: null, valorVerificado: false, esPago: null };
 
+/**
+ * Un recibo real ocupa una o dos páginas y una página densa de `pdftotext -layout` ronda los 8.000 caracteres: esto son más
+ * de diez. Por encima no se analiza; truncar escondería una segunda placa que contradiga a la primera.
+ */
+export const MAX_CARACTERES = 100_000;
+
 // ─────────────────────────── Piezas ──────────────────────────────────────────
 
 const PLACA = '[A-Z]{3}\\d{2}[A-Z0-9]';
 const MONTO = '\\d{1,3}(?:\\.\\d{3})+';
 
-/** Mayúsculas, sin tildes, espacios colapsados y sin líneas vacías. */
+/**
+ * Mayúsculas, sin tildes, espacios colapsados y sin líneas vacías. Se descompone carácter a carácter: `normalize` sobre el
+ * texto entero ordena las rachas de diacríticos en tiempo cuadrático.
+ */
 function preparar(texto: string): string[] {
-  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  return texto.replace(/[\u0080-\u{10ffff}]/gu, (c) => c.normalize('NFD')).replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .split(/\r?\n/).map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean);
 }
 
@@ -118,11 +127,23 @@ function analizarImpuesto(texto: string): AnalisisLocal {
   };
 }
 
+const TITULO_IMPUESTO = 'SOBRE VEHICULOS AUTOMOTORES';
+
+/** «IMPUESTO … SOBRE VEHICULOS AUTOMOTORES» en una línea, o con «IMPUESTO» cerrando la anterior. Sin regex: `IMPUESTO.*` es cuadrática. */
+function esDeclaracionImpuesto(lineas: string[]): boolean {
+  return lineas.some((l, i) => {
+    const titulo = l.lastIndexOf(TITULO_IMPUESTO);
+    if (titulo < 0) return false;
+    return l.slice(0, titulo).includes('IMPUESTO') || (lineas[i - 1]?.endsWith('IMPUESTO') ?? false);
+  });
+}
+
 /** Reconoce el formato por sus CONCEPTOS, no por el emisor, y lo lee. */
 export function analizarTextoLocal(textoCrudo: string): AnalisisLocal {
+  if (textoCrudo.length > MAX_CARACTERES) return NO_RECONOCIDO;
   const lineas = preparar(textoCrudo);
   const texto = lineas.join('\n');
-  if (/IMPUESTO\s*\n?.*SOBRE VEHICULOS AUTOMOTORES/.test(texto)) return analizarImpuesto(texto);
+  if (esDeclaracionImpuesto(lineas)) return analizarImpuesto(texto);
   if (!CONCEPTOS_DERECHO.test(texto)) return NO_RECONOCIDO;
   if (/RECIBO DE CAJA/.test(texto)) return analizarDerecho('derecho_envigado', lineas, texto);
   if (/CUENTA DE COBRO/.test(texto)) return analizarDerecho('derecho_medellin', lineas, texto);

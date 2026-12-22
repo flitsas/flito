@@ -6,7 +6,7 @@
 // Lo que una persona confirmó manda sobre la lectura nueva. Una lectura peor no pisa una buena: si Claude no respondió y
 // el respaldo local no reconoce el formato, 503 y la fila no cambia. Ningún log lleva contenido leído (Habeas Data).
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import {
   CodigoErrorComprobante, CruceComprobante, EstadoComprobante, TipoSoporte,
   type CampoExtraido, type ComprobanteDetalleDto, type ExtraccionComprobante,
@@ -111,7 +111,8 @@ export async function leerDeNuevo(id: string): Promise<Relectura> {
 }
 
 /**
- * Reescribe la fila con la relectura; 409 si dejó de estar pendiente mientras se leía. No toca `auto_estado`: releer una
+ * Reescribe la fila con la relectura; 409 si mientras se leía dejó de estar pendiente o
+ * cambió su `auto_estado` (alguien lo aplicó y lo desaplicó: ya decidió una persona). No toca `auto_estado`: releer una
  * fila anterior al Bug #15217 no la mete en el reintento. La excepción es `habilitar`, para el script que mete el
  * acumulado: solo sobre una fila que siga sin marca.
  */
@@ -124,7 +125,11 @@ export async function guardarRelectura({ fila, lectura, cruce }: Relectura, { ha
   const detallePendiente = fila.autoEstado === 'bloqueado' ? fila.detallePendiente : null;
   const escritas = await db.update(flitoComprobantes)
     .set({ ...columnas, evidencia: lectura.evidencia, detallePendiente, updatedAt: new Date(), ...(habilitar ? { autoEstado: 'habilitado' as const } : {}) })
-    .where(and(eq(flitoComprobantes.id, fila.id), eq(flitoComprobantes.estado, EstadoComprobante.PENDIENTE), habilitar ? isNull(flitoComprobantes.autoEstado) : undefined))
+    .where(and(
+      eq(flitoComprobantes.id, fila.id), eq(flitoComprobantes.estado, EstadoComprobante.PENDIENTE),
+      sql`${flitoComprobantes.autoEstado} is not distinct from ${fila.autoEstado}`,
+      habilitar ? isNull(flitoComprobantes.autoEstado) : undefined,
+    ))
     .returning({ id: flitoComprobantes.id });
   if (escritas.length === 0) throw yaResuelto();
   log.info({ comprobanteId: fila.id, motivo: columnas.motivoPendiente, cruce: columnas.cruce }, 'Comprobante releído');

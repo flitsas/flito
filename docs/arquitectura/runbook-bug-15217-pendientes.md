@@ -14,6 +14,25 @@ relee para no guardar datos personales en un archivo. **QA y PDN solo con aproba
 - `COMPROBANTES_AUTO_APLICAR` no está en `0` (el script se niega a correr).
 - Para el grupo `espera`, el ambiente tiene `COMPROBANTES_REINTENTO_CRON_ENABLED=1`. Sin ella quedan habilitados, pero
   nadie los reintenta.
+- Lo que una persona ya desaplicó está bloqueado. La 0393 lo marca por el texto `Desaplicado:`, y se le escapa lo que se
+  intentó aplicar después (el rechazo reemplaza ese texto) y lo desaplicado durante el despliegue. Con el despliegue
+  terminado y **antes del informe**, contar los que faltan:
+
+  ```sql
+  SELECT count(*) FROM flito_comprobantes c
+  WHERE c.estado = 'pendiente' AND c.auto_estado IS NULL AND EXISTS (
+    SELECT 1 FROM audit_logs a WHERE a.resource = 'flito_comprobante' AND a.resource_id = c.id::text
+      AND a.detail LIKE 'Comprobante desaplicado a pendiente:%');
+  ```
+
+  Si hay alguno, marcarlos con el mismo filtro (escribe en la base: en QA y PDN, solo con aprobación humana explícita):
+
+  ```sql
+  UPDATE flito_comprobantes c SET auto_estado = 'bloqueado'
+  WHERE c.estado = 'pendiente' AND c.auto_estado IS NULL AND EXISTS (
+    SELECT 1 FROM audit_logs a WHERE a.resource = 'flito_comprobante' AND a.resource_id = c.id::text
+      AND a.detail LIKE 'Comprobante desaplicado a pendiente:%');
+  ```
 
 ## Pasos
 

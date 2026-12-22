@@ -340,6 +340,7 @@ const reintentoEncendido = (): boolean => env.COMPROBANTES_REINTENTO_CRON_ENABLE
  */
 function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetidos: ReadonlySet<string>): ComprobanteListaDto {
   const repetido = repetidos.has(r.id!);
+  const sinEnlace = alcance.enlace === 'ninguno';
   const actor = <T>(v: T): T | null => actorVisible(alcance, v);
   const esCorreo = r.origenCarga === 'correo';
   return {
@@ -377,9 +378,9 @@ function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetidos: Readon
     origenCarga: esCorreo ? 'correo' : 'manual',
     correoRemitente: esCorreo ? r.correoRemitente ?? null : null,
     correoAsunto: esCorreo ? r.correoAsunto ?? null : null,
-    reintentoAutomatico: reintentoEncendido() && r.reintentoAutomatico === true && !repetido,
-    // A quien tiene enlace no se le dice: el otro recibo puede no ser de su compañía.
-    otroReciboIgual: alcance.enlace === 'ninguno' && repetido,
+    // A quien tiene enlace no se le dice ninguno de los dos: el otro recibo puede no ser de su compañía, y el primero lo delataría.
+    reintentoAutomatico: sinEnlace && reintentoEncendido() && r.reintentoAutomatico === true && !repetido,
+    otroReciboIgual: sinEnlace && repetido,
   };
 }
 

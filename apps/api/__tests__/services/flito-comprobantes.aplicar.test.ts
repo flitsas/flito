@@ -728,6 +728,25 @@ describe('HU #12630 — POST /:id/aplicar con esPago=true: SOAT / impuesto / der
     }
   });
 
+  it('Bug #15217 — el log del rechazo tras el commit lleva nombre y código, nunca el mensaje (una consulta fallida trae sus parámetros)', async () => {
+    const { aplicar } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.aplicar.js');
+    const { DrizzleQueryError } = await import('drizzle-orm');
+    const { SoatError } = await import('../../src/modules/flito-soat/flito-soat-vigente.js');
+    const consulta = new DrizzleQueryError('insert into x values ($1)', ['PLACA-SECRETA'], Object.assign(new Error('caída'), { code: '08006' }));
+    for (const [causa, esperado] of [
+      [consulta, { codigo: '08006', status: null }], [new SoatError(409, 'PLACA-SECRETA no admite', 'YA_PAGADO'), { codigo: 'YA_PAGADO', status: 409 }],
+    ] as const) {
+      kdb.reset(); espia.reiniciar(); logLineas.length = 0;
+      armarPago({ concepto: 'derecho', extraccionDestino: destinoDerecho() }, { flitEstado: 'aprobado' });
+      registrarDerechoMock.mockRejectedValueOnce(causa);
+      await expect(aplicar(ID, pago({ concepto: 'derecho' }), { userId: 7, username: 'u', role: 'financiera' })).rejects.toMatchObject({ status: 409 });
+      expect(logLineas).toContainEqual([{ comprobanteId: ID, tramiteId: T1, concepto: 'derecho', nombre: 'Error', ...esperado }, expect.stringContaining('vuelve a pendiente')]);
+      expect(JSON.stringify(logLineas)).not.toContain('PLACA-SECRETA');
+      // El detalle del pendiente sí conserva lo que dijo el dueño.
+      expect(espia.updatesEn(T_COMP).at(-1)!.datos.detallePendiente).toContain(causa.message);
+    }
+  });
+
   it('AC3-M — derecho ya registrado: derechoDeTramite ANTES → 409 ya_pagado { detalle, puedeAdjuntar: true } sin S3, sin tx, sin llamar al dueño (que respondería 400 DerechoError)', async () => {
     const app = await buildApp();
     kdb.when.selectOnce(T_COMP, [cabecera({ paginas: [2], extraccionDestino: destinoDerecho() })])

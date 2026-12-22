@@ -295,7 +295,8 @@ export interface ComprobanteListaDto {
   correoAsunto: string | null;
   /**
    * Bug #15217: pendiente que el sistema volverá a intentar aplicar solo (falta que el trámite exista o admita el pago).
-   * `false` si el reintento está apagado en el ambiente o si `otroReciboIgual`.
+   * `false` si el reintento está apagado en el ambiente o si `otroReciboIgual`. Siempre `false` para un usuario con enlace:
+   * si no, deduciría de él lo que `otroReciboIgual` le oculta.
    */
   reintentoAutomatico: boolean;
   /**
