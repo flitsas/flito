@@ -17,7 +17,7 @@
 
 import { sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { ConceptoCosto } from '@operaciones/shared-types';
+import { ConceptoCosto, MotivoPendienteComprobante } from '@operaciones/shared-types';
 import { flitoComprobantes, flitoTramites, users } from '../../db/schema.js';
 
 /**
@@ -36,6 +36,35 @@ export const CONCEPTOS_HONORARIO: readonly ConceptoCosto[] = [ConceptoCosto.TRAM
 export function esHonorario(concepto: ConceptoCosto): concepto is ConceptoHonorario {
   return CONCEPTOS_HONORARIO.includes(concepto);
 }
+
+/** Bug #15217: al tercer rechazo de negocio, el sistema deja de intentarlo. */
+export const MAX_AUTO_FALLOS = 3;
+
+const conCampoConfirmado = (columna: AnyPgColumn): SQL =>
+  sql`coalesce(jsonb_path_exists(${columna}, '$.*.confirmadoPor ? (@ != null)'), false)`;
+
+/** Los motivos que pueden resolverse solos cuando el trámite aparece, se aprueba o deja de competir con otro. */
+export const MOTIVOS_REINTENTO: readonly MotivoPendienteComprobante[] = [
+  MotivoPendienteComprobante.LLAVE_NO_CRUZA, MotivoPendienteComprobante.DESTINO_NO_ADMITE, MotivoPendienteComprobante.CRUCE_AMBIGUO,
+];
+
+/** Días desde la carga en que se reintenta: más tarde, un recibo viejo podría pagar un trámite posterior de la misma placa. */
+export const VENTANA_REINTENTO_DIAS = 60;
+
+/**
+ * Pendiente que el sistema seguirá intentando aplicar solo: le falta que el trámite exista o admita el pago, y ninguna
+ * persona corrigió nada en él. La usan el reintento (en su WHERE, donde aprovecha el índice parcial) y el listado.
+ */
+export const CONDICION_REINTENTO: SQL = sql`${flitoComprobantes.estado} = 'pendiente'
+  and ${flitoComprobantes.autoEstado} = 'habilitado'
+  and ${flitoComprobantes.motivoPendiente} in (${sql.raw(MOTIVOS_REINTENTO.map((m) => `'${m}'`).join(', '))})
+  and ${flitoComprobantes.createdAt} >= now() - interval '${sql.raw(String(VENTANA_REINTENTO_DIAS))} days'
+  and ${flitoComprobantes.autoFallos} < ${sql.raw(String(MAX_AUTO_FALLOS))}
+  and ${flitoComprobantes.cruce} is distinct from 'manual'
+  and not ${conCampoConfirmado(flitoComprobantes.extraccion)}
+  and not ${conCampoConfirmado(flitoComprobantes.extraccionDestino)}`;
+
+export const EXPR_REINTENTO_AUTOMATICO: SQL = sql`coalesce(${CONDICION_REINTENTO}, false)`;
 
 /** El filtro de la fila documental de UN concepto: el pago aplicado de ese trámite y concepto. */
 function filaDocumental(concepto: ConceptoHonorario): SQL {

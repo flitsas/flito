@@ -23,11 +23,12 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
-import { comprobantesCargaLimiter, comprobantesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
+import { comprobantesCargaLimiter, comprobantesMasivoLimiter, comprobantesReleerLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esUuid } from '../../shared/utils/uuid.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { cargarLote, type ArchivoCargado } from './flito-comprobantes.carga.js';
-import { ComprobanteError, detalle, listar, normalizarLlave, releer, urlArchivo, type ComprobanteCtx } from './flito-comprobantes.service.js';
+import { ComprobanteError, detalle, listar, normalizarLlave, urlArchivo, type ComprobanteCtx } from './flito-comprobantes.service.js';
+import { releer } from './flito-comprobantes.relectura.js';
 import { comprobanteDeMovimiento } from '../flito-bolsas/flito-bolsas.movimiento-extras.js';
 import { candidatosPorTexto } from './flito-comprobantes.cruce.js';
 import { aceptarDiferencia, aplicar, descartar, motivoSchema } from './flito-comprobantes.aplicar.js';
@@ -200,8 +201,8 @@ router.get('/movimientos-bolsa/:movimientoId/archivo', exigirFuncion('comprobant
   } catch (e) { handleError(res, e); }
 });
 
-// ── Releer: solo sobre `ocr_no_disponible`; nunca crea filas ─────────────────────────────────────
-router.post('/:id/releer', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.releer'), exigirIdUuid, async (req: Request, res: Response) => {
+// ── Releer: cualquier pendiente (Bug #15217); nunca crea filas ─────────────────────────────────────
+router.post('/:id/releer', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.releer'), comprobantesReleerLimiter, exigirIdUuid, async (req: Request, res: Response) => {
   try {
     const dto = await releer(req.params.id, ctxDe(req.user!));
     await audit(req, { action: 'update', resource: 'flito_comprobante', resourceId: req.params.id, detail: `Comprobante releído: ${dto.motivoPendiente}.` });

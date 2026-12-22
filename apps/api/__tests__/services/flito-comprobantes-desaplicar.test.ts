@@ -258,6 +258,8 @@ describe('AC1 — desaplicar un SOAT a «pendiente»', () => {
       aplicadoPorId: null, aplicadoEn: null, aplicadoMotivo: null, aplicadoAutomaticamente: false,
       // `flito_comprobantes_pendiente_chk`: un pendiente lleva motivo. Vuelve «leído, pendiente de asociar».
       motivoPendiente: 'leido', detallePendiente: `Desaplicado: ${MOTIVO}`,
+      // Bug #15217: lo que una persona sacó no se vuelve a aplicar solo.
+      autoEstado: 'bloqueado',
     });
     expect(espia.updatesEn(T_SOP)).toEqual([]); // a pendiente el archivo no se libera
   });

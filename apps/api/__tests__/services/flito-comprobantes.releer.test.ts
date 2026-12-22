@@ -3,12 +3,11 @@ process.env.TZ = 'UTC';
 // `ocr_no_disponible`: descarga el soporte, reconstruye el sub-documento (con `recortarPaginas` si
 // tiene `paginas`, o el archivo entero), repite `leerSubDocumento`, REESCRIBE la fila (nunca inserta)
 // y responde el detalle. 503 si el OCR sigue caído, con la fila intacta (`updated_at` incluido);
-// 409 `ya_resuelto` / `sin_relectura`.
+// 409 `ya_resuelto`. Bug #15217: se relee cualquier pendiente, sin pisar lo que una persona decidió.
 //
 // Router real + motor de permisos (calco de flito-comprobantes.routes.test.ts). Mutantes nombrados:
 //   · AC9-M1 insertar en vez de actualizar → «nunca crea filas» (espía: cero INSERT, un UPDATE).
 //   · AC9-M2 actualizar `updated_at` antes de leer → «503 y la fila no cambia» (cero UPDATE).
-//   · AC9-M3 releer sin comprobar el motivo → «pendiente con otro motivo → 409 sin_relectura».
 //   · AC9-M4 ignorar `paginas` → «consolidado: recorta las páginas de la fila».
 //
 // HU #12632 (AC4): la relectura exitosa intenta AUTO-APLICAR con el cruce recién calculado. `aplicar`
@@ -79,6 +78,11 @@ const PDF = Buffer.from('%PDF-1.4\n%consolidado-entero\n');
 const RECORTE = Buffer.from('%PDF-1.4\n%solo-las-paginas-2-3\n');
 
 const campo = (valor: string | null, confianza: number) => ({ valor, confianza, confiable: confianza >= 0.85 });
+/** Dos fuentes de placa y la constancia de pago: lo que un impuesto necesita para aplicarse solo. */
+const evidencia = () => ({
+  v: 1, placas: { claude: 'XYZ789', local: 'XYZ789', nombre: null }, claudeInconsistente: false,
+  local: { estado: 'corrida', formato: 'impuesto_antioquia' as string | null, valor: '120000', valorVerificado: true, esPago: true },
+});
 const lecturaCompleta = () => ({
   extraccion: {
     [CampoComprobante.TIPO_DOCUMENTO]: campo('recibo_impuesto', 0.95), [CampoComprobante.ES_COMPROBANTE_PAGO]: campo('true', 0.95),
@@ -88,12 +92,13 @@ const lecturaCompleta = () => ({
   },
   tipoDestino: 'recibo_impuesto' as const,
   extraccionDestino: { numeroRecibo: campo('R-9', 0.95) },
+  evidencia: evidencia(), claudeFallo: false,
 });
 
 const cabecera = (over: Record<string, unknown> = {}) => ({
   id: ID, estado: 'pendiente', motivoPendiente: MotivoPendienteComprobante.OCR_NO_DISPONIBLE, soporteId: 'sop-1', paginas: null, ...over,
 });
-const soporte = { storageKey: 'flito/comprobantes/lote/x.pdf', nombreArchivo: 'lote.pdf', contentType: 'application/pdf' };
+const soporte = { tipo: 'comprobante_pago', storageKey: 'flito/comprobantes/lote/x.pdf', nombreArchivo: 'lote.pdf', contentType: 'application/pdf' };
 /** La fila del detalle tras releer, como la devolvería la consulta. */
 const filaDetalle = (over: Record<string, unknown> = {}) => ({
   id: ID, loteId: '9c1d4d5e-3b7a-4c2e-9f0a-1b2c3d4e5f60', estado: 'pendiente', motivoPendiente: 'leido', detallePendiente: null,
@@ -172,6 +177,10 @@ describe('AC9 — POST /:id/releer', () => {
     expect(aplicarMock).not.toHaveBeenCalled();
     const q = renderizar(updates[0]!.condiciones[0] as never);
     expect(ligadoA(q, '"flito_comprobantes"."id"')).toBe(ID);
+    // Bug #15217: solo si sigue pendiente; guarda la evidencia y NO mete la fila en el reintento.
+    expect(ligadoA(q, '"flito_comprobantes"."estado"')).toBe('pendiente');
+    expect(updates[0]!.datos.evidencia).toEqual(evidencia());
+    expect(updates[0]!.datos).not.toHaveProperty('autoEstado');
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'update', resource: 'flito_comprobante', resourceId: ID }));
   });
 
@@ -219,17 +228,14 @@ describe('AC9 — POST /:id/releer', () => {
     expect(espia.updates).toEqual([]);
   });
 
-  it('AC9-M3: pendiente con otro motivo (leido, sin_llave_de_cruce, tipo_no_identificado) → 409 sin_relectura sin descargar ni leer', async () => {
+  it('Bug #15217: relee un pendiente con CUALQUIER motivo', async () => {
     const app = await buildApp();
-    for (const motivo of ['leido', 'sin_llave_de_cruce', 'tipo_no_identificado', 'confianza_insuficiente']) {
-      kdb.when.selectOnce(T_COMP, [cabecera({ motivoPendiente: motivo })]);
-      const res = await request(app).post(RUTA).set('Authorization', await auth());
-      expect(res.status, motivo).toBe(409);
-      expect(res.body.codigo).toBe('sin_relectura');
+    for (const motivo of ['leido', 'sin_llave_de_cruce', 'tipo_no_identificado', 'destino_no_admite']) {
+      kdb.reset(); espia.reiniciar();
+      armar({ motivoPendiente: motivo });
+      expect((await request(app).post(RUTA).set('Authorization', await auth())).status, motivo).toBe(200);
+      expect(espia.updatesEn(T_COMP), motivo).toHaveLength(1);
     }
-    expect(streamMock).not.toHaveBeenCalled();
-    expect(leerMock).not.toHaveBeenCalled();
-    expect(espia.updates).toEqual([]);
   });
 
   it('inexistente → 404 no_encontrado; auditor → 403 del motor', async () => {
@@ -288,5 +294,103 @@ describe('HU #12632 — AC4: la relectura exitosa intenta auto-aplicar', () => {
     expect(res.body).toMatchObject({ id: ID, estado: 'pendiente', motivoPendiente: 'leido' });
     expect(aplicarMock).toHaveBeenCalledTimes(1);
     expect(espia.updatesEn(T_COMP)).toHaveLength(1);
+  });
+});
+
+// ═════════════════ Bug #15217 · releer cualquier pendiente sin perder nada ══════════════════════
+
+describe('Bug #15217 — releer respeta lo que ya había', () => {
+  const aprobable = () => ({ ...lecturaCompleta(), extraccionDestino: { placa: campo('XYZ789', 0.95), valorTotal: campo('120000', 0.95), numeroRecibo: campo('R-9', 0.95) } });
+  const confirmado = (valor: string) => ({ valor, confianza: 1, confiable: true, confirmadoPor: '9' });
+  const pedir = async (app: express.Express, token?: string) => request(app).post(RUTA).set('Authorization', token ?? await auth());
+  const escrito = () => espia.updatesEn(T_COMP)[0]!.datos;
+
+  it('el nombre del archivo es fuente salvo en un consolidado', async () => {
+    const app = await buildApp();
+    for (const [tipo, esperado] of [['comprobante_pago', true], ['consolidado_comprobantes', false]] as const) {
+      kdb.reset(); leerMock.mockClear();
+      kdb.when.selectOnce(T_COMP, [cabecera()]).selectOnce(T_SOP, [{ ...soporte, tipo }]).select(T_COMP, [filaDetalle()]).select(T_TRAM, [candidato()]).update(T_COMP, [{ id: ID }]);
+      expect((await pedir(app)).status).toBe(200);
+      expect(leerMock.mock.calls[0]![2]).toEqual({ nombreEsFuente: esperado });
+    }
+  });
+
+  it('conserva los campos confirmados (universales y del destino) y no auto-aplica', async () => {
+    const app = await buildApp();
+    leerMock.mockResolvedValue(aprobable());
+    armar({ extraccion: { valorTotal: confirmado('99000'), emisor: campo('Viejo', 0.9) }, extraccionDestino: { valorTotal: confirmado('99000') } });
+    expect((await pedir(app)).status).toBe(200);
+    expect(escrito().extraccion).toEqual({ ...aprobable().extraccion, valorTotal: confirmado('99000') });
+    expect(escrito().extraccionDestino).toEqual({ ...aprobable().extraccionDestino, valorTotal: confirmado('99000') });
+    expect(escrito().valor).toBe('99000');
+    expect(aplicarMock).not.toHaveBeenCalled();
+  });
+
+  it('con el trámite elegido a mano conserva `tramite_id` y `cruce`, y no auto-aplica', async () => {
+    const app = await buildApp();
+    leerMock.mockResolvedValue(aprobable());
+    armar({ cruce: 'manual', tramiteId: 'elegido-a-mano' });
+    expect((await pedir(app)).status).toBe(200);
+    expect(escrito()).toMatchObject({ tramiteId: 'elegido-a-mano', cruce: 'manual', motivoPendiente: 'leido' });
+    expect(aplicarMock).not.toHaveBeenCalled();
+  });
+
+  it('`bloqueado` (desaplicado por una persona): relee, conserva el motivo y no aplica', async () => {
+    const app = await buildApp();
+    leerMock.mockResolvedValue(aprobable());
+    armar({ autoEstado: 'bloqueado', detallePendiente: 'Desaplicado: era de otro trámite' });
+    expect((await pedir(app)).status).toBe(200);
+    expect(escrito()).toMatchObject({ tramiteId: TRAMITE, detallePendiente: 'Desaplicado: era de otro trámite' });
+    expect(escrito()).not.toHaveProperty('autoEstado');
+    expect(aplicarMock).not.toHaveBeenCalled();
+  });
+
+  it('Claude caído y formato no reconocido: con lectura previa → 503 sin tocar la fila; sin ella, se guarda', async () => {
+    const app = await buildApp();
+    const e = evidencia();
+    leerMock.mockResolvedValue({ ...lecturaCompleta(), claudeFallo: true, evidencia: { ...e, local: { ...e.local, formato: null } } });
+    armar({ extraccion: { placa: campo('XYZ789', 0.9) } });
+    const res = await pedir(app);
+    expect(res.status).toBe(503);
+    expect(res.body.codigo).toBe('ocr_no_disponible');
+    expect(espia.updates).toEqual([]);
+
+    kdb.reset(); espia.reiniciar();
+    armar({ extraccion: {} });
+    expect((await pedir(app)).status).toBe(200);
+    expect(espia.updatesEn(T_COMP)).toHaveLength(1);
+  });
+
+  it('dejó de estar pendiente mientras se leía (cero filas) → 409 ya_resuelto, sin auto-aplicar', async () => {
+    const app = await buildApp();
+    leerMock.mockResolvedValue(aprobable());
+    kdb.when.selectOnce(T_COMP, [cabecera()]).selectOnce(T_SOP, [soporte]).select(T_TRAM, [candidato()]).update(T_COMP, []);
+    const res = await pedir(app);
+    expect(res.status).toBe(409);
+    expect(res.body.codigo).toBe('ya_resuelto');
+    expect(aplicarMock).not.toHaveBeenCalled();
+  });
+
+  it('solo escribe si `auto_estado` sigue siendo el leído: si alguien lo aplicó y lo desaplicó entre medias, 409', async () => {
+    const app = await buildApp();
+    for (const leido of ['habilitado', null]) {
+      kdb.reset(); espia.reiniciar();
+      leerMock.mockResolvedValue(aprobable());
+      kdb.when.selectOnce(T_COMP, [cabecera({ autoEstado: leido })]).selectOnce(T_SOP, [soporte]).select(T_TRAM, [candidato()]).update(T_COMP, []);
+      expect((await pedir(app)).status).toBe(409);
+      const q = renderizar(espia.updatesEn(T_COMP)[0]!.condiciones[0] as never);
+      const n = /"flito_comprobantes"\."auto_estado" is not distinct from \$(\d+)/.exec(q.sql);
+      expect(q.params[Number(n![1]) - 1]).toBe(leido);
+      expect(aplicarMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('más de 60 relecturas en 15 minutos por persona → 429 sin leer', async () => {
+    const app = await buildApp();
+    const token = `Bearer ${await testToken({ sub: 4321, username: 'otra@flitsas.io', role: 'financiera' })}`;
+    for (let i = 0; i < 60; i += 1) expect((await pedir(app, token)).status).toBe(404);
+    expect((await pedir(app, token)).status).toBe(429);
+    expect(leerMock).not.toHaveBeenCalled();
+    expect((await pedir(app)).status).toBe(404); // otra persona no comparte el cupo
   });
 });

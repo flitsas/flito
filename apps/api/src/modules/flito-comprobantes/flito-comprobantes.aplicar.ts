@@ -429,7 +429,7 @@ export async function pagarDespuesDelCommit(id: string, destinoPago: DestinoPago
     await pagarTrasCommit(destinoPago, args);
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Error desconocido';
-    log.error({ comprobanteId: id, tramiteId: args.tramiteId, concepto: destinoPago.concepto, err: msg }, 'El dueño rechazó el pago tras el commit; el comprobante vuelve a pendiente');
+    log.error({ comprobanteId: id, tramiteId: args.tramiteId, concepto: destinoPago.concepto, ...errorParaLog(e) }, 'El dueño rechazó el pago tras el commit; el comprobante vuelve a pendiente');
     // HU #13902 (AC8): en la misma tx que lo devuelve a pendiente, la entrada enlazada que revierte su descuento.
     // HU #13938: `pendiente` exige motivo (CHECK flito_comprobantes_pendiente_chk, 0198); sin él la tx
     // entera fallaba y el comprobante quedaba aplicado sin pago en el dueño. Motivo `destino_no_admite`
@@ -446,8 +446,22 @@ export async function pagarDespuesDelCommit(id: string, destinoPago: DestinoPago
       }
     });
     if (e instanceof ComprobanteError) throw e;
-    throw new ComprobanteError(409, CodigoErrorComprobante.DESTINO_NO_ADMITE, `El pago no se registró en ${destinoPago.concepto}: ${msg}`, { detalle: msg, puedeAdjuntar: false });
+    // La causa viaja aparte (no sale en `cuerpo()`): aquí también llega una caída de la base, y el reintento las distingue.
+    throw Object.assign(
+      new ComprobanteError(409, CodigoErrorComprobante.DESTINO_NO_ADMITE, `El pago no se registró en ${destinoPago.concepto}: ${msg}`, { detalle: msg, puedeAdjuntar: false }),
+      { cause: e },
+    );
   }
+}
+
+/** Sin `message`: el de una consulta fallida trae el SQL y sus parámetros. Su código viene en `cause` (`DrizzleQueryError`). */
+function errorParaLog(e: unknown): { nombre: string; codigo: string | null; status: number | null } {
+  const { codigo, code, status, cause } = (e ?? {}) as { codigo?: unknown; code?: unknown; status?: unknown; cause?: { code?: unknown } };
+  return {
+    nombre: e instanceof Error ? e.name : 'desconocido',
+    codigo: [codigo, code, cause?.code].find((c): c is string => typeof c === 'string') ?? null,
+    status: typeof status === 'number' ? status : null,
+  };
 }
 
 /** HU #13938: el detalle del pendiente: qué dueño rechazó, su código (si lo trae) y su mensaje. */

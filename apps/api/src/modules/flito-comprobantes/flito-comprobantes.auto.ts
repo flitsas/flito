@@ -10,7 +10,10 @@
 //   3. `tipoDocumento`, `concepto`, `esComprobantePago` y `valorTotal` confiables con el umbral vigente
 //      (`umbralPara`, el mismo del OCR: no hay parámetro nuevo), y `esComprobantePago = true` — la
 //      automática solo PAGA; adjuntar documentación (`esPago = false`) sigue siendo una decisión humana;
-//   4. en SOAT / impuesto / derecho, además, el veredicto del dueño aprobado (`evaluarExtraccionSoat` /
+//   4. en derecho e impuesto (Bug #15217), dos fuentes independientes dan la placa del trámite y ninguna otra la
+//      contradice; el impuesto además lleva constancia de pago; y el OCR local no verificó otro valor
+//      (`flito-comprobantes.evidencia.ts`);
+//   5. en SOAT / impuesto / derecho, además, el veredicto del dueño aprobado (`evaluarExtraccionSoat` /
 //      `evaluarReciboImpuesto` / `evaluarDerecho`) sobre la extracción especializada.
 //
 // Si se cumplen, entra por el MISMO `aplicar` (HU #12629/#12630/#12631) con `{ automatico: true }`:
@@ -33,6 +36,7 @@ import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.servi
 import { evaluarExtraccionSoat } from '../flito-soat/flito-soat.service.js';
 import { aplicar, type AplicarBody } from './flito-comprobantes.aplicar.js';
 import { type ResultadoCruce } from './flito-comprobantes.cruce.js';
+import { exigeDosFuentes, impuestoConPagoAfirmado, valorContradicho, veredictoPlaca } from './flito-comprobantes.evidencia.js';
 import { type LecturaSubDocumento } from './flito-comprobantes.ocr.js';
 import { columnasDeLectura, ComprobanteError, type ComprobanteCtx } from './flito-comprobantes.service.js';
 
@@ -83,9 +87,22 @@ export function decidirAutoAplicar(lectura: LecturaSubDocumento | null, cruce: R
   if (conceptoLeido === ConceptoCosto.SERVICIOS_ADICIONALES) return { razon: 'requiere_tipo_servicio' };
   if (candidato.admite[conceptoLeido] !== 'admite') return { razon: 'destino_no_admite' };
 
+  const evidencia = razonDeEvidencia(conceptoLeido, lectura, candidato, valor.valor, umbral);
+  if (evidencia !== null) return { razon: evidencia };
   const veredicto = veredictoDelDueno(conceptoLeido, lectura, candidato, umbral);
   if (veredicto !== null) return { razon: veredicto };
   return { body: { tramiteId: cruce.tramiteId, concepto: conceptoLeido, esPago: true, campos: {} }, candidato };
+}
+
+/** Bug #15217: lo que la evidencia exige a un derecho o un impuesto. `null` = se cumple (o el concepto no lo exige). */
+function razonDeEvidencia(concepto: ConceptoCosto, lectura: LecturaSubDocumento, candidato: CandidatoTramiteDto, valor: string, umbral: number): string | null {
+  if (!exigeDosFuentes(concepto)) return null;
+  const e = lectura.evidencia;
+  if (!e) return 'sin_evidencia';
+  const placa = veredictoPlaca(e, candidato.placa ?? null);
+  if (placa !== 'coinciden') return `placa_${placa}`;
+  if (concepto === ConceptoCosto.IMPUESTO && !impuestoConPagoAfirmado(e, lectura.extraccionDestino as ExtraccionImpuesto | null, umbral)) return 'impuesto_sin_constancia_de_pago';
+  return valorContradicho(e, valor) ? 'valor_contradicho' : null;
 }
 
 /**
