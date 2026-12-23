@@ -17,6 +17,7 @@ import { ApiError, api } from '../../lib/api';
 import { Girador } from '../flit/Cargador';
 import GradientButton from '../flit/GradientButton';
 import { Icono } from '../flit/kit/Icono';
+import InlineAlert from '../flit/InlineAlert';
 import StatusChip from '../flit/StatusChip';
 import { toastOk } from '../flit/ToastFlito';
 import { FlitField, flitInp } from '../flit/flitPageKit';
@@ -62,7 +63,8 @@ function ChipConfiabilidad({ campo }: { campo: CampoExtraido | null | undefined 
     : <StatusChip tone="warning">{pct}% · no confiable</StatusChip>;
 }
 
-function Fila({ etiqueta, campo }: { etiqueta: string; campo: CampoExtraido | null | undefined }) {
+/** `aviso`: advertencia del dato, a todo el ancho de la fila. Sin región viva: está ahí desde que se abre el detalle. */
+function Fila({ etiqueta, campo, aviso }: { etiqueta: string; campo: CampoExtraido | null | undefined; aviso?: string }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
@@ -72,6 +74,11 @@ function Fila({ etiqueta, campo }: { etiqueta: string; campo: CampoExtraido | nu
         </dd>
       </div>
       <ChipConfiabilidad campo={campo} />
+      {aviso && (
+        <div className="w-full" data-testid="factura-aviso-sin-confirmar">
+          <InlineAlert tono="warn" vivo={false}>{aviso}</InlineAlert>
+        </div>
+      )}
     </div>
   );
 }
@@ -96,6 +103,12 @@ export function DatosDocumentoFactura({
   onActualizado: (d: DatosDocumentoFacturaImpuesto) => void;
 }) {
   const vacio = sinLectura(datos);
+  const corregible = puedeCorregir && !bloqueada;
+  const avaluo = datos?.avaluoComercial;
+  // Bug #15236: el avalúo leído se muestra y se exporta aunque no se haya podido cotejar; se advierte.
+  const avisoAvaluo = avaluo && avaluo.valor !== null && !avaluo.confiable
+    ? `No se pudo confirmar contra la factura. ${corregible ? 'Revísalo y usa «Corregir» si no es correcto.' : 'Revísalo antes de usarlo.'}`
+    : undefined;
   return (
     <section aria-labelledby={`factura-datos-${impId}`} className="space-y-2" data-testid="seccion-documento-factura">
       <h3 id={`factura-datos-${impId}`} className="text-xs font-semibold uppercase tracking-wide text-[color:var(--color-text-tertiary)]">
@@ -118,7 +131,7 @@ export function DatosDocumentoFactura({
               <dl className="space-y-1.5" data-testid="factura-datos-lleno">
                 <Fila etiqueta="Número de factura" campo={datos?.numeroFactura} />
                 <Fila etiqueta="Fecha de la factura" campo={datos?.fechaFactura} />
-                <Fila etiqueta="Avalúo comercial" campo={datos?.avaluoComercial} />
+                <Fila etiqueta="Avalúo comercial" campo={avaluo} aviso={avisoAvaluo} />
               </dl>
             )}
 
@@ -126,7 +139,7 @@ export function DatosDocumentoFactura({
             <p className={`text-xs ${SECUNDARIO}`} data-testid="factura-datos-auditoria">{textoAuditoria(datos.ultimoCambio)}</p>
           )}
 
-          {puedeCorregir && !bloqueada && (
+          {corregible && (
             <div className="flex flex-wrap gap-2">
               {!vacio && (
                 <GradientButton type="button" variant="secondary" onClick={() => onAbrir('corregir')}>

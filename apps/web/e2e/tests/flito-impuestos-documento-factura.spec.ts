@@ -62,7 +62,7 @@ async function mock(page: Page) {
   traza.reintentos = [];
   traza.reintentarRespuesta = null;
   await page.route(/\/api\/flito\/impuestos\/facetas/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ companias: [], organismos: [] }) }));
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ companias: [], concesiones: [], organismos: [] }) }));
   await page.route(/\/api\/flito\/impuestos\?/, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ items: FILAS, total: FILAS.length, page: 1, pageSize: 50 }),
@@ -140,6 +140,10 @@ test.describe('FLITO — Impuestos · número, fecha y avalúo de la factura (HU
     await expect(seccion).toContainText('85000000');
     await expect(seccion.getByText('100% · confiable')).toHaveCount(2);
     await expect(seccion.getByText('62% · no confiable')).toBeVisible();
+    // Bug #15236: el avalúo sin confirmar se advierte (solo él).
+    await expect(seccion.getByTestId('factura-aviso-sin-confirmar')).toHaveCount(1);
+    await expect(seccion.getByTestId('factura-aviso-sin-confirmar'))
+      .toHaveText('No se pudo confirmar contra la factura. Revísalo y usa «Corregir» si no es correcto.');
     await expect(seccion.getByRole('button', { name: 'Corregir' })).toBeVisible();
     await expect(seccion.getByRole('button', { name: 'Reintentar lectura' })).toBeVisible();
     // Nunca el vocabulario de semáforo RUNT en esta sección.
@@ -188,6 +192,7 @@ test.describe('FLITO — Impuestos · número, fecha y avalúo de la factura (HU
     expect(new URL(traza.patches[0].url).pathname).toBe('/api/flito/impuestos/f1/documento-factura');
     await expect(seccion).toContainText('FE-2024-01000');
     await expect(seccion).toContainText('Último cambio: corregido por Operaciones E2E');
+    await expect(seccion.getByTestId('factura-aviso-sin-confirmar')).toHaveCount(0);
     await expect(seccion).toContainText('El número venía mal transcrito');
   });
 
@@ -243,6 +248,8 @@ test.describe('FLITO — Impuestos · número, fecha y avalúo de la factura (HU
     const seccion = seccionDe(detalle);
 
     await expect(seccion).toContainText('FE-2024-00912');
+    await expect(seccion.getByTestId('factura-aviso-sin-confirmar'))
+      .toHaveText('No se pudo confirmar contra la factura. Revísalo antes de usarlo.');
     await expect(seccion.getByRole('button', { name: 'Corregir' })).toHaveCount(0);
     await expect(seccion.getByRole('button', { name: 'Reintentar lectura' })).toHaveCount(0);
   });
