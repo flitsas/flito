@@ -48,6 +48,7 @@ const COLUMNAS_TRAMITES: readonly ColumnaVista[] = [
   { clave: 'creado', etiqueta: 'Creado', pii: false, fija: false },
   { clave: 'aprobado', etiqueta: 'Aprobado', pii: false, fija: false },
   { clave: 'vehiculo', etiqueta: 'Vehículo', pii: false, fija: false },
+  { clave: 'prenda', etiqueta: 'Prenda', pii: false, fija: false },
   { clave: 'comprador', etiqueta: 'Propietario', pii: true, funcion: FUNCION_TRAMITES, fija: false },
   { clave: 'correo', etiqueta: 'Correo', pii: true, funcion: FUNCION_TRAMITES, fija: false },
   { clave: 'nombre_gestor', etiqueta: 'Gestor', pii: true, funcion: FUNCION_TRAMITES, fija: false },
@@ -80,12 +81,14 @@ function tabla(
 // y la ruta registra la lectura (Habeas Data, AGENTS.md §16). Sin `funcion` adicional: igual que Trámites.
 const COLUMNAS_SOAT: readonly ColumnaVista[] = [
   { clave: 'vehiculo', etiqueta: 'Vehículo', pii: false, fija: true },
+  { clave: 'prenda', etiqueta: 'Prenda', pii: false, fija: false },
   { clave: 'concesion', etiqueta: 'Concesión', pii: false, fija: false },
   { clave: 'propietario', etiqueta: 'Propietario', pii: true, fija: false, visiblePorDefecto: false },
 ];
 
 const COLUMNAS_IMPUESTOS: readonly ColumnaVista[] = [
   { clave: 'vehiculo', etiqueta: 'Vehículo', pii: false, fija: true },
+  { clave: 'prenda', etiqueta: 'Prenda', pii: false, fija: false },
   { clave: 'concesion', etiqueta: 'Concesión', pii: false, fija: false },
 ];
 

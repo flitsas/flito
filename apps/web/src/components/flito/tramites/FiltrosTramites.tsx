@@ -19,6 +19,7 @@ import { claseBoton } from '../../flit/GradientButton';
 import { OPCIONES_FUENTE } from '../../flito-tramites/FuenteTramite';
 import { PRESET_RECIEN_LLEGADOS, type Autogestion, type EstadoFiltrosTramites } from './useFiltrosTramites';
 import { opcionesConcesion } from '../concesionFiltro';
+import { PRENDA_FILTRO_OPC } from '../CeldaPrenda';
 
 const aOpc = (vs: string[]): OpcionFiltro[] => vs.map((v) => ({ value: v, label: v }));
 // Épica #14707: los filtros ofrecen solo los estados OPERATIVOS (sin `descartado`).
@@ -86,6 +87,7 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas,
     { tipo: 'unica', rotulo: 'Lote', opciones: opcionesLote(lotesOpc), valor: f.loteSel, onCambio: f.setLoteSel, ariaLabel: (t) => `Filtrar por lote: ${t}` },
     { tipo: 'unica', rotulo: 'Fuente', opciones: FUENTE_OPC, valor: f.fuenteSel, onCambio: (v) => f.setFuenteSel(v as '' | FuenteTramite), ariaLabel: (t) => `Filtrar por fuente: ${t}` },
     { tipo: 'unica', rotulo: 'Autogestión', opciones: AUTOG_OPC, valor: f.autogestionSel, onCambio: (v) => f.setAutogestionSel(v as Autogestion), ariaLabel: (t) => `Filtrar por autogestión: ${t}` },
+    { tipo: 'unica', rotulo: 'Prenda', opciones: [...PRENDA_FILTRO_OPC], valor: f.prendaSel, onCambio: (v) => f.setPrendaSel(v as '' | 'si' | 'no'), ariaLabel: (t) => `Filtrar por prenda: ${t}` },
     ...(empresasOpc ? [{
       tipo: 'multi', rotulo: 'Empresa gestora', opciones: empresasOpc.map((e) => ({ value: e.nit, label: e.nombre })),
       seleccion: f.empresasSel, onCambio: f.setEmpresasSel, todos: 'Todas', nombreGrupo: 'Empresas gestoras',

@@ -31,6 +31,8 @@ export interface ImpuestoItem {
   /** true = lo gestiona Operaciones por contingencia, en vez del gestor del organismo. El impuesto
    *  se sigue pagando ante el mismo organismo: lo que cambia es quién lo tramita. */
   gestionOperaciones: boolean;
+  /** Épica #15142. */
+  tienePrenda?: boolean | null;
   /** Certificación vigente contra el RUNT, o null si el registro no está certificado (HU #11168). */
   certificacion: CertificacionCola | null;
   /** Cuándo se cargó la liquidación (fase Liquidación de la carga masiva); null si no se ha cargado (HU #12590). */

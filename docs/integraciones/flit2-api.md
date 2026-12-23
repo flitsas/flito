@@ -311,6 +311,12 @@ confirmar con el equipo de FLIT 2**; hasta entonces FLITO los lee si vienen y, s
 sin pisar lo ya guardado. Son datos personales: FLITO los guarda en columnas propias, nunca en `flit_raw`,
 y no los escribe en logs ni en la Bitácora en claro.
 
+### 6.2 Prenda (v3.6, Épica #15142)
+
+El feed suma `tienePrenda` (bool) y `prenda: { referencia, acreedor } | null`. FLITO persiste en
+`flito_tramites` (ADR-0068). Ausente en el JSON no pisa columnas ya guardadas. Filtro `no` incluye NULL
+(FLIT 1 / desconocido). El Excel escribe Sí/No, nunca el «$».
+
 ## 7. Envío de adjuntos (FLITO → FLIT 2)
 
 **Referencia del contrato:** `flitsas/flit@c2b7f68db` (PR flitsas/flit#513, `x-estado: anunciada`):

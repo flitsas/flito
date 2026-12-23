@@ -58,6 +58,9 @@ export interface TramiteFila {
    * (sin campo = no entra y sin lote).
    */
   lote?: EstadoLoteDeFila;
+  /** Épica #15142. */
+  tienePrenda?: boolean | null;
+  prenda?: { referencia: string | null; acreedor: string | null } | null;
   /** Entrada a «Asignado» en FLIT 2 (ISO); null si hoy no está en Asignado. */
   asignadoDesde?: string | null;
 }
