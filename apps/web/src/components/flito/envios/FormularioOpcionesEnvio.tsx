@@ -52,7 +52,8 @@ export function correosPrecargaDesdeConfig(
 
   // Sugerencia extra: si hay OT con correo en la unión y Para quedó vacío (p. ej. solo comprador),
   // no inyectamos OT en Para — el usuario escribe a mano. Solo prellenamos cuando origen lo pide.
-  const notaComprador = v.paraOrigenes.includes('comprador') || v.ccOrigenes.includes('comprador');
+  const notaComprador = v.estado === 'activa'
+    && (v.paraOrigenes.includes('comprador') || v.ccOrigenes.includes('comprador'));
   const notaOrganismo = v.paraOrigenes.includes('organismo') || v.ccOrigenes.includes('organismo')
     || [...codigosUnion].some((c) => {
       const m = correosOrganismo?.get(c);
@@ -132,7 +133,7 @@ export default function FormularioOpcionesEnvio({
               placeholder="copia@ejemplo.com" />
           </div>
           {notaComprador && (
-            <p className={`m-0 text-xs ${secundario}`}>Si la configuración incluye el correo del trámite, el servidor lo suma al enviar.</p>
+            <p className={`m-0 text-xs ${secundario}`}>La configuración usa el correo del trámite: al enviar se suma cada comprador, aunque edites Para o CC, y recibe solo sus trámites.</p>
           )}
           {notaOrganismo && (
             <p className={`m-0 text-xs ${secundario}`}>
@@ -151,7 +152,7 @@ export default function FormularioOpcionesEnvio({
             </label>
             <label className="flex cursor-pointer items-start gap-2 text-sm">
               <input type="radio" name={`${idEmp}-modo`} checked={empaquetado === 'un_correo_varios_tramites'} onChange={() => onEmpaquetado('un_correo_varios_tramites')} className="mt-1" />
-              <span>Un correo con varios trámites (misma compañía)</span>
+              <span>Varios trámites agrupados por destinatario (misma compañía)</span>
             </label>
           </div>
         </fieldset>
