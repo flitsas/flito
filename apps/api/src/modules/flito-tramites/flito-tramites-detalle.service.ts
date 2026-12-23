@@ -120,6 +120,8 @@ export function aDetalle(f: TramiteFila, ficha: FichaTecnica = FICHA_VACIA): Tra
       nombrePersona: f.nombreGestor, correoPersona: f.correoGestor,
     },
     costos: costos(f),
+    tienePrenda: f.tienePrenda,
+    prenda: f.prenda,
   };
 }
 

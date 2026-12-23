@@ -93,6 +93,10 @@ export interface ItemFlit2 {
    */
   nombreGestor?: string | null;
   correoGestor?: string | null;
+  /** Épica #15142 / contrato v3.6. Ausente = feed viejo → no pisa columnas. */
+  tienePrenda?: boolean;
+  /** Detalle solo con prenda. Referencia = documento del acreedor; acreedor = «A favor de». */
+  prenda?: { referencia: string | null; acreedor: string | null } | null;
   /** Adjunto de la factura (#13095). */
   facturaAdjuntoId: string | null;
   compradores: CompradorFlit2[];

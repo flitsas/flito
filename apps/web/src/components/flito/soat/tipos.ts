@@ -39,6 +39,8 @@ export interface SoatItem {
    * propósito: si el bundle llega antes que el API (el merge es el deploy), la fila se pinta igual que antes.
    */
   adquiridoEn?: string | null;
+  /** Épica #15142. true si algún trámite del SOAT tiene prenda FLIT 2. */
+  tienePrenda?: boolean | null;
   /** ADR-0055: adquirido y sin comprobante cargado. Lo deriva el API; la UI no recalcula la regla. */
   sinSoporte?: boolean;
   /**

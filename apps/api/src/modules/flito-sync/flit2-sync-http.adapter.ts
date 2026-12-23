@@ -94,6 +94,9 @@ const itemSchema = z.object({
   // Por confirmar con FLIT 2 (docs/integraciones/flit2-api.md): campos planos opcionales.
   nombreGestor: texto,
   correoGestor: texto,
+  // Épica #15142 (v3.6): boolean opcional — ausente no invalida el ítem (feed v3.5).
+  tienePrenda: z.boolean().optional(),
+  prenda: z.object({ referencia: texto, acreedor: texto }).passthrough().nullish(),
 }).passthrough();
 
 /** HU #13095: respuesta 200 del endpoint de la URL del adjunto. */
@@ -264,6 +267,10 @@ export function aItemFlit2(crudo: unknown): ItemFlit2 | null {
     companiaGestora: aJerarquiaFlit2((crudo as Record<string, unknown>).companiaGestora),
     nombreGestor: campoFlit(it.nombreGestor),
     correoGestor: campoFlit(it.correoGestor),
+    tienePrenda: it.tienePrenda,
+    prenda: it.tienePrenda === true
+      ? { referencia: s(it.prenda?.referencia), acreedor: s(it.prenda?.acreedor) }
+      : it.tienePrenda === false ? null : undefined,
     facturaAdjuntoId: s(it.factura?.adjuntoId),
     compradores: (it.compradores ?? []).map(aComprador),
     raw: rawSinPii(crudo as Record<string, unknown>),

@@ -360,7 +360,7 @@ const CABECERAS = [
   'CapacidadCargaOPasajeros', 'Puertas', 'OrganismoDetto', 'N_I', 'ClaseDeInterlocutor',
   'NombrePila', 'Apellidos', 'RazonSocial', 'ClaseId', 'NumeroId', 'Direccion', 'Municipio',
   'Departamento', 'Celular', 'Correo', 'OrganismoDettoCiudad',
-  'NumeroMotor', 'NumeroSerie',
+  'NumeroMotor', 'NumeroSerie', 'Prenda',
 ];
 
 /** HU #14294: las tres de la factura, solo de Impuestos y después de `NumeroSerie`. */
@@ -409,7 +409,7 @@ beforeEach(() => {
 // ─────────────────────────── Las once columnas ───────────────────────────────────────────────────
 
 describe('el archivo tiene EXACTAMENTE treinta columnas, en su orden', () => {
-  it('las 30 cabeceras en CamelCase literal, y `columnCount === 30`', async () => {
+  it('las 31 cabeceras en CamelCase literal, y `columnCount === 31`', async () => {
     kdb.when.scenario({ flito_impuestos: filas(2), flito_compradores: [] });
 
     const r = await exportar(await sesion());
@@ -417,7 +417,7 @@ describe('el archivo tiene EXACTAMENTE treinta columnas, en su orden', () => {
     const hoja = await libro(r.body as Buffer);
 
     expect(cabecerasDe(hoja)).toEqual(CABECERAS_IMPUESTOS);
-    expect(hoja.columnCount).toBe(30);
+    expect(hoja.columnCount).toBe(31);
     // AC1 de la HU #12403: motor y serie cierran las 27 de siempre, por posición.
     expect(cabecerasDe(hoja).slice(25, 27)).toEqual(['NumeroMotor', 'NumeroSerie']);
     // AC1 de la HU #14294: las tres de la factura cierran el archivo, en este orden.
@@ -1482,17 +1482,18 @@ describe('archivo ampliado (Bug #12642, HU #12833, HU #14294) — cabeceras 31..
     const r = await exportarAmpliado(await sesion());
     expect(r.status).toBe(200);
     const hoja = await libro(r.body as Buffer);
-    expect(hoja.columnCount).toBe(42);
+    expect(hoja.columnCount).toBe(43);
     expect(cabecerasDe(hoja)).toEqual([...CABECERAS, ...CABECERAS_FACTURA, ...CABECERAS_PAGO]);
     expect(cabecerasDe(hoja)[26]).toBe('NumeroSerie');
-    expect(cabecerasDe(hoja).slice(27, 30)).toEqual(CABECERAS_FACTURA);
-    expect(cabecerasDe(hoja)[30]).toBe('Estado');
+    expect(cabecerasDe(hoja)[27]).toBe('Prenda');
+    expect(cabecerasDe(hoja).slice(28, 31)).toEqual(CABECERAS_FACTURA);
+    expect(cabecerasDe(hoja)[31]).toBe('Estado');
   });
 
   it('SIN el parámetro (o con `false`) el archivo es de 30 y la consulta NO pide las columnas de pago', async () => {
     kdb.when.scenario({ flito_impuestos: [filaPagada()], flito_compradores: [comprador()] });
     const hoja = await libro((await exportar(await sesion(), { incluirPago: false })).body as Buffer);
-    expect(hoja.columnCount).toBe(30);
+    expect(hoja.columnCount).toBe(31);
     expect(cabecerasDe(hoja)).toEqual(CABECERAS_IMPUESTOS);
     const proyeccion = lecturasDe(TABLA)[0].columnas;
     for (const prohibida of ['valorLiquidado', 'valorPagado', 'pagadoEn', 'liquidadoEn', 'enviadoEn', 'gestionOperaciones', 'marcadoPorDiferencia']) {
@@ -1594,7 +1595,7 @@ describe('archivo ampliado — la función decide, no el rol; y el 403 no deja r
     kdb.when.scenario({ flito_impuestos: [filaPagada()], flito_compradores: [comprador()] });
     const r = await exportar(await sesion('gestor_impuestos'));
     expect(r.status).toBe(200);
-    expect((await libro(r.body as Buffer)).columnCount).toBe(30);
+    expect((await libro(r.body as Buffer)).columnCount).toBe(31);
   });
 
   it('un `gestor_impuestos` al que el admin le repartió la función baja el ampliado: decide la función', async () => {
@@ -1602,7 +1603,7 @@ describe('archivo ampliado — la función decide, no el rol; y el 403 no deja r
     const cabecera = `Bearer ${await testToken({ sub: siguienteSub++, username: 'gestor@flit.io', role: 'gestor_impuestos', funciones: ['impuestos.excel.exportar_pago'], tipoEnlace: 'ninguno' })}`;
     const r = await exportarAmpliado(cabecera);
     expect(r.status).toBe(200);
-    expect((await libro(r.body as Buffer)).columnCount).toBe(42);
+    expect((await libro(r.body as Buffer)).columnCount).toBe(43);
   });
 
   it('`incluirPago: "sí"` (no booleano) es 400 por el `.strict()`', async () => {
@@ -1683,7 +1684,7 @@ describe('HU #12833 — AC2: la dirección confirmada manda en las celdas del Ex
       flito_compradores: [comprador()],
     });
     const hoja = await libro((await exportar(await sesion())).body as Buffer);
-    expect(hoja.columnCount).toBe(30);
+    expect(hoja.columnCount).toBe(31);
     expect(celda(hoja, 2, 'Direccion')).toBe(DIR_FACTURA);
     expect(celda(hoja, 2, 'Municipio')).toBe(MUNICIPIO);
     expect(celda(hoja, 2, 'Departamento')).toBe('CUNDINAMARCA');
@@ -1891,8 +1892,8 @@ describe('HU #14294 — listas: SOAT no cambia y el rastro declara los tres camp
   it('AC8: SOAT con y sin pago no lleva estas columnas, y sigue en 27 y 40 con la lista compartida intacta', async () => {
     const m = await import('../../src/shared/export/cola-flito-excel.js');
     expect(m.COLUMNAS_COLA_EXPORT).toHaveLength(27);
-    expect(m.columnasColaExport('soat', false)).toBe(m.COLUMNAS_COLA_EXPORT);
-    expect(m.columnasColaExport('soat', true)).toHaveLength(40);
+    expect(m.columnasColaExport('soat', false)).toHaveLength(28);
+    expect(m.columnasColaExport('soat', true)).toHaveLength(41);
     for (const incluirPago of [false, true]) {
       const cabeceras = m.columnasColaExport('soat', incluirPago).map((c) => c.header);
       for (const h of CABECERAS_FACTURA) expect(cabeceras, h).not.toContain(h);
@@ -1921,8 +1922,8 @@ describe('HU #14294 — listas: SOAT no cambia y el rastro declara los tres camp
   it('`columnasColaExport` de Impuestos mide 30 y 42 y no muta la lista compartida', async () => {
     const m = await import('../../src/shared/export/cola-flito-excel.js');
     expect(m.COLUMNAS_FACTURA_IMPUESTOS_EXPORT.map((c) => c.header)).toEqual(CABECERAS_FACTURA);
-    expect(m.columnasColaExport('impuestos', false)).toHaveLength(30);
-    expect(m.columnasColaExport('impuestos', true)).toHaveLength(42);
+    expect(m.columnasColaExport('impuestos', false)).toHaveLength(31);
+    expect(m.columnasColaExport('impuestos', true)).toHaveLength(43);
     expect(m.COLUMNAS_COLA_EXPORT).toHaveLength(27);
   });
 });

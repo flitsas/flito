@@ -17,6 +17,7 @@ import EmbudoSoat from './EmbudoSoat';
 import AcordeonFiltros, { type CasillaFiltro, type CeldaFiltro } from '../AcordeonFiltros';
 import { PASTILLA_INCOMPLETA_LABEL, type FacetasSoat, type FiltroEstadoSoat } from './tipos';
 import { opcionesConcesion } from '../concesionFiltro';
+import { PRENDA_FILTRO_OPC, type FiltroPrendaUi } from '../CeldaPrenda';
 
 export type GestionSel = '' | 'operaciones' | 'proveedor';
 export type PresetSoat = Preset<{ estado: EstadoSoat | 'todos'; estancado: boolean }>;
@@ -43,6 +44,7 @@ export interface BarraFiltrosSoatProps {
   pagadoDesde: string; pagadoHasta: string; setPagado: (desde: string, hasta: string) => void;
   soloEstancado: boolean; setSoloEstancado: (v: boolean) => void;
   hayFiltros: boolean; limpiarFiltros: () => void;
+  prendaSel: FiltroPrendaUi; setPrendaSel: (v: FiltroPrendaUi) => void;
   /** «Columnas» (ADR-0045), al final de la fila de cabecera. */
   herramientas?: ReactNode;
 }
@@ -101,6 +103,10 @@ export default function BarraFiltrosSoat(p: BarraFiltrosSoatProps) {
       onCambio: (v) => p.setVigenciaSel(esFiltroVigenciaCola(v) ? v : ''), ariaLabel: (t) => `Filtrar por vigencia del SOAT: ${t}`,
     } satisfies CeldaFiltro] : []),
     // Creado → solicitado → pagado: el orden del ciclo.
+    {
+      tipo: 'unica', rotulo: 'Prenda', opciones: [...PRENDA_FILTRO_OPC], valor: p.prendaSel,
+      onCambio: (v) => p.setPrendaSel(v as FiltroPrendaUi), ariaLabel: (t) => `Filtrar por prenda: ${t}`,
+    },
     { tipo: 'fechas', rotulo: 'Creado en FLITO', valor: { desde: p.creadoDesde, hasta: p.creadoHasta }, onCambio: (r) => p.setCreado(r.desde, r.hasta) },
     { tipo: 'fechas', rotulo: 'Solicitado', valor: { desde: p.solicitadoDesde, hasta: p.solicitadoHasta }, onCambio: (r) => p.setSolicitado(r.desde, r.hasta) },
     { tipo: 'fechas', rotulo: 'Pagado', valor: { desde: p.pagadoDesde, hasta: p.pagadoHasta }, onCambio: (r) => p.setPagado(r.desde, r.hasta) },
