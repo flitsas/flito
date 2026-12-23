@@ -207,7 +207,7 @@ describe('agrupado: por destinatario', () => {
   });
 });
 
-describe('override Para/CC: el comprador de cada trámite se sigue sumando', () => {
+describe('override Para/CC: cuándo se suma el comprador', () => {
   it('agrupado: lo escrito a mano recibe todo; cada comprador lo suyo', async () => {
     await procesar(libre({ destinatariosOverride: { para: ['mano@x.co'], cc: [] } }));
     expect(recibido()).toEqual({ 'mano@x.co': ['AAA111', 'BBB222'], 'ana@x.co': ['AAA111'], 'beto@x.co': ['BBB222'] });
@@ -215,13 +215,24 @@ describe('override Para/CC: el comprador de cada trámite se sigue sumando', () 
 
   it('un trámite: suma el comprador en su rol (CC) sin duplicar el que ya venía escrito', async () => {
     configAbiertaMock.mockResolvedValue(config({ paraOrigenes: ['compania'], ccOrigenes: ['comprador'] }));
-    await procesar(libre({ origenCola: 'reenvio', tramitesAgrupados: null, destinatariosOverride: { para: ['ops@cia.co'], cc: [] } }));
+    await procesar(libre({ tramitesAgrupados: null, destinatariosOverride: { para: ['ops@cia.co'], cc: [] } }));
     expect(correos()).toMatchObject([{ to: ['ops@cia.co'], cc: ['ana@x.co'] }]);
 
     sendEmailMock.mockClear();
-    await procesar(libre({ origenCola: 'reenvio', tramitesAgrupados: null, destinatariosOverride: { para: ['ANA@x.co'], cc: [] } }));
+    await procesar(libre({ tramitesAgrupados: null, destinatariosOverride: { para: ['ANA@x.co'], cc: [] } }));
     expect(correos()).toMatchObject([{ to: ['ana@x.co'] }]);
     expect(correos()[0].cc).toBeUndefined();
+  });
+
+  it('reenvío sin el comprador en Para: no le envía (el operador lo quitó)', async () => {
+    await procesar(libre({ origenCola: 'reenvio', tramitesAgrupados: null, destinatariosOverride: { para: ['mano@x.co'], cc: [] } }));
+    expect(Object.keys(recibido())).toEqual(['mano@x.co']);
+  });
+
+  it('programación pausada: el manual con Para escrito no suma al comprador', async () => {
+    configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    await procesar(libre({ destinatariosOverride: { para: ['mano@x.co'], cc: [] } }));
+    expect(Object.keys(recibido())).toEqual(['mano@x.co']);
   });
 
   it('sin origen comprador no se suma nadie', async () => {
@@ -271,6 +282,13 @@ describe('organismos: cada uno solo sus trámites', () => {
 
   it('automático de un trámite cuyo organismo no está en la programación: sale a la compañía (CC pasa a Para)', async () => {
     configAbiertaMock.mockResolvedValue(conOt({ organismosCodigos: ['11001'] }));
+    await procesar(fila({ origenCola: 'automatico', tramitesAgrupados: null }));
+    expect(correos()).toMatchObject([{ to: ['ops@cia.co'] }]);
+  });
+
+  it('organismo de la programación sin correo: la compañía en CC sigue recibiendo', async () => {
+    delete mundo.organismos['05001'];
+    configAbiertaMock.mockResolvedValue(conOt());
     await procesar(fila({ origenCola: 'automatico', tramitesAgrupados: null }));
     expect(correos()).toMatchObject([{ to: ['ops@cia.co'] }]);
   });
