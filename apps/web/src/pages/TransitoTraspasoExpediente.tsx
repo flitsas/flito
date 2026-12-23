@@ -21,7 +21,7 @@ import {
 } from '@operaciones/shared-types';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { PDF_WORKER_SRC } from '../lib/pdfWorker';
+import { PDF_WASM_URL, PDF_WORKER_SRC } from '../lib/pdfWorker';
 import { mensajeErrorPdf } from '../lib/pdf-protegido';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import StatusChip from '../components/flit/StatusChip';
@@ -112,7 +112,7 @@ async function fetchPdfPages(url: string, body: OrgDatos): Promise<{ pages: stri
   // compila los glifos con `new Function(...)`. La opción `isEvalSupported` que había aquí como
   // workaround del advisory ya no existe en v6 (0 coincidencias en `build/pdf.mjs`, y no está en
   // `DocumentInitParameters`), así que pasarla sería seguridad aparente. No la vuelvas a añadir.
-  const pdf = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buf.slice(0), wasmUrl: PDF_WASM_URL }).promise;
   const pages: string[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const pg = await pdf.getPage(i);
