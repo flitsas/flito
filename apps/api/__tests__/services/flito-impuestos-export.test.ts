@@ -1822,7 +1822,8 @@ describe('HU #14294 — las celdas de la factura', () => {
   it.each([
     ['dudoso', { numeroFacturaConfiable: 'false' }, 'NumeroFactura'],
     ['ausente', { fechaFacturaValor: null, fechaFacturaConfiable: 'false' }, 'FechaFactura'],
-    ['sin la marca', { avaluoComercialConfiable: null }, 'AvaluoComercial'],
+    ['ausente', { avaluoComercialValor: null, avaluoComercialConfiable: 'false' }, 'AvaluoComercial'],
+    ['dudoso con formato ambiguo', { avaluoComercialValor: '1.234', avaluoComercialConfiable: 'false' }, 'AvaluoComercial'],
   ])('AC4: %s deja vacía SOLO esa celda, sin 0 de relleno, y la fila sale', async (_n, over, cabecera) => {
     const hoja = await exportarUna(over);
     expect(celda(hoja, 2, cabecera) ?? null).toBeNull();
@@ -1844,6 +1845,11 @@ describe('HU #14294 — las celdas de la factura', () => {
     expect(vacias(hoja)).toEqual([null, null, null]);
     expect(hoja.rowCount).toBe(2);
     expect(celda(hoja, 2, 'NumeroSerie')).toBe('SER-I1');
+  });
+
+  it.each([['false'], [null]])('Bug #15236: un avalúo no confiable (%s) sí se exporta, como número', async (confiable) => {
+    const hoja = await exportarUna({ avaluoComercialValor: '102847619.05', avaluoComercialConfiable: confiable });
+    expect(celda(hoja, 2, 'AvaluoComercial')).toBe(102847619.05);
   });
 
   it.each([['0'], ['0.00']])('AC6: un avalúo de %s fiable es el número 0, no una celda vacía', async (valor) => {

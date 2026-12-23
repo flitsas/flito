@@ -232,14 +232,14 @@ describe('HU #14293 — persistencia en la misma lectura (AC1, AC2, AC4, AC10)',
 });
 
 describe('HU #14293 — cada campo por separado (AC7)', () => {
-  it('uno dudoso y otro ausente: el tercero conserva su valor y el análisis termina', async () => {
+  it('uno dudoso y el avalúo sin subtotal: el tercero conserva su valor y el análisis termina', async () => {
     conPlantillaA(PLANTILLA_A
       .replace('Fecha de Emisión: 31/01/2030', 'Fecha de Emisión: 31/02/2030')
       .replace('Subtotal Base gravable (=) $ 1,234,567.89\n', ''));
     const e = await documentoDe();
     expect(e.numeroFactura).toMatchObject({ valor: 'ZZ000012345', confiable: true });
     expect(e.fechaFactura).toMatchObject({ confiable: false });
-    expect(e.avaluoComercial).toMatchObject({ valor: null, confiable: false });
+    expect(e.avaluoComercial).toEqual({ valor: '1234567.89', confianza: 0.5, confiable: false });
   });
 
   it('el log del paso sigue con solo conteos y los 3 datos no suman a `camposConfiables`', async () => {
