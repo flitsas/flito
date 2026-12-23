@@ -185,7 +185,7 @@ export interface CeldasColaExport {
   /** `vehicles.num_serie` (HU #12403). NO es el VIN: son dos identificadores distintos del RUNT. */
   numeroSerie: string | null;
   /** Épica #15142: `Sí` / `No` (nunca el dibujo). */
-  prenda?: string | null;
+  prenda: string | null;
 }
 
 /**
