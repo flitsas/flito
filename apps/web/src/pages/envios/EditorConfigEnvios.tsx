@@ -291,7 +291,7 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
             ))}
           </div>
           <p className={`m-0 text-sm ${secundario}`}>Solo el envío automático exige estos. En la bandeja manual ves y eliges cualquier soporte que el trámite ya tenga, aunque no esté aquí.</p>
-          {datos.compania.autogestionaImpuestos && soportes.includes('impuesto') && <AvisoImpuestoAutogestionado />}
+          {datos.compania.autogestionaImpuestos && soportes.includes('impuesto') && <div className="pt-2"><AvisoImpuestoAutogestionado /></div>}
           {errores.soportes && <ErrorCampo id="error-soportes">{errores.soportes}</ErrorCampo>}
         </fieldset>
 
