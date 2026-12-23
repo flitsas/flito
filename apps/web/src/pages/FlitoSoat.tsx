@@ -41,6 +41,7 @@ import {
 } from '../components/flito/soat/tipos';
 import BarraFiltrosSoat, { type PresetSoat } from '../components/flito/soat/BarraFiltrosSoat';
 import TablaColaSoat from '../components/flito/soat/TablaColaSoat';
+import { COPY_VACIO_PRENDA } from '../components/flito/CeldaPrenda';
 import DetalleSoat, { FUNCION_ACCION_SOAT, type PermisosDetalleSoat } from '../components/flito/soat/DetalleSoat';
 import CargaMasiva from '../components/flito/soat/CargaMasivaSoat';
 import DetalleIncompletaSoat from '../components/flito/soat/DetalleIncompletaSoat';
@@ -134,6 +135,7 @@ export default function FlitoSoat() {
   // Épica 14821: concesiones (cabezas de grupo) + token «Sin concesión». Filtran filas; no acotan Compañía.
   const [concesionesSel, setConcesionesSel] = useState<string[]>([]);
   const [organismosSel, setOrganismosSel] = useState<string[]>([]);
+  const [prendaSel, setPrendaSel] = useState<'' | 'si' | 'no'>('');
   const [proveedoresSel, setProveedoresSel] = useState<string[]>([]);
   const [solicitadoDesde, setSolicitadoDesde] = useState('');
   const [solicitadoHasta, setSolicitadoHasta] = useState('');
@@ -173,7 +175,7 @@ export default function FlitoSoat() {
   // aparece «Limpiar filtros», que es la única salida de ese vacío.
   const hayFiltros = companiasSel.length > 0 || concesionesSel.length > 0 || organismosSel.length > 0 || proveedoresSel.length > 0
     || !!solicitadoDesde || !!solicitadoHasta || !!pagadoDesde || !!pagadoHasta
-    || !!creadoDesde || !!creadoHasta || soloEstancado || !!gestionSel || !!vigenciaSel;
+    || !!creadoDesde || !!creadoHasta || soloEstancado || !!gestionSel || !!vigenciaSel || prendaSel !== '';
 
   // Las incompletas solo se filtran por texto (VIN o documento, en el cuerpo). Con un filtro del
   // panel puesto —compañía, fechas, proveedor, vigencia…— no se sabe contestarlo por ellas, así que
@@ -194,7 +196,7 @@ export default function FlitoSoat() {
     setCompaniasSel([]); setConcesionesSel([]); setOrganismosSel([]); setProveedoresSel([]);
     setSolicitadoDesde(''); setSolicitadoHasta(''); setPagadoDesde(''); setPagadoHasta('');
     setCreadoDesde(''); setCreadoHasta('');
-    setSoloEstancado(false); setGestionSel(''); setVigenciaSel(''); setTexto(''); setPreset(null);
+    setSoloEstancado(false); setGestionSel(''); setVigenciaSel(''); setPrendaSel(''); setTexto(''); setPreset(null);
     setEstado(esGestor ? EstadoSoat.SOLICITADO : 'todos');
   };
 
@@ -237,7 +239,7 @@ export default function FlitoSoat() {
     && pr.filtros.estado === estado && pr.filtros.estancado === soloEstancado) ? preset : null;
 
   // Cualquier cambio de filtro vuelve a la página 1: si no, se queda en una página que ya no existe.
-  useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel]);
+  useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel, prendaSel]);
 
   useEffect(() => {
     setError(null);
@@ -267,10 +269,11 @@ export default function FlitoSoat() {
     // el servidor, y además es lo único que puede viajar en una URL — ni placa, ni VIN, ni
     // documento (AC2). El servidor ignora lo que no reconozca.
     if (vigenciaSel) q.set('vigencia', vigenciaSel);
+    if (prendaSel) q.set('prenda', prendaSel);
     q.set('page', String(page));
     api.get<ColaSoat>(`/flito/soat?${q}`).then(setData).catch((e) => setError(errorMessage(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel, page, recarga, propietarioVisible]);
+  }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel, prendaSel, page, recarga, propietarioVisible]);
 
   useEffect(() => {
     if (vistaIncompletas && funciones !== null && !conIncompletas) setEstado('todos');
@@ -337,6 +340,7 @@ export default function FlitoSoat() {
     // El `.xlsx` no gana columnas en esta HU, pero SÍ tiene que traer las mismas filas: el archivo
     // es «lo que estoy viendo», que es el contrato escrito de esta función.
     ...(vigenciaSel ? { vigencia: vigenciaSel } : {}),
+    ...(prendaSel ? { prenda: prendaSel } : {}),
     // Bug 12642: la clave viaja SOLO marcada —y solo si se tiene la función, que es lo que pinta la
     // casilla—: ausente, el cuerpo es el mismo de siempre. Sin la función no hay forma de marcarla.
     ...(ofrecerExportarPago && incluirPago ? { incluirPago: true } : {}),
@@ -528,7 +532,8 @@ export default function FlitoSoat() {
         pagadoDesde={pagadoDesde} pagadoHasta={pagadoHasta}
         setPagado={(d, h) => { setPagadoDesde(d); setPagadoHasta(h); }}
         soloEstancado={soloEstancado} setSoloEstancado={setSoloEstancado}
-        hayFiltros={hayFiltros} limpiarFiltros={limpiarFiltros} />
+        hayFiltros={hayFiltros} limpiarFiltros={limpiarFiltros}
+        prendaSel={prendaSel} setPrendaSel={setPrendaSel} />
 
       {/* Estado 2 de los cuatro. Hasta la HU 11914 la banda no traía salida: el único camino era
           recargar la página, y para un rol EXTERNO eso es un callejón. El botón reusa el `refrescar`
@@ -600,7 +605,7 @@ export default function FlitoSoat() {
             {concesionesSel.length > 0
               ? <VacioConcesion seleccion={concesionesSel} opciones={opcionesConcesion(facetas?.concesiones ?? [])} onLimpiar={limpiarFiltros} />
               : hayFiltros || texto.trim()
-              ? 'Ningún SOAT coincide con los filtros.'
+              ? (prendaSel ? COPY_VACIO_PRENDA : 'Ningún SOAT coincide con los filtros.')
               : vistaIncompletas ? VACIO_INCOMPLETAS[estado]
               // El vacío sin filtros se ramifica por rol (HU 11914). El texto de Operaciones manda
               // a «Sincroniza desde el Tablero», un sitio al que la HU 11913 le quitó el acceso al

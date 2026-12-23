@@ -15,6 +15,7 @@ export interface CabeceraTramitesProps {
 
 const COLUMNAS: ReadonlyArray<readonly [clave: string, rotulo: string, estrecha?: boolean]> = [
   ['tramite', 'Trámite'], ['fuente', 'Fuente', true], ['creado', 'Creado'], ['aprobado', 'Aprobado'], ['vehiculo', 'Vehículo'],
+  ['prenda', 'Prenda', true],
   ['comprador', 'Propietario'], ['correo', 'Correo'], ['nombre_gestor', 'Gestor'], ['correo_gestor', 'Correo del gestor'],
   ['empresa_gestora', 'Empresa gestora'], ['concesion', 'Concesión'], ['transito', 'Tránsito'], ['ciudad', 'Ciudad'], ['soat', 'SOAT'], ['impuestos', 'Impuestos'],
   ['logistica', 'Logística'], ['derechos_transito', 'Derechos de tránsito'], ['soportes', 'Soportes'],

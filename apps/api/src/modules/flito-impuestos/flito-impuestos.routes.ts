@@ -378,6 +378,7 @@ router.get('/', exigirFuncion('impuestos.cola.ver'), async (req: Request, res: R
     estancado: req.query.estancado === 'si',
     // HU #12590: liquidado y pendiente de pago con marca. Booleano en texto, como el resto.
     liquidadoPendientePago: req.query.liquidadoPendientePago === 'true',
+    prenda: req.query.prenda === 'si' || req.query.prenda === 'no' ? req.query.prenda : undefined,
     semaforo: semaforo?.data,
     page: Number(req.query.page) || 1,
     pageSize: Number(req.query.pageSize) || 50,
@@ -465,6 +466,7 @@ const colaFiltrosCampos = z.object({
   estancado: z.boolean().optional(),
   liquidadoPendientePago: z.boolean().optional(),
   semaforo: semaforosSchema.optional(), // HU #12830
+  prenda: z.enum(['si', 'no']).optional(),
   page: z.number().int().positive().optional(),
   pageSize: z.number().int().positive().optional(),
   cursor: z.string().optional(),

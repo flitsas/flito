@@ -236,6 +236,7 @@ export function filaCola(i: number): Record<string, unknown> {
     // caracteres): dos identificadores únicos por vehículo no se deduplican en la tabla de cadenas.
     numeroMotor: `MTR${String(i * 7919).padStart(11, '0')}`,
     numeroSerie: `9BWZZZ377VT${String(i * 31).padStart(6, '0')}S`,
+    prenda: i % 5 === 0 ? 'Sí' : 'No',
   };
 }
 
