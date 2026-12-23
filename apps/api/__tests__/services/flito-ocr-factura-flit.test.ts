@@ -379,6 +379,12 @@ describe('fila de producto partida en varios renglones de -raw (Bug #15236)', ()
     expect(filasProducto(raw(rota, otra))).toEqual([]);
   });
 
+  it('un renglón que arranca con otro número no abre una fila', () => {
+    const suelto = ['12 meses de garantía', 'unidad 1 $100,000.00 $0.00 $100,000.00'];
+    expect(filasProducto(raw(PARTIDA, suelto))).toHaveLength(1);
+    expect(avaluoDesdeFactura(SUBTOTAL, raw(PARTIDA, suelto), VIN_A)).toEqual(CONFIABLE);
+  });
+
   it('la línea del vehículo no cambia: la fila partida no da descripción', () => {
     expect(descripcionProducto([...CABECERA, ...PARTIDA].join('\n'))).toBeNull();
   });
