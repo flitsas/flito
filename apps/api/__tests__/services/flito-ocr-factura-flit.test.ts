@@ -328,6 +328,62 @@ describe('plantilla sin bloque de totales ni Subtotal (Bug #15236)', () => {
   });
 });
 
+describe('fila de producto partida en varios renglones de -raw (Bug #15236)', () => {
+  const SUBTOTAL = 'Subtotal Base gravable (=) $ 143,800,000.00';
+  const CABECERA = ['DetallesdeProductos', 'Nro.', 'Código', 'IMPUESTOS', 'Valor de Venta por', 'Artículo IVA ICA INC'];
+  const PARTIDA = ['1', '1100000-CH-', 'A', 'ModeloZ-', 'Ciudadx', 'unidad 1 $143,800,000.00 7,190,000.00 $143,800,000.00'];
+  const PIE = ['Descuentos yRecargos Globales', 'Nro. Tipo Código Descripción % Monto',
+    '1 Descuento Price Adjustment 5.21 $7,490,000.00', 'Datos deReferencia'];
+  const raw = (...filas: string[][]) => [...CABECERA, ...filas.flat(), ...PIE].join('\n');
+  const ACCESORIO = ['2 ACC0001 Tapetes unidad 1 $100,000.00 $0.00 $100,000.00'];
+  const CONFIABLE = { valor: '143800000.00', confianza: 1, confiable: true };
+
+  it('une los renglones y el avalúo coincide con el subtotal: confiable', () => {
+    expect(filasProducto(raw(PARTIDA))).toEqual([{ descripcion: 'A ModeloZ- Ciudadx', valorVenta: '$143,800,000.00' }]);
+    expect(avaluoDesdeFactura(SUBTOTAL, raw(PARTIDA), VIN_A)).toEqual(CONFIABLE);
+  });
+
+  it('con el encabezado en dos renglones también', () => {
+    const texto = ['Detalles de', 'Productos', ...PARTIDA, ...PIE].join('\n');
+    expect(avaluoDesdeFactura(SUBTOTAL, texto, VIN_A)).toEqual(CONFIABLE);
+  });
+
+  it('sin bloque de totales sale el valor de la fila, no confiable', () => {
+    expect(avaluoDesdeFactura('', raw(PARTIDA), VIN_A)).toEqual(NO_CONFIABLE('143800000.00'));
+  });
+
+  it('partida y no partida mezcladas: se identifica la del vehículo por el VIN, también partido', () => {
+    const conVin = ['1', 'COD-', 'A', 'ModeloZ VIN', VIN_A.slice(0, 9), VIN_A.slice(9), PARTIDA[5]];
+    expect(filasProducto(raw(conVin, ACCESORIO))).toHaveLength(2);
+    expect(avaluoDesdeFactura(SUBTOTAL, raw(conVin, ACCESORIO), VIN_A)).toEqual(CONFIABLE);
+    const primero = ['1 ACC0001 Tapetes unidad 1 $100,000.00 $0.00 $100,000.00'];
+    const segundo = ['2', ...conVin.slice(1)];
+    expect(avaluoDesdeFactura(SUBTOTAL, raw(primero, segundo), VIN_A)).toEqual(CONFIABLE);
+    expect(avaluoDesdeFactura(SUBTOTAL, raw(PARTIDA, ACCESORIO), VIN_A)).toEqual(AUSENTE_ESPERADO);
+  });
+
+  it('un número suelto dentro de la descripción no corta la fila', () => {
+    const conNumero = ['1', 'COD', 'Modelo', '3', PARTIDA[5]];
+    expect(filasProducto(raw(conNumero))).toEqual([{ descripcion: 'Modelo 3', valorVenta: '$143,800,000.00' }]);
+  });
+
+  it('fuera de la tabla no une nada: sin encabezado, ni descuentos ni lo que sigue', () => {
+    expect(filasProducto(PARTIDA.join('\n'))).toEqual([]);
+    expect(filasProducto([...CABECERA, ...PIE, ...PARTIDA].join('\n'))).toEqual([]);
+    expect(filasProducto(raw(['1', 'COD', 'Modelo']))).toEqual([]);
+  });
+
+  it('no inventa una fila juntando una incompleta con los importes de la siguiente', () => {
+    const rota = ['1', 'COD', `Modelo ${VIN_A}`, 'unidad 1 $143,800,000.00'];
+    const otra = ['2', 'ACC', 'Tapetes', 'unidad 1 $100,000.00 $0.00 $100,000.00'];
+    expect(filasProducto(raw(rota, otra))).toEqual([]);
+  });
+
+  it('la línea del vehículo no cambia: la fila partida no da descripción', () => {
+    expect(descripcionProducto([...CABECERA, ...PARTIDA].join('\n'))).toBeNull();
+  });
+});
+
 describe('cada dato por separado y minimización (AC7, AC10)', () => {
   it('parsearDatosDocumento: uno dudoso y otro ausente no tocan al tercero', () => {
     const texto = PLANTILLA_A
