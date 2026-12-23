@@ -31,6 +31,11 @@ export interface EntradaRegistro {
   solicitadoPor?: number | null;
 }
 
+export type BaseRegistro = Omit<EntradaRegistro, 'resultado' | 'codigo'>;
+
+export const soportesDelRegistro = (s: ReadonlyArray<SoporteEnviadoEnvioSoportes>): SoporteEnviadoEnvioSoportes[] =>
+  s.map(({ soporteId, tipo, hash, tamanoBytes }) => ({ soporteId, tipo, hash, tamanoBytes }));
+
 export async function escribirRegistro(tx: Tx, e: EntradaRegistro): Promise<string> {
   const [row] = await tx.insert(flitoEnvioSoportesRegistro).values({
     tramiteId: e.tramiteId,

@@ -17,6 +17,10 @@ export const GUARDAS_MEDIDAS_ENVIO_SOPORTES: GuardaLeida[] = [
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "GET", ruta: "/config/:companiaId", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "PUT", ruta: "/config/:companiaId", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/config/:companiaId/estado", roles: [], heredada: false },
+  // Bug #15200: multi-programación — alta/edición de línea (reutiliza `envio_soportes.config.editar`).
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/config/:companiaId/programaciones", roles: [], heredada: false },
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "PUT", ruta: "/config/:companiaId/programaciones/:configId", roles: [], heredada: false },
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/config/:companiaId/programaciones/:configId/eliminar", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "GET", ruta: "/config/:companiaId/historial", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "GET", ruta: "/companias/:companiaId/correos", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "PUT", ruta: "/companias/:companiaId/correos", roles: [], heredada: false },

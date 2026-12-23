@@ -20,7 +20,10 @@ const tenue = 'text-[color:var(--color-text-tertiary)]';
 const secundario = 'text-[color:var(--color-text-secondary)]';
 
 const ORIGEN_TEXTO: Record<OrigenDestinatarioEnvio, string> = {
-  comprador: 'correo del trámite', compania: 'correos de la compañía', libre: 'otros correos',
+  comprador: 'correo del trámite',
+  compania: 'correos de la compañía',
+  organismo: 'organismos de tránsito',
+  libre: 'otros correos',
 };
 const origenes = (xs: OrigenDestinatarioEnvio[]) => xs.map((o) => ORIGEN_TEXTO[o]).join(', ');
 

@@ -9,9 +9,9 @@
 //   `activa` → destinatarios reales.
 // · Tras el SMTP OK, una transacción: outbox `enviado` + registro + historial del trámite.
 // · Concurrencia 1 por proceso (adjuntos por stream de hasta 25 MB): un drenaje a la vez.
-import { asc, eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { clients, flitoCompradores, flitoEnvioSoportesOutbox, users } from '../../db/schema.js';
+import { flitoEnvioSoportesOutbox } from '../../db/schema.js';
 import { isSmtpConfigured, sendEmail } from '../../services/email.js';
 import { motorEnvioHabilitado, remitenteEnvioSoportes } from './flito-envio-soportes.ajustes.js';
 import { loggerFor } from '../../shared/logger.js';
@@ -19,22 +19,22 @@ import {
   encolarEnvioSoportes, hayPendienteEnvioSoportes, liberarEnvioSoportes, tomarLoteEnvioSoportes, type FilaOutboxTomada,
 } from './flito-envio-soportes.cola.js';
 import {
-  configAbierta, horasDeConfig, tiposDeConfig, type ConfigEnvioSoportes,
+  configAbierta, configAbiertaPorId, horasDeConfig, tiposDeConfig, type ConfigEnvioSoportes,
 } from './flito-envio-soportes.config.js';
 import { ASUNTO_MANUAL_SIN_CONFIG_ENVIO_SOPORTES, type EmpaquetadoEnvioSoportes } from '@operaciones/shared-types';
 import {
   abrirAdjuntos, FormatoAdjuntoInvalidoError, nombreAdjunto, renderAsunto, renderCuerpo, renderCuerpoVariosTramites,
 } from './flito-envio-soportes.correo.js';
-import {
-  destinatarioUsuarioPrueba, destinatariosDesdeManual, resolverDestinatarios, type DestinatariosResueltos,
-} from './flito-envio-soportes.destinatarios.js';
+import { enviarAgrupado, type ResultadoMandar } from './flito-envio-soportes.agrupado.js';
+import { destinatarioUsuarioPrueba, type DestinatariosResueltos } from './flito-envio-soportes.destinatarios.js';
+import { correoUsuario, resolutorDestinatarios } from './flito-envio-soportes.resolucion.js';
 import {
   filasDe, listarCandidatos, soportesDeTramite, type CandidatoEnvio, type SoporteParaEnviar, type TramiteParaEnviar,
 } from './flito-envio-soportes.elegibilidad.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
 import { proximoSlotBogota } from './flito-envio-soportes.horas.js';
 import {
-  escribirHistorialTramite, escribirRegistro, type EntradaRegistro,
+  escribirHistorialTramite, escribirRegistro, soportesDelRegistro, type BaseRegistro, type EntradaRegistro,
 } from './flito-envio-soportes.registro.js';
 import {
   desenlaceTrasIntento,
@@ -57,60 +57,19 @@ export async function gateEnvio(): Promise<{ codigo: 'smtp_off' | 'sin_from' } |
   return from ? { codigo: null, from } : { codigo: 'sin_from' };
 }
 
-async function correoCompradorPrincipal(tramiteId: string): Promise<string | null> {
-  const [c] = await db.select({ correo: flitoCompradores.correo }).from(flitoCompradores)
-    .where(eq(flitoCompradores.tramiteId, tramiteId)).orderBy(asc(flitoCompradores.orden)).limit(1);
-  return c?.correo ?? null;
-}
-
-async function correosCompania(companiaId: number): Promise<string[]> {
-  const [cl] = await db.select({ correos: clients.correosEnvioSoportes }).from(clients)
-    .where(eq(clients.id, companiaId)).limit(1);
-  return cl?.correos ?? [];
-}
-
-async function correoUsuario(userId: number | null): Promise<string | null> {
-  if (!userId) return null;
-  const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
-  return u?.email ?? null;
-}
-
 /**
- * Destinatarios según el modo: prueba → solo el usuario de prueba guardado en la config; real → orígenes. Exportada
- * para el detalle del trámite (bloque 5: a quién saldría un reenvío AHORA), sin duplicar la resolución.
+ * ¿Ya hay un envío REAL con esta firma en esta programación? (Bug #15200: idempotencia por config_id).
+ * Sin configId (manual) no aplica el re-chequeo de automático.
  */
-export async function destinatariosPara(
-  config: ConfigEnvioSoportes,
-  tramiteId: string,
-  prueba: boolean,
-): Promise<DestinatariosResueltos> {
-  if (prueba) return destinatarioUsuarioPrueba(await correoUsuario(config.usuarioPruebaId));
-  const origenes = [...(config.paraOrigenes ?? []), ...(config.ccOrigenes ?? [])];
-  return resolverDestinatarios({
-    paraOrigenes: config.paraOrigenes ?? [],
-    ccOrigenes: config.ccOrigenes ?? [],
-    paraLibres: config.paraLibres ?? [],
-    ccLibres: config.ccLibres ?? [],
-  }, {
-    correoComprador: origenes.includes('comprador') ? await correoCompradorPrincipal(tramiteId) : null,
-    correosCompania: origenes.includes('compania') ? await correosCompania(config.companiaId) : [],
-  });
-}
-
-/** ¿Ya hay un envío REAL con esta firma? (D1; re-chequeo al enviar contra una carrera con otro camino). */
-async function yaEnviadoReal(tramiteId: string, companiaId: number, firma: string): Promise<boolean> {
+async function yaEnviadoReal(tramiteId: string, configId: string | null, firma: string): Promise<boolean> {
+  if (!configId) return false;
   const [f] = filasDe(await db.execute(sql`
     SELECT 1 AS si FROM flito_envio_soportes_registro
-     WHERE tramite_id = ${tramiteId}::uuid AND compania_id = ${companiaId} AND firma_soportes = ${firma}
+     WHERE tramite_id = ${tramiteId}::uuid AND config_id = ${configId}::uuid AND firma_soportes = ${firma}
        AND resultado = 'enviado' AND modo = 'real'
      LIMIT 1`));
   return Boolean(f);
 }
-
-const soportesDelRegistro = (s: readonly SoporteParaEnviar[]) =>
-  s.map(({ soporteId, tipo, hash, tamanoBytes }) => ({ soporteId, tipo, hash, tamanoBytes }));
-
-type BaseRegistro = Omit<EntradaRegistro, 'resultado' | 'codigo'>;
 
 interface Intento {
   codigo: CodigoResultadoEnvioSoportes;
@@ -169,10 +128,6 @@ export function codigoDeFalloEnvio(
   return 'smtp_error';
 }
 
-type ResultadoMandar =
-  | { ok: true; messageId?: string }
-  | { ok: false; codigo: CodigoResultadoEnvioSoportes; motivo: string };
-
 type ConfigCorreo = Pick<ConfigEnvioSoportes,
   'asuntoPlantilla' | 'companiaId' | 'estado' | 'usuarioPruebaId' | 'paraOrigenes' | 'ccOrigenes' | 'paraLibres' | 'ccLibres' | 'id'>;
 
@@ -216,7 +171,8 @@ async function mandar(entrada: {
     const todos: SoporteParaEnviar[] = [];
     const placas: string[] = [];
     for (const b of bloques) {
-      todos.push(...b.soportes);
+      // Cada adjunto se nombra con la placa de SU trámite.
+      todos.push(...b.soportes.map((x) => ({ ...x, placa: b.tramite.placa })));
       placas.push(b.tramite.placa ?? '');
     }
     abiertos = await abrirAdjuntos(todos, placas[0] ?? entrada.tramite.placa);
@@ -256,36 +212,26 @@ async function mandar(entrada: {
 }
 
 /** Procesa una fila ya tomada. No relanza por desenlaces de dominio: todo queda en outbox/registro. */
-async function destinatariosAlEnviar(
-  fila: FilaOutboxTomada,
-  config: ConfigEnvioSoportes | null,
-  tramiteId: string,
-  prueba: boolean,
-): Promise<DestinatariosResueltos> {
-  if (prueba) {
-    const cfg = config ?? configParaCorreo(null, fila.companiaId);
-    return destinatarioUsuarioPrueba(await correoUsuario(cfg.usuarioPruebaId));
-  }
-  if (fila.destinatariosOverride) return destinatariosDesdeManual(fila.destinatariosOverride);
-  if (!config) return { para: [], cc: [], destinatarios: [] };
-  return destinatariosPara(config, tramiteId, false);
-}
-
 export async function procesarFilaEnvioSoportes(
   fila: FilaOutboxTomada,
   from: string,
   ahora: Date = new Date(),
 ): Promise<{ codigo: CodigoResultadoEnvioSoportes }> {
-  const configAbiertaDb = await configAbierta(fila.companiaId);
   const manual = fila.origenCola === 'manual' || fila.origenCola === 'reenvio';
+  // Automático: anclado a la programación del outbox. Manual sin config_id: puede ir sin abierta (#15151).
+  const configAbiertaDb = fila.configId
+    ? await configAbiertaPorId(fila.configId)
+    : (manual ? null : await configAbierta(fila.companiaId));
   if (!configAbiertaDb && !manual) {
     await aplicarDesenlace(fila, { codigo: 'config_inexistente' }, [], ahora);
     return { codigo: 'config_inexistente' };
   }
-  if (configAbiertaDb?.estado === 'pausada') {
+  // Manual libre con override: pausada no bloquea (Bug #15200). Automático / sin override sí.
+  if (configAbiertaDb?.estado === 'pausada' && !(manual && fila.destinatariosOverride?.para?.length)) {
     await aplicarDesenlace(fila, { codigo: 'config_pausada' }, horasDeConfig(configAbiertaDb), ahora);
     return { codigo: 'config_pausada' };
   }
+  const configIdReg = configAbiertaDb?.id ?? fila.configId ?? null;
   const configCorreo = configParaCorreo(configAbiertaDb, fila.companiaId);
   const horas = configAbiertaDb ? horasDeConfig(configAbiertaDb) : [];
   const tipos = tiposParaEnvio(fila.tiposSoporte, configAbiertaDb);
@@ -307,7 +253,7 @@ export async function procesarFilaEnvioSoportes(
       ].join(', ');
       const parcial = tipos.map((t) => tramite.porTipo.get(t)).filter((s): s is SoporteParaEnviar => Boolean(s));
       const registro: BaseRegistro = {
-        tramiteId: tid, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+        tramiteId: tid, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
         origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
         soportes: soportesDelRegistro(parcial), firmaSoportes: parcial.length ? firmaSoportes(parcial) : null,
         tamanoTotalBytes: parcial.reduce((a, s) => a + s.tamanoBytes, 0), solicitadoPor: fila.solicitadoPorId,
@@ -328,13 +274,13 @@ export async function procesarFilaEnvioSoportes(
   const principal = bloques[0];
 
   if (!prueba && fila.origenCola === 'automatico' && firma
-    && await yaEnviadoReal(principal.tramiteId, fila.companiaId, firma)) {
+    && await yaEnviadoReal(principal.tramiteId, configIdReg, firma)) {
     await aplicarDesenlace(fila, { codigo: 'ya_enviado' }, horas, ahora);
     return { codigo: 'ya_enviado' };
   }
   if (tamano > MAX_BYTES_ADJUNTOS_ENVIO_SOPORTES) {
     const registro: BaseRegistro = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
+      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
       origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: [],
       soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
       solicitadoPor: fila.solicitadoPorId,
@@ -343,128 +289,40 @@ export async function procesarFilaEnvioSoportes(
     return { codigo: 'excede_tope' };
   }
 
-  const dest = await destinatariosAlEnviar(fila, configAbiertaDb, principal.tramiteId, prueba);
+  if (bloques.length > 1) {
+    const codigo = await enviarAgrupado({
+      fila, config: configAbiertaDb, configId: configIdReg, prueba, bloques, horas, ahora,
+      mandar: (suyos, dest) => mandar({
+        from, config: configCorreo, tramite: suyos[0].tramite, soportes: suyos[0].soportes, dest, prueba, ahora,
+        bloques: suyos.map((b) => ({ tramite: b.tramite, soportes: b.soportes })),
+      }),
+    });
+    return { codigo };
+  }
+
+  const resolver = await resolutorDestinatarios(fila, configAbiertaDb, prueba);
+  const dest = await resolver(principal.tramiteId);
+  const registro: BaseRegistro = {
+    tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
+    origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
+    soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+    solicitadoPor: fila.solicitadoPorId,
+  };
   if (dest.para.length === 0) {
     const codigo = prueba ? 'sin_usuario_prueba' : 'sin_destinatarios';
-    const registro: BaseRegistro = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
-      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
-      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-      solicitadoPor: fila.solicitadoPorId,
-    };
     await aplicarDesenlace(fila, { codigo, registro }, horas, ahora);
     return { codigo };
   }
 
   const r = await mandar({
     from, config: configCorreo, tramite: principal.tramite, soportes: principal.soportes, dest, prueba, ahora,
-    bloques: bloques.map((b) => ({ tramite: b.tramite, soportes: b.soportes })),
   });
-
-  if (bloques.length === 1) {
-    const conDestinatarios = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
-      origen: fila.origenCola, modo: prueba ? 'prueba' as const : 'real' as const, destinatarios: dest.destinatarios,
-      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-      solicitadoPor: fila.solicitadoPorId,
-    };
-    if (r.ok) {
-      await aplicarDesenlace(fila, { codigo: 'enviado', registro: conDestinatarios, messageId: r.messageId }, horas, ahora);
-      return { codigo: 'enviado' };
-    }
-    await aplicarDesenlace(fila, { codigo: r.codigo, registro: conDestinatarios, motivo: r.motivo }, horas, ahora);
-    return { codigo: r.codigo };
-  }
-
   if (r.ok) {
-    const intento: Intento = {
-      codigo: 'enviado',
-      messageId: r.messageId,
-      registro: {
-        tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
-        origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
-        soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-        solicitadoPor: fila.solicitadoPorId,
-      },
-    };
-    await aplicarDesenlaceMulti(fila, bloques, intento, dest, horas, ahora);
+    await aplicarDesenlace(fila, { codigo: 'enviado', registro, messageId: r.messageId }, horas, ahora);
     return { codigo: 'enviado' };
   }
-  const intento: Intento = {
-    codigo: r.codigo, motivo: r.motivo,
-    registro: {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configAbiertaDb?.id ?? null, outboxId: fila.id,
-      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
-      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-      solicitadoPor: fila.solicitadoPorId,
-    },
-  };
-  await aplicarDesenlaceMulti(fila, bloques, intento, dest, horas, ahora);
+  await aplicarDesenlace(fila, { codigo: r.codigo, registro, motivo: r.motivo }, horas, ahora);
   return { codigo: r.codigo };
-}
-
-/** Cierra la fila y escribe un acta por trámite (agrupado o no). */
-async function aplicarDesenlaceMulti(
-  fila: FilaOutboxTomada,
-  bloques: Array<{ tramiteId: string; soportes: SoporteParaEnviar[] }>,
-  intento: Intento,
-  dest: DestinatariosResueltos,
-  horas: number[],
-  ahora: Date,
-): Promise<void> {
-  const d = desenlaceTrasIntento({ codigo: intento.codigo, intentosActuales: fila.intentos });
-  const cond = sql`${flitoEnvioSoportesOutbox.id} = ${fila.id} AND ${flitoEnvioSoportesOutbox.version} = ${fila.version}`;
-  const base = { tomadoPor: null, tomadoEn: null, ultimoResultado: intento.codigo, updatedAt: ahora };
-
-  const escribirRegistros = async (estado: 'enviado' | 'error' | 'omitido') => {
-    await db.transaction(async (tx) => {
-      for (const b of bloques) {
-        const reg: EntradaRegistro = {
-          tramiteId: b.tramiteId, companiaId: fila.companiaId, configId: intento.registro?.configId ?? null, outboxId: fila.id,
-          origen: fila.origenCola, modo: intento.registro?.modo ?? 'real', destinatarios: dest.destinatarios,
-          soportes: soportesDelRegistro(b.soportes), firmaSoportes: firmaSoportes(b.soportes),
-          tamanoTotalBytes: b.soportes.reduce((a, s) => a + s.tamanoBytes, 0),
-          solicitadoPor: fila.solicitadoPorId,
-          resultado: estado, codigo: intento.codigo, messageId: intento.messageId ?? null, motivo: intento.motivo ?? null,
-        };
-        await escribirRegistro(tx, reg);
-        if (estado === 'enviado' && reg.modo === 'real') await escribirHistorialTramite(tx, reg);
-      }
-    });
-  };
-
-  if (d.accion === 'pendiente_sin_intento') {
-    await db.update(flitoEnvioSoportesOutbox).set(base).where(cond);
-    return;
-  }
-  if (d.accion === 'reintentar') {
-    await db.update(flitoEnvioSoportesOutbox).set({
-      ...base, intentos: d.intentos, ultimoIntentoEn: ahora, proximoIntentoEn: proximoSlotBogota(horas, ahora),
-    }).where(cond);
-    if (intento.registro) await escribirRegistros('error');
-    return;
-  }
-  const estado = d.accion === 'enviado' ? 'enviado' : d.accion === 'error' ? 'error' : 'omitido';
-  const intentos = d.accion === 'enviado' ? Math.min(fila.intentos + 1, 5) : d.accion === 'error' ? d.intentos : fila.intentos;
-  const reconocido = intento.codigo === 'ya_enviado' ? { reconocidoEn: ahora } : {};
-  await db.transaction(async (tx) => {
-    const cerradas = await tx.update(flitoEnvioSoportesOutbox)
-      .set({ ...base, ...reconocido, estado, intentos, ultimoIntentoEn: ahora })
-      .where(cond).returning({ id: flitoEnvioSoportesOutbox.id });
-    if (cerradas.length === 0 || !intento.registro) return;
-    for (const b of bloques) {
-      const reg: EntradaRegistro = {
-        tramiteId: b.tramiteId, companiaId: fila.companiaId, configId: intento.registro.configId, outboxId: fila.id,
-        origen: fila.origenCola, modo: intento.registro.modo, destinatarios: dest.destinatarios,
-        soportes: soportesDelRegistro(b.soportes), firmaSoportes: firmaSoportes(b.soportes),
-        tamanoTotalBytes: b.soportes.reduce((a, s) => a + s.tamanoBytes, 0),
-        solicitadoPor: fila.solicitadoPorId,
-        resultado: estado, codigo: intento.codigo, messageId: intento.messageId ?? null, motivo: intento.motivo ?? null,
-      };
-      await escribirRegistro(tx, reg);
-      if (estado === 'enviado' && reg.modo === 'real') await escribirHistorialTramite(tx, reg);
-    }
-  });
 }
 
 export interface ResultadoDrenaje {
@@ -521,7 +379,8 @@ async function encolarCandidatos(config: ConfigEnvioSoportes, candidatos: Candid
   let n = 0;
   for (const c of candidatos) {
     const r = await encolarEnvioSoportes({
-      tramiteId: c.tramiteId, companiaId: config.companiaId, firmaSoportes: c.firma, origenCola: 'automatico', ahora,
+      tramiteId: c.tramiteId, companiaId: config.companiaId, configId: config.id,
+      firmaSoportes: c.firma, origenCola: 'automatico', ahora,
     });
     if (r.insertado) n += 1;
   }
@@ -530,6 +389,15 @@ async function encolarCandidatos(config: ConfigEnvioSoportes, candidatos: Candid
 
 const modoDeConfig = (config: ConfigEnvioSoportes): 'real' | 'prueba' =>
   (config.estado === 'en_prueba' ? 'prueba' : 'real');
+
+/**
+ * Si la programación solo envía a organismos, el automático ni siquiera toma los trámites de otros organismos: no
+ * tendrían destinatario (Bug #15243).
+ */
+function organismosExclusivos(config: ConfigEnvioSoportes): string[] | undefined {
+  const origenes = [...(config.paraOrigenes ?? []), ...(config.ccOrigenes ?? [])];
+  return origenes.length > 0 && origenes.every((o) => o === 'organismo') ? [...(config.organismosCodigos ?? [])] : undefined;
+}
 
 /**
  * Q2 — disparo al asociar: encola los trámites de la config tocados desde `desde` (soporte alta/asociado/descartado/
@@ -544,17 +412,15 @@ export async function encolarIncremental(
 ): Promise<{ encolados: number; completo: boolean }> {
   const candidatos = await listarCandidatos({
     companiaId: config.companiaId, configId: config.id, tipos: tiposDeConfig(config), modo: modoDeConfig(config),
-    elegibleDesde: config.elegibleDesde, desde,
+    elegibleDesde: config.elegibleDesde, desde, organismosExclusivos: organismosExclusivos(config),
   });
   const encolados = await encolarCandidatos(config, candidatos, ahora);
   return { encolados, completo: candidatos.length < LOTE_ENCOLADO_ENVIO_SOPORTES };
 }
 
 /**
- * Barrido completo de una config en el slot en curso (D1/D7) — recuperación de lo que el incremental no vio (proceso
- * caído más de la ventana, lote lleno, cambio de config). Mira desde la referencia `elegibleDesde` (decisión A), no el
- * histórico de la compañía. La corrida (UNIQUE compañía+día+hora) se reclama con
- * `INSERT … ON CONFLICT DO NOTHING RETURNING`: si otra instancia o un latido anterior ya la tomó → `null`.
+ * Barrido completo de una programación en el slot en curso (D1/D7 + Bug #15200). La corrida
+ * UNIQUE `(config_id, día, hora)` se reclama con `INSERT … ON CONFLICT DO NOTHING RETURNING`.
  */
 export async function encolarSlot(
   config: ConfigEnvioSoportes,
@@ -564,12 +430,12 @@ export async function encolarSlot(
   const [corrida] = filasDe(await db.execute(sql`
     INSERT INTO flito_envio_soportes_corridas (compania_id, config_id, dia, hora)
     VALUES (${config.companiaId}, ${config.id}::uuid, ${slot.dia}::date, ${slot.hora})
-    ON CONFLICT (compania_id, dia, hora) DO NOTHING
+    ON CONFLICT (config_id, dia, hora) DO NOTHING
     RETURNING id`));
   if (!corrida) return null;
   const candidatos = await listarCandidatos({
     companiaId: config.companiaId, configId: config.id, tipos: tiposDeConfig(config), modo: modoDeConfig(config),
-    elegibleDesde: config.elegibleDesde,
+    elegibleDesde: config.elegibleDesde, organismosExclusivos: organismosExclusivos(config),
   });
   const n = await encolarCandidatos(config, candidatos, ahora);
   await db.execute(sql`UPDATE flito_envio_soportes_corridas SET encolados = ${n} WHERE id = ${String(corrida.id)}::uuid`);
@@ -590,15 +456,16 @@ export async function encolarManual(entrada: {
   userId: number;
 }): Promise<{ encolados: number; omitidos: Array<{ tramiteId: string; motivo: string }> }> {
   const config = await configAbierta(entrada.companiaId);
-  if (config?.estado === 'pausada') {
-    throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede enviar', 'config_pausada', 422);
-  }
   const tipos = [...new Set(entrada.tiposSoporte.filter(esTipoSoporteEnvio))];
   if (tipos.length === 0) {
     throw new FlitoEnvioSoportesError('Indica al menos un tipo de soporte para enviar', 'soportes_incompletos', 422);
   }
   const enPrueba = config?.estado === 'en_prueba';
   const destOverride = !enPrueba ? overrideDestinatarios(entrada) : null;
+  // Pausada no bloquea manual libre con Para (#15200); sin override y pausada → 422.
+  if (config?.estado === 'pausada' && !(destOverride && destOverride.para.length > 0)) {
+    throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede enviar', 'config_pausada', 422);
+  }
   if (!config && (!destOverride || destOverride.para.length === 0)) {
     throw new FlitoEnvioSoportesError(
       'Sin configuración de envío: indica al menos un destinatario en Para', 'sin_destinatarios', 422,
@@ -607,6 +474,8 @@ export async function encolarManual(entrada: {
   const empaquetado: EmpaquetadoEnvioSoportes = entrada.empaquetado
     ?? (config?.empaquetadoManualDefecto as EmpaquetadoEnvioSoportes | undefined)
     ?? 'un_correo_por_tramite';
+  // Manual libre: config_id NULL (unique por compañía). Si usa defaults de una sola abierta sin override, ancla.
+  const configIdManual = destOverride ? null : (config?.id ?? null);
   const ids = [...new Set(entrada.tramiteIds)];
   const omitidos: Array<{ tramiteId: string; motivo: string }> = [];
   const listos: Array<{ tramiteId: string; firma: string }> = [];
@@ -621,7 +490,7 @@ export async function encolarManual(entrada: {
       omitidos.push({ tramiteId, motivo: 'soportes_incompletos' });
       continue;
     }
-    if (await hayPendienteEnvioSoportes(tramiteId, entrada.companiaId)) {
+    if (await hayPendienteEnvioSoportes(tramiteId, entrada.companiaId, configIdManual)) {
       omitidos.push({ tramiteId, motivo: 'ya_en_cola' });
       continue;
     }
@@ -634,8 +503,8 @@ export async function encolarManual(entrada: {
   if (empaquetado === 'un_correo_varios_tramites' && listos.length > 1) {
     const agrupados = listos.map((l) => l.tramiteId);
     const r = await encolarEnvioSoportes({
-      tramiteId: listos[0].tramiteId, companiaId: entrada.companiaId, firmaSoportes: listos[0].firma,
-      origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
+      tramiteId: listos[0].tramiteId, companiaId: entrada.companiaId, configId: configIdManual,
+      firmaSoportes: listos[0].firma, origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
       destinatariosOverride: destOverride, tramitesAgrupados: agrupados,
     });
     if (!r.insertado) {
@@ -648,8 +517,8 @@ export async function encolarManual(entrada: {
   let encolados = 0;
   for (const l of listos) {
     const r = await encolarEnvioSoportes({
-      tramiteId: l.tramiteId, companiaId: entrada.companiaId, firmaSoportes: l.firma,
-      origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
+      tramiteId: l.tramiteId, companiaId: entrada.companiaId, configId: configIdManual,
+      firmaSoportes: l.firma, origenCola: 'manual', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
       destinatariosOverride: destOverride,
     });
     if (r.insertado) encolados += 1;

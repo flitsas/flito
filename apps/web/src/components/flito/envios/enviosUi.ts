@@ -4,8 +4,8 @@
 // cada código conocido tiene su frase y lo demás cae al copy genérico de quien llama.
 import {
   ETIQUETA_TIPO_SOPORTE_ENVIO, LIMITES_ENVIO_SOPORTES,
-  type CampoConfigEnvioSoportes, type EmpaquetadoEnvioSoportes, type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja,
-  type TipoSoporteEnvio,
+  type CampoConfigEnvioSoportes, type ConfigEnvioSoportesDto, type EmpaquetadoEnvioSoportes,
+  type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja, type TipoSoporteEnvio,
 } from '@operaciones/shared-types';
 import type { ChipTone } from '../../flit/StatusChip';
 import { ApiError } from '../../../lib/api';
@@ -36,7 +36,7 @@ export const etiquetaTipo = (t: TipoSoporteEnvio) => ETIQUETA_TIPO_SOPORTE_ENVIO
 
 export const ETIQUETA_EMPAQUETADO_ENVIO: Record<EmpaquetadoEnvioSoportes, string> = {
   un_correo_por_tramite: 'Un correo por trámite',
-  un_correo_varios_tramites: 'Un correo con varios trámites',
+  un_correo_varios_tramites: 'Varios trámites agrupados por destinatario',
 };
 const minuscula = (s: string) => (s === 'SOAT' ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
@@ -163,7 +163,16 @@ export function chipResultado(resultado: 'enviado' | 'error' | 'omitido', modo: 
 export const ETIQUETA_CAMPO_CONFIG: Record<CampoConfigEnvioSoportes, string> = {
   estado: 'Estado', tiposSoporte: 'Soportes', horas: 'Horas', para: 'Para', cc: 'CC', asuntoPlantilla: 'Asunto',
   empaquetadoManualDefecto: 'Envío manual', usuarioPrueba: 'Usuario de prueba',
+  nombre: 'Nombre', organismos: 'Organismos de tránsito',
 };
+
+/** Programaciones abiertas: `programaciones` si viene; si no, compat con `vigente` sola. */
+export function programacionesAbiertas(
+  datos: { programaciones?: ConfigEnvioSoportesDto[]; vigente: ConfigEnvioSoportesDto | null },
+): ConfigEnvioSoportesDto[] {
+  if (datos.programaciones && datos.programaciones.length > 0) return datos.programaciones;
+  return datos.vigente ? [datos.vigente] : [];
+}
 
 // ── Errores del API → copy pulido ──────────────────────────────────────────────────────────────────────
 

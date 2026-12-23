@@ -16,7 +16,7 @@ import { encolarEnvioSoportes } from './flito-envio-soportes.cola.js';
 import { configAbierta, tiposDeConfig, type ConfigEnvioSoportes } from './flito-envio-soportes.config.js';
 import { filasDe, reemplazoSoportesSql, soportesDeTramite } from './flito-envio-soportes.elegibilidad.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
-import { destinatariosPara } from './flito-envio-soportes.motor.js';
+import { destinatariosPara } from './flito-envio-soportes.resolucion.js';
 import { evaluarSoportes, esTipoSoporteEnvio, firmaSoportes, type TipoSoporteEnvio } from './flito-envio-soportes.tipos.js';
 
 export const MAX_ENVIOS_DETALLE_TRAMITE = 100;
@@ -118,9 +118,6 @@ export async function reenviarSoportes(entrada: {
   const t = await tramite(entrada.tramiteId);
   if (t.companiaId == null) throw new FlitoEnvioSoportesError('El trámite no tiene compañía', 'no_encontrado', 404);
   const config = await configAbierta(t.companiaId);
-  if (config?.estado === 'pausada') {
-    throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede reenviar', 'config_pausada', 422);
-  }
   const tipos = entrada.tiposSoporte?.length
     ? [...new Set(entrada.tiposSoporte.filter(esTipoSoporteEnvio))]
     : (config ? tiposDeConfig(config) : []);
@@ -130,6 +127,10 @@ export async function reenviarSoportes(entrada: {
   const enPrueba = config?.estado === 'en_prueba';
   const destOverride = !enPrueba && (entrada.para != null || entrada.cc != null)
     ? { para: entrada.para ?? [], cc: entrada.cc ?? [] } : null;
+  // Pausada no bloquea reenvío libre con Para (#15200).
+  if (config?.estado === 'pausada' && !(destOverride && destOverride.para.length > 0)) {
+    throw new FlitoEnvioSoportesError('La configuración está pausada: no se puede reenviar', 'config_pausada', 422);
+  }
   if (!config && (!destOverride || destOverride.para.length === 0)) {
     throw new FlitoEnvioSoportesError(
       'Sin configuración de envío: indica al menos un destinatario en Para', 'sin_destinatarios', 422,
@@ -141,10 +142,11 @@ export async function reenviarSoportes(entrada: {
       'soportes_incompletos', 422);
   }
   const soportes = tipos.map((tp) => conSoportes.porTipo.get(tp)!);
+  const configId = destOverride ? null : (config?.id ?? null);
   const r = await encolarEnvioSoportes({
-    tramiteId: entrada.tramiteId, companiaId: t.companiaId, firmaSoportes: firmaSoportes(soportes),
-    origenCola: 'reenvio', solicitadoPorId: entrada.userId, tiposSoporte: tipos,
-    destinatariosOverride: destOverride,
+    tramiteId: entrada.tramiteId, companiaId: t.companiaId, configId,
+    firmaSoportes: firmaSoportes(soportes), origenCola: 'reenvio', solicitadoPorId: entrada.userId,
+    tiposSoporte: tipos, destinatariosOverride: destOverride,
   });
   if (!r.insertado || !r.id) {
     throw new FlitoEnvioSoportesError('El trámite ya tiene un envío en cola', 'ya_en_cola', 409);

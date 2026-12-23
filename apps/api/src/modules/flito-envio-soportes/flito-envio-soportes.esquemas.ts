@@ -38,42 +38,74 @@ const LISTA_VARIABLES_ASUNTO = `${VARIABLES_CON_LLAVES.slice(0, -1).join(', ')} 
 export const companiaIdParam = z.coerce.number().int().positive();
 export const tramiteIdParam = uuid;
 
-export const bodyGuardarConfig = z.object({
-  versionBaseId: uuid.nullable(),
+type OrigenDestinatarioEnvio = (typeof ORIGENES_DESTINATARIO_ENVIO)[number];
+
+const codigoOrganismo = z.string().trim().min(1).max(5);
+const organismosCodigos = z.array(codigoOrganismo)
+  .max(LIMITES_ENVIO_SOPORTES.maxOrganismosPorProgramacion,
+    `Máximo ${LIMITES_ENVIO_SOPORTES.maxOrganismosPorProgramacion} organismos.`)
+  .refine(sinRepetidos, 'Hay organismos repetidos.')
+  .optional();
+
+const camposProgramacion = {
   tiposSoporte: z.array(z.enum(TIPOS_SOPORTE_ENVIO)).min(1, 'Elige al menos un soporte.').max(TIPOS_SOPORTE_ENVIO.length)
     .refine(sinRepetidos, 'Hay soportes repetidos.'),
   horas: z.array(z.number().int().min(0).max(23)).min(1, 'Elige al menos una hora.').max(24)
     .refine(sinRepetidos, 'Hay horas repetidas.'),
   paraOrigenes: z.array(z.enum(ORIGENES_DESTINATARIO_ENVIO))
-    .min(1, 'Elige al menos un destinatario en Para: el correo del trámite, los de la compañía u otro correo.')
+    .min(1, 'Elige al menos un destinatario en Para: el correo del trámite, los de la compañía, un organismo u otro correo.')
     .refine(sinRepetidos, 'Hay orígenes repetidos en Para.'),
   ccOrigenes: z.array(z.enum(ORIGENES_DESTINATARIO_ENVIO)).refine(sinRepetidos, 'Hay orígenes repetidos en CC.'),
   paraLibres: correosLibres,
   ccLibres: correosLibres,
+  organismosCodigos,
+  nombre: z.string().trim().max(LIMITES_ENVIO_SOPORTES.maxNombreProgramacion).nullable().optional(),
   asuntoPlantilla: z.string().trim().min(1, 'Escribe el asunto.').max(MAX_LONGITUD_ASUNTO_ENVIO_SOPORTES)
     .refine((s) => !/[\r\n]/.test(s), 'El asunto va en una sola línea.'),
   usuarioPruebaId: z.number().int().positive().nullable(),
   empaquetadoManualDefecto: z.enum(EMPAQUETADOS_ENVIO_SOPORTES).optional(),
   estado: z.enum(ESTADOS_CONFIG_ENVIO_SOPORTES).optional(),
-}).strict().superRefine((b, ctx) => {
-  // CHECK `ck_..._origenes` (0349, decisión de David): el correo del trámite y los de la compañía van en Para o en CC;
-  // «otros correos» (`libre`) puede ir en los dos, siempre que un mismo correo no se repita (regla siguiente).
+};
+
+function refinarProgramacion(
+  b: {
+    paraOrigenes: OrigenDestinatarioEnvio[];
+    ccOrigenes: OrigenDestinatarioEnvio[];
+    paraLibres: string[];
+    ccLibres: string[];
+    organismosCodigos?: string[];
+    asuntoPlantilla: string;
+    estado?: string;
+    usuarioPruebaId: number | null;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  // libre puede ir en Para y CC; comprador/compania/organismo no.
   const enAmbos = b.paraOrigenes.filter((o) => o !== 'libre' && b.ccOrigenes.includes(o));
   if (enAmbos.length > 0) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom, path: ['ccOrigenes'],
-      message: 'El correo del trámite y los correos de la compañía van en Para o en CC, no en los dos.',
+      message: 'Cada origen (salvo otros correos) va en Para o en CC, no en los dos.',
     });
   }
   for (const c of new Set(b.paraLibres.filter((x) => b.ccLibres.includes(x)))) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ccLibres'], message: `«${c}» está en Para y en CC. Déjalo solo en uno.` });
   }
-  // CHECK `ck_..._libres`: «otros correos» en un rol ⇔ origen `libre` en ese rol.
   if (b.paraOrigenes.includes('libre') !== (b.paraLibres.length > 0)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['paraLibres'], message: 'Escribe los otros correos en Para o quita ese origen.' });
   }
   if (b.ccOrigenes.includes('libre') !== (b.ccLibres.length > 0)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ccLibres'], message: 'Escribe los otros correos en CC o quita ese origen.' });
+  }
+  const quiereOt = b.paraOrigenes.includes('organismo') || b.ccOrigenes.includes('organismo');
+  const ots = b.organismosCodigos ?? [];
+  if (quiereOt !== (ots.length > 0)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom, path: ['organismosCodigos'],
+      message: quiereOt
+        ? 'Elige al menos un organismo de tránsito o quita ese origen.'
+        : 'Quita los organismos o marca el origen organismo en Para o CC.',
+    });
   }
   for (const v of variablesAsuntoDesconocidas(b.asuntoPlantilla)) {
     ctx.addIssue({
@@ -84,15 +116,35 @@ export const bodyGuardarConfig = z.object({
   if (b.estado === 'en_prueba' && b.usuarioPruebaId == null) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['usuarioPruebaId'], message: 'Para dejarla en prueba, elige el usuario de prueba.' });
   }
-});
+}
+
+export const bodyGuardarConfig = z.object({
+  versionBaseId: uuid.nullable(),
+  ...camposProgramacion,
+}).strict().superRefine(refinarProgramacion);
 export type BodyGuardarConfig = z.infer<typeof bodyGuardarConfig>;
+
+/** POST /config/:companiaId/programaciones — alta de línea (bloque B implementa el servicio). */
+export const bodyCrearProgramacion = z.object(camposProgramacion).strict().superRefine(refinarProgramacion);
+export type BodyCrearProgramacion = z.infer<typeof bodyCrearProgramacion>;
 
 export const bodyCambiarEstado = z.object({
   versionBaseId: uuid,
   estado: z.enum(ESTADOS_CONFIG_ENVIO_SOPORTES),
 }).strict();
 
-export const queryHistorial = z.object({ limite: z.coerce.number().int().min(1).max(100).optional() }).strict();
+/** Body de «Eliminar programación»: la abierta sobre la que se decidió (409 si la línea ya tiene otra). */
+export const bodyEliminarProgramacion = z.object({
+  versionBaseId: uuid,
+}).strict();
+
+export const queryHistorial = z.object({
+  limite: z.coerce.number().int().min(1).max(100).optional(),
+  /** Bug #15200: filtrar historial por línea de programación. */
+  lineaId: uuid.optional(),
+}).strict();
+
+export const configIdParam = uuid;
 
 export const bodyCorreosCompania = z.object({
   correos: z.array(correo).max(LIMITES_ENVIO_SOPORTES.maxCorreosCompania,

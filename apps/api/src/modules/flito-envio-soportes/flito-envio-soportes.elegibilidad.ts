@@ -238,12 +238,10 @@ export interface CandidatoEnvio {
 }
 
 /**
- * Candidatos automáticos de una compañía (D1): listo ∧ sin pendiente viva ∧ sin envío ya hecho con la misma firma
- * (modo real: cualquier config; modo prueba: esta versión de la config, para no repetirle al usuario de prueba) ∧ sin
- * desenlace error/omitido de la misma firma con ESTA versión de la config (lo destraba cambiar los soportes o la
- * config). Firma distinta con envío previo = reenvío por reemplazo (TL-11). Los más viejos primero.
- * Decisión A: solo trámites que quedaron listos en o después de `elegibleDesde`, buscados entre los tocados desde
- * max(`desde`, `elegibleDesde`): con `desde` es el latido (Q2); sin él, el barrido del slot desde la referencia.
+ * Candidatos automáticos de una programación (D1 + Bug #15200): listo ∧ sin pendiente viva de ESTA config ∧ sin
+ * envío ya hecho con la misma firma **y config_id** (modo real y prueba: multi-programación = dos correos) ∧ sin
+ * desenlace error/omitido de la misma firma con ESTA versión. Firma distinta con envío previo = reenvío por reemplazo.
+ * Decisión A: solo trámites listos en o después de `elegibleDesde`.
  */
 export function sentenciaCandidatos(entrada: {
   companiaId: number;
@@ -254,15 +252,20 @@ export function sentenciaCandidatos(entrada: {
   elegibleDesde: Date;
   limite?: number;
   desde?: Date;
+  /** Programación solo-organismo: únicamente los trámites de estos organismos (Bug #15243). */
+  organismosExclusivos?: readonly string[];
 }): SQL {
   const limite = entrada.limite ?? LOTE_ENCOLADO_ENVIO_SOPORTES;
-  const mismaConfigSiPrueba = entrada.modo === 'prueba' ? sql`AND r.config_id = ${entrada.configId}::uuid` : sql``;
   const ventana = entrada.desde && entrada.desde > entrada.elegibleDesde ? entrada.desde : entrada.elegibleDesde;
+  const soloOrganismos = entrada.organismosExclusivos
+    ? sql`AND t.organismo_codigo = ANY(${sql.param([...entrada.organismosExclusivos])}::varchar[])`
+    : sql``;
   return sql`
     WITH listos AS (
       SELECT t.id AS tramite_id, t.created_at, ${firmaSql(entrada.tipos)} AS firma
       ${fromSoportesPorTipo(entrada.tipos)}
        WHERE t.compania_id = ${entrada.companiaId}
+         ${soloOrganismos}
          AND t.id IN (${tramitesTocadosSql(entrada.companiaId, entrada.tipos, ventana)})
          AND ${listoSql(entrada.tipos)}
          AND ${listoDespuesDeSql(entrada.tipos, entrada.elegibleDesde)}
@@ -271,12 +274,12 @@ export function sentenciaCandidatos(entrada: {
       FROM listos l
      WHERE NOT EXISTS (
              SELECT 1 FROM flito_envio_soportes_outbox o
-              WHERE o.tramite_id = l.tramite_id AND o.compania_id = ${entrada.companiaId} AND o.estado = 'pendiente')
+              WHERE o.tramite_id = l.tramite_id AND o.config_id = ${entrada.configId}::uuid
+                AND o.estado = 'pendiente')
        AND NOT EXISTS (
              SELECT 1 FROM flito_envio_soportes_registro r
-              WHERE r.tramite_id = l.tramite_id AND r.compania_id = ${entrada.companiaId}
-                AND r.firma_soportes = l.firma AND r.resultado = 'enviado' AND r.modo = ${entrada.modo}
-                ${mismaConfigSiPrueba})
+              WHERE r.tramite_id = l.tramite_id AND r.config_id = ${entrada.configId}::uuid
+                AND r.firma_soportes = l.firma AND r.resultado = 'enviado' AND r.modo = ${entrada.modo})
        AND NOT EXISTS (
              SELECT 1 FROM flito_envio_soportes_registro r
               WHERE r.tramite_id = l.tramite_id AND r.compania_id = ${entrada.companiaId}
@@ -294,6 +297,8 @@ export async function listarCandidatos(entrada: Parameters<typeof sentenciaCandi
 export interface SoporteParaEnviar extends SoporteElegido {
   storageKey: string;
   nombreArchivo: string;
+  /** Placa de su trámite en un correo agrupado (nombra el adjunto). */
+  placa?: string | null;
 }
 
 export interface TramiteParaEnviar {

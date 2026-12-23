@@ -10,10 +10,14 @@
 //   — Bloque 3 (configuración) —
 //   GET  /config/companias       → 200 `CompaniasConfigEnvioSoportesRespuesta` (selector; ≤ 500, sin PII)
 //   GET  /config/usuarios-prueba → 200 `UsuariosPruebaEnvioSoportesRespuesta` (combobox del editor)
-//   GET  /config/:companiaId     → 200 `ConfigCompaniaEnvioSoportesRespuesta` (vigente + correos de la compañía; PII → log)
-//   PUT  /config/:companiaId     `GuardarConfigEnvioSoportesBody` → 200 `ConfigCompaniaEnvioSoportesRespuesta`
-//   POST /config/:companiaId/estado `CambiarEstadoConfigEnvioSoportesBody` → 200 `ConfigCompaniaEnvioSoportesRespuesta`
-//   GET  /config/:companiaId/historial?limite≤100 → 200 `HistorialConfigEnvioSoportesRespuesta` (PII → log)
+//   GET  /config/:companiaId     → 200 `ConfigCompaniaEnvioSoportesRespuesta` (programaciones abiertas + correos; PII → log)
+//   PUT  /config/:companiaId     `GuardarConfigEnvioSoportesBody` → 200 (compat; preferir programaciones)
+//   POST /config/:companiaId/programaciones `CrearProgramacionEnvioSoportesBody` → 200 (Bug #15200)
+//   PUT  /config/:companiaId/programaciones/:configId `GuardarConfigEnvioSoportesBody` → 200 (editar línea)
+//   POST /config/:companiaId/estado `CambiarEstadoConfigEnvioSoportesBody` → 200 (anclar a configId de la línea)
+//   POST /config/:companiaId/programaciones/:configId/eliminar `EliminarProgramacionEnvioSoportesBody`
+//                                 → 200 `EliminarProgramacionEnvioSoportesRespuesta` (cierra sin sucesora + cancela su cola)
+//   GET  /config/:companiaId/historial?limite≤100&lineaId? → 200 `HistorialConfigEnvioSoportesRespuesta` (PII → log)
 //   GET  /companias/:companiaId/correos → 200 `CorreosCompaniaEnvioSoportesRespuesta` (ficha del cliente; PII → log)
 //   PUT  /companias/:companiaId/correos `GuardarCorreosCompaniaEnvioSoportesBody` → 200 idem (historial del cliente)
 //   — Bloque 4 (bandeja) —
@@ -91,8 +95,11 @@ export const ESTADO_INICIAL_CONFIG_ENVIO_SOPORTES: EstadoConfigEnvioSoportes = '
 // reinicia también si la compañía se queda sin config abierta. «Quedó listo» = el más reciente, entre los soportes elegidos, de `vinculo_cambiado_en` (o
 // `subido_en` si es histórico sin ese dato). El envío manual no mira la referencia.
 
-/** Orígenes de destinatario, combinables: `comprador` y `compania` van a Para o a CC; `libre` puede ir a los dos (0349). */
-export const ORIGENES_DESTINATARIO_ENVIO = ['comprador', 'compania', 'libre'] as const;
+/**
+ * Orígenes de destinatario, combinables: `comprador`, `compania` y `organismo` van a Para o a CC (no a los dos);
+ * `libre` puede ir a los dos (0349). `organismo` = correos de OT en `organismosCodigos` (Bug #15200 / ADR-0066).
+ */
+export const ORIGENES_DESTINATARIO_ENVIO = ['comprador', 'compania', 'libre', 'organismo'] as const;
 export type OrigenDestinatarioEnvio = (typeof ORIGENES_DESTINATARIO_ENVIO)[number];
 
 /** Formatos de soporte que se adjuntan (y cuentan como presentes): PDF, JPEG y PNG. Otro formato = falta. */
@@ -131,6 +138,11 @@ export const LIMITES_ENVIO_SOPORTES = {
   maxCorreosLibresPorRol: 10,
   maxTramitesPorEnvioManual: 100,
   maxAvisos: 100,
+  /** Códigos OT por programación (CHECK BD + Zod). */
+  maxOrganismosPorProgramacion: 50,
+  /** Tope propuesto de programaciones abiertas por compañía (validación servicio; Bug #15200). */
+  maxProgramacionesAbiertas: 20,
+  maxNombreProgramacion: 120,
 } as const;
 
 export type CodigoResultadoEnvioSoportes =
@@ -191,10 +203,14 @@ export interface UsuarioPruebaEnvioSoportes extends PersonaRefEnvioSoportes {
   correo: string;
 }
 
-/** Una versión de la configuración (vigente o del historial). Fechas ISO-8601. */
+/** Una versión de la configuración (abierta o del historial). Fechas ISO-8601. */
 export interface ConfigEnvioSoportesDto {
   id: string;
+  /** Identidad estable de la programación (misma al editar/cerrar/abrir sucesora). */
+  lineaId: string;
   companiaId: number;
+  /** Etiqueta UI opcional. */
+  nombre: string | null;
   estado: EstadoConfigEnvioSoportes;
   tiposSoporte: TipoSoporteEnvio[];
   /** Horas de Bogotá (0–23), ascendentes. */
@@ -203,6 +219,8 @@ export interface ConfigEnvioSoportesDto {
   ccOrigenes: OrigenDestinatarioEnvio[];
   paraLibres: string[];
   ccLibres: string[];
+  /** Códigos de organismos de tránsito fijados al guardar (origen `organismo`). */
+  organismosCodigos: string[];
   asuntoPlantilla: string;
   /** Default del modal de envío manual (`un_correo_por_tramite`). */
   empaquetadoManualDefecto: EmpaquetadoEnvioSoportes;
@@ -212,43 +230,91 @@ export interface ConfigEnvioSoportesDto {
   vigenteHasta: string | null;
   fijadoPor: PersonaRefEnvioSoportes | null;
   cerradoPor: PersonaRefEnvioSoportes | null;
+  /**
+   * Bug #15200: `eliminada` = la cerró «Eliminar programación» (historial: «Hasta» = fecha de eliminación y
+   * «Qué cambió» = «Eliminada»). `null` = abierta, o cerrada porque se guardó una versión nueva.
+   */
+  motivoCierre: MotivoCierreConfigEnvioSoportes | null;
 }
 
+/** Motivo de cierre de una versión de la config (hoy solo la eliminación lo marca). */
+export type MotivoCierreConfigEnvioSoportes = 'eliminada';
+
 export interface ConfigCompaniaEnvioSoportesRespuesta {
-  compania: { id: number; nombre: string };
+  compania: {
+    id: number;
+    nombre: string;
+    /** `clients.impuestos_autogestionable`: la compañía gestiona sus impuestos (la UI advierte; el envío no cambia). */
+    autogestionaImpuestos: boolean;
+  };
   /** `clients.correos_envio_soportes` (≤ 10): se editan en la ficha del cliente. */
   correosCompania: string[];
-  /** La versión abierta, o `null` si la compañía nunca se configuró (o se quedó sin config). */
+  /**
+   * Compat pre-#15200: primera programación abierta (o `null`). Preferir `programaciones`.
+   * El motor multi-línea vive en bloque B.
+   */
   vigente: ConfigEnvioSoportesDto | null;
-  /** Próximo slot automático (activa | en_prueba), ISO; `null` si pausada o sin config. */
+  /** Todas las programaciones abiertas de la compañía (Bug #15200). */
+  programaciones: ConfigEnvioSoportesDto[];
+  /** Próximo slot automático entre programaciones en marcha, ISO; `null` si ninguna aplica. */
   proximoEnvio: string | null;
 }
 
-/** Body de `PUT /config/:companiaId`: guarda una versión NUEVA (la anterior pasa al historial). */
-export interface GuardarConfigEnvioSoportesBody {
-  /** Id de la versión vigente sobre la que se editó (`null` si no había): otra distinta = 409 `conflicto`. */
-  versionBaseId: string | null;
+/** Campos comunes al guardar/crear una programación. */
+export interface CamposProgramacionEnvioSoportes {
   tiposSoporte: TipoSoporteEnvio[];
   horas: number[];
   paraOrigenes: OrigenDestinatarioEnvio[];
   ccOrigenes: OrigenDestinatarioEnvio[];
   paraLibres: string[];
   ccLibres: string[];
+  organismosCodigos?: string[];
+  nombre?: string | null;
   asuntoPlantilla: string;
   empaquetadoManualDefecto?: EmpaquetadoEnvioSoportes;
   usuarioPruebaId: number | null;
-  /** Omitido: conserva el de la vigente (nueva = `en_prueba`). Una config nueva no puede nacer `activa`/`pausada` (422). */
   estado?: EstadoConfigEnvioSoportes;
 }
 
-/** Body de `POST /config/:companiaId/estado`: pausar, poner en prueba o activar (versión nueva con el resto igual). */
+/**
+ * Body de `PUT /config/:companiaId` (compat) o `PUT …/programaciones/:configId`:
+ * guarda una versión NUEVA de la línea (la anterior abierta de esa línea pasa al historial).
+ */
+export interface GuardarConfigEnvioSoportesBody extends CamposProgramacionEnvioSoportes {
+  /** Id de la versión abierta de la línea sobre la que se editó (`null` si no había): otra distinta = 409. */
+  versionBaseId: string | null;
+}
+
+/** Body de `POST /config/:companiaId/programaciones`: alta de línea (A2 `en_prueba`). */
+export type CrearProgramacionEnvioSoportesBody = CamposProgramacionEnvioSoportes;
+
+/** Body de `POST /config/:companiaId/estado`: pausar / prueba / activar anclado a la línea (`versionBaseId` = config abierta). */
 export interface CambiarEstadoConfigEnvioSoportesBody {
   versionBaseId: string;
   estado: EstadoConfigEnvioSoportes;
 }
 
+/**
+ * Body de `POST /config/:companiaId/programaciones/:configId/eliminar`. `:configId` = una versión de la línea (la que
+ * ve la pantalla); `versionBaseId` = id de la versión ABIERTA sobre la que se decidió eliminar. Si la línea ya tiene
+ * otra abierta → 409 `conflicto`; si ya no tiene ninguna (eliminada antes) o no existe → 404 `no_encontrado`.
+ */
+export interface EliminarProgramacionEnvioSoportesBody {
+  versionBaseId: string;
+}
+
+/** Respuesta de eliminar: la config de la compañía ya sin esa programación + correos en cola cancelados. */
+export interface EliminarProgramacionEnvioSoportesRespuesta extends ConfigCompaniaEnvioSoportesRespuesta {
+  /** Filas del outbox pendientes de ESA programación (cualquier versión de la línea) que pasaron a cancelado. */
+  correosCancelados: number;
+}
+
+/** `ultimo_resultado` del outbox con que quedan los correos cancelados al eliminar la programación. */
+export const CODIGO_CANCELADO_PROGRAMACION_ELIMINADA = 'programacion_eliminada';
+
 export type CampoConfigEnvioSoportes =
-  | 'estado' | 'tiposSoporte' | 'horas' | 'para' | 'cc' | 'asuntoPlantilla' | 'empaquetadoManualDefecto' | 'usuarioPrueba';
+  | 'estado' | 'tiposSoporte' | 'horas' | 'para' | 'cc' | 'asuntoPlantilla' | 'empaquetadoManualDefecto'
+  | 'usuarioPrueba' | 'nombre' | 'organismos';
 
 export interface VersionHistorialConfigEnvioSoportes {
   version: ConfigEnvioSoportesDto;

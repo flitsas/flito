@@ -1,4 +1,5 @@
 // Épica #14712, bloque 4 — modales de la bandeja. Bug #15151: tipos presentes, Para/CC editables y empaquetado manual.
+// Bug #15200: sugerir correos OT; OT sin correo no bloquea.
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type {
@@ -8,9 +9,13 @@ import FlitModal from '../../components/flit/FlitModal';
 import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
 import InlineAlert from '../../components/flit/InlineAlert';
 import { toastError, toastOk } from '../../components/flit/ToastFlito';
-import { ApiError, envioSoportesApi } from '../../lib/api';
-import FormularioOpcionesEnvio, { correosPrecargaDesdeConfig, validarOpcionesManual } from '../../components/flito/envios/FormularioOpcionesEnvio';
-import { copyErrorEnvios, destinatariosBodyEnvio, motivoLargo, tiposPresentes, tiposPresentesEnFilas } from '../../components/flito/envios/enviosUi';
+import { api, ApiError, envioSoportesApi } from '../../lib/api';
+import FormularioOpcionesEnvio, {
+  correosPrecargaDesdeConfig, validarOpcionesManual, type CorreosOrganismoMap,
+} from '../../components/flito/envios/FormularioOpcionesEnvio';
+import {
+  copyErrorEnvios, destinatariosBodyEnvio, motivoLargo, programacionesAbiertas, tiposPresentes, tiposPresentesEnFilas,
+} from '../../components/flito/envios/enviosUi';
 import { nombreFila } from './TablaBandeja';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -23,6 +28,7 @@ type OpcionesCompania = {
   paraTexto: string;
   ccTexto: string;
   notaComprador: boolean;
+  notaOrganismo: boolean;
 };
 
 function useConfigs(ids: number[], puede: boolean): Configs | null {
@@ -39,16 +45,45 @@ function useConfigs(ids: number[], puede: boolean): Configs | null {
   return configs;
 }
 
+/** Catálogo OT para sugerir correos en el modal (falla abierto: mapa vacío). */
+function useCorreosOrganismos(activo: boolean): CorreosOrganismoMap | null {
+  const [mapa, setMapa] = useState<CorreosOrganismoMap | null>(null);
+  useEffect(() => {
+    if (!activo) return;
+    let vivo = true;
+    api.get<Array<{ codigo: string; correoEnvioSoportes?: string | null }>>('/transito/organismos-config')
+      .then((lista) => {
+        if (!vivo) return;
+        const m: CorreosOrganismoMap = new Map();
+        for (const o of Array.isArray(lista) ? lista : []) m.set(o.codigo, o.correoEnvioSoportes ?? null);
+        setMapa(m);
+      })
+      .catch(() => { if (vivo) setMapa(new Map()); });
+    return () => { vivo = false; };
+  }, [activo]);
+  return mapa;
+}
+
 function opcionesInicialesPorCompania(
   grupos: Map<number, FilaBandejaEnvioSoportes[]>,
   configs: Configs | null,
+  correosOrg: CorreosOrganismoMap | null,
 ): Map<number, OpcionesCompania> {
   const m = new Map<number, OpcionesCompania>();
   for (const [id, filas] of grupos) {
     const tipos = tiposPresentesEnFilas(filas);
     const cfg = configs?.get(id);
-    const precarga = cfg && cfg !== 'error' && cfg.vigente ? correosPrecargaDesdeConfig(cfg) : { para: '', cc: '', notaComprador: false };
-    m.set(id, { tipos, paraTexto: precarga.para, ccTexto: precarga.cc, notaComprador: precarga.notaComprador });
+    const tieneProg = cfg && cfg !== 'error' && programacionesAbiertas(cfg).length > 0;
+    const precarga = tieneProg
+      ? correosPrecargaDesdeConfig(cfg, correosOrg)
+      : { para: '', cc: '', notaComprador: false, notaOrganismo: false };
+    m.set(id, {
+      tipos,
+      paraTexto: precarga.para,
+      ccTexto: precarga.cc,
+      notaComprador: precarga.notaComprador,
+      notaOrganismo: precarga.notaOrganismo,
+    });
   }
   return m;
 }
@@ -65,7 +100,8 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
     return g;
   }, [marcadas]);
   const configs = useConfigs([...grupos.keys()], puedeVerConfig);
-  const [porCompania, setPorCompania] = useState<Map<number, OpcionesCompania>>(() => opcionesInicialesPorCompania(grupos, null));
+  const correosOrg = useCorreosOrganismos(puedeVerConfig);
+  const [porCompania, setPorCompania] = useState<Map<number, OpcionesCompania>>(() => opcionesInicialesPorCompania(grupos, null, null));
   const [empaquetado, setEmpaquetado] = useState<EmpaquetadoEnvioSoportes>('un_correo_por_tramite');
   const [enviando, setEnviando] = useState(false);
   const [errorVal, setErrorVal] = useState<string | null>(null);
@@ -77,15 +113,21 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
 
   useEffect(() => {
     if (!configs) return;
-    setPorCompania(opcionesInicialesPorCompania(grupos, configs));
+    setPorCompania(opcionesInicialesPorCompania(grupos, configs, correosOrg));
     const primero = [...grupos.keys()][0];
     const cfg0 = primero !== undefined ? configs.get(primero) : null;
-    if (cfg0 && cfg0 !== 'error' && cfg0.vigente) setEmpaquetado(cfg0.vigente.empaquetadoManualDefecto);
-  }, [configs, grupos]);
+    const prog0 = cfg0 && cfg0 !== 'error' ? programacionesAbiertas(cfg0)[0] : null;
+    if (prog0) setEmpaquetado(prog0.empaquetadoManualDefecto);
+  }, [configs, grupos, correosOrg]);
 
-  const resumenCorreos = empaquetado === 'un_correo_varios_tramites' && k > 1
-    ? <strong className="tabular-nums">1 correo</strong>
-    : <strong className="tabular-nums">{k === 1 ? '1 correo' : `${k} correos`}</strong>;
+  // Con varias compañías o un solo trámite no hay agrupado, diga lo que diga la preselección.
+  const empaquetadoEfectivo: EmpaquetadoEnvioSoportes = muestraEmpaquetado ? empaquetado : 'un_correo_por_tramite';
+  // Agrupado: cuántos correos salen depende de los destinatarios de cada trámite, que el cliente no conoce.
+  const resumen = algunaPrueba && !multiCompania
+    ? 'Todo sale solo al usuario de prueba, con los soportes que elijas.'
+    : empaquetadoEfectivo === 'un_correo_varios_tramites'
+      ? 'Se agrupan por destinatario: cada comprador recibe solo sus trámites; la compañía y los demás correos, el consolidado.'
+      : `${k === 1 ? 'Sale 1 correo' : `Salen ${k} correos`}, uno por trámite, con los soportes que elijas.`;
 
   const patchCompania = (id: number, parcial: Partial<OpcionesCompania>) => {
     setPorCompania((prev) => {
@@ -103,12 +145,13 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
       if (!op) continue;
       const prueba = filas[0].estadoConfig === 'en_prueba';
       const cfg = configs?.get(id);
-      const vigente = !!(cfg && cfg !== 'error' && cfg.vigente);
+      const tieneProg = !!(cfg && cfg !== 'error' && programacionesAbiertas(cfg).length > 0);
       const err = validarOpcionesManual({
         tiposSeleccionados: op.tipos,
         paraTexto: op.paraTexto,
         ccTexto: op.ccTexto,
-        exigeDestinatarios: !prueba && puedeVerConfig && !vigente,
+        // Sin programación abierta hay que escribir Para; OT sin correo no bloquea (el usuario escribe).
+        exigeDestinatarios: !prueba && puedeVerConfig && !tieneProg,
       });
       if (err) { setErrorVal(`${filas[0].companiaNombre}: ${err}`); return; }
     }
@@ -125,7 +168,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
         companiaId,
         tiposSoporte: op.tipos,
         ...dest,
-        empaquetado: muestraEmpaquetado ? empaquetado : ('un_correo_por_tramite' as const),
+        empaquetado: empaquetadoEfectivo,
       };
       for (let i = 0; i < ids.length; i += 100) {
         try {
@@ -150,15 +193,13 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
   return (
     <FlitModal title="Enviar soportes" icono="correo" onClose={onClose} cierreBloqueado={enviando}>
       <div className="space-y-4">
-        <p className="m-0 text-base">
-          Salen {resumenCorreos}{empaquetado === 'un_correo_por_tramite' || k === 1 ? ', uno por trámite,' : ','} con los soportes que elijas.
-        </p>
+        <p className="m-0 text-base" aria-live="polite">{resumen}</p>
         <ul className="m-0 list-none space-y-3 p-0" aria-label="Opciones por compañía">
           {[...grupos.entries()].map(([id, filas]) => {
             const cfg = configs?.get(id);
             const prueba = filas[0].estadoConfig === 'en_prueba';
             const op = porCompania.get(id);
-            const usuario = cfg && cfg !== 'error' ? cfg.vigente?.usuarioPrueba ?? null : null;
+            const usuario = cfg && cfg !== 'error' ? programacionesAbiertas(cfg)[0]?.usuarioPrueba ?? null : null;
             const tiposDisp = tiposPresentesEnFilas(filas);
             if (!op) return null;
             return (
@@ -194,6 +235,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
                       empaquetado={empaquetado}
                       onEmpaquetado={setEmpaquetado}
                       notaComprador={op.notaComprador}
+                      notaOrganismo={op.notaOrganismo}
                       ocultarDestinatarios={prueba || !puedeVerConfig}
                     />
                   </div>
@@ -212,7 +254,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
               </label>
               <label className="flex cursor-pointer items-start gap-2 text-sm">
                 <input type="radio" name="empaquetado-envio" checked={empaquetado === 'un_correo_varios_tramites'} onChange={() => setEmpaquetado('un_correo_varios_tramites')} className="mt-1" />
-                <span>Un correo con varios trámites</span>
+                <span>Varios trámites agrupados por destinatario</span>
               </label>
             </div>
           </fieldset>
@@ -248,7 +290,7 @@ export function ModalProbar({ fila, puedeVerConfig, onClose }: {
   const tiposDisp = tiposPresentes(fila.soportes);
   const [tiposSel, setTiposSel] = useState<TipoSoporteEnvio[]>(tiposDisp);
   useEffect(() => { setTiposSel(tiposPresentes(fila.soportes)); }, [fila]);
-  const usuario = cfg && cfg !== 'error' ? cfg.vigente?.usuarioPrueba ?? null : null;
+  const usuario = cfg && cfg !== 'error' ? programacionesAbiertas(cfg)[0]?.usuarioPrueba ?? null : null;
   const sinUsuario = !!cfg && cfg !== 'error' && !usuario;
   const nombre = nombreFila(fila);
 

@@ -982,6 +982,10 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.editar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/estado', codigo: 'envio_soportes.config.editar' },
+  // Bug #15200: multi-programación (reutiliza `envio_soportes.config.editar`).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/programaciones', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId/programaciones/:configId', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/programaciones/:configId/eliminar', codigo: 'envio_soportes.config.editar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId/historial', codigo: 'envio_soportes.config.historial' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.config.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.compania.editar_correos' },

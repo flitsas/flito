@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
 import {
   deleteEntityDocument,
   getEntityDocumentStream,
@@ -37,6 +38,12 @@ const putSchema = z.object({
   alias: z.string().max(120).nullable().optional(),
   logoUrl: z.string().max(500).nullable().optional(),
   activo: z.boolean().optional(),
+  /** Bug #15200: correo OT para envío de soportes; vacío/`null` borra. */
+  correoEnvioSoportes: z.union([
+    z.string().trim().email().max(254),
+    z.literal(''),
+    z.null(),
+  ]).optional(),
 }).strict();
 
 // TRAM-MT-02 Fase 2b — subida de logo a MinIO.
@@ -85,9 +92,18 @@ function contentTypeFromKey(key: string): string {
   }
 }
 
-router.get('/organismos-config', exigirFuncion('transito.config.listar'), async (_req: Request, res: Response) => {
+router.get('/organismos-config', exigirFuncion('transito.config.listar'), async (req: Request, res: Response) => {
   try {
-    res.json(await listOrganismosConfig());
+    const rows = await listOrganismosConfig();
+    // Bug #15200: el listado proyecta correo_envio_soportes (PII).
+    await logPiiAccess(req, {
+      resourceTipo: 'organismo_transito_config',
+      resourceId: null,
+      accion: 'read',
+      camposAccedidos: ['correo_envio_soportes'],
+      motivo: `Listado organismos tránsito — filas=${rows.length}`,
+    });
+    res.json(rows);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -111,6 +127,13 @@ router.get('/organismos-config/:codigo', exigirFuncion('transito.config.ver'), a
       res.status(400).json({ error: 'Código de organismo inválido' });
       return;
     }
+    await logPiiAccess(req, {
+      resourceTipo: 'organismo_transito_config',
+      resourceId: null,
+      accion: 'read',
+      camposAccedidos: ['correo_envio_soportes'],
+      motivo: `Detalle organismo tránsito ${codigo}`,
+    });
     res.json(row);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -190,13 +213,18 @@ router.put('/organismos-config/:codigo', exigirFuncion('transito.config.editar')
       return;
     }
 
-    const { alias, logoUrl, activo } = parsed.data;
+    const { alias, logoUrl, activo, correoEnvioSoportes } = parsed.data;
     if (logoUrl != null && logoUrl !== '' && !isValidLogoUrl(logoUrl)) {
       res.status(400).json({ error: 'URL de logo inválida (use https:// o ruta /...)' });
       return;
     }
 
-    const updated = await upsertOrganismoConfig(codigo, { alias, logoUrl, activo });
+    const correoNorm = correoEnvioSoportes === undefined
+      ? undefined
+      : (correoEnvioSoportes === '' || correoEnvioSoportes == null ? null : correoEnvioSoportes);
+    const updated = await upsertOrganismoConfig(codigo, {
+      alias, logoUrl, activo, correoEnvioSoportes: correoNorm,
+    });
     if (!updated) {
       res.status(400).json({ error: 'Código de organismo inválido' });
       return;
@@ -206,7 +234,10 @@ router.put('/organismos-config/:codigo', exigirFuncion('transito.config.editar')
       action: 'update',
       resource: 'organismo_transito_config',
       resourceId: codigo,
-      detail: 'Config organismo actualizada',
+      // Sin correo en claro (Habeas Data): solo presencia.
+      detail: correoNorm === undefined
+        ? 'Config organismo actualizada'
+        : `Config organismo actualizada; correo_envio_soportes=${correoNorm ? 'presente' : 'ausente'}`,
     });
     res.json(updated);
   } catch (e: any) {
