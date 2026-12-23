@@ -36,7 +36,7 @@ export const etiquetaTipo = (t: TipoSoporteEnvio) => ETIQUETA_TIPO_SOPORTE_ENVIO
 
 export const ETIQUETA_EMPAQUETADO_ENVIO: Record<EmpaquetadoEnvioSoportes, string> = {
   un_correo_por_tramite: 'Un correo por trámite',
-  un_correo_varios_tramites: 'Un correo con varios trámites',
+  un_correo_varios_tramites: 'Varios trámites agrupados por destinatario',
 };
 const minuscula = (s: string) => (s === 'SOAT' ? s : s.charAt(0).toLowerCase() + s.slice(1));
 

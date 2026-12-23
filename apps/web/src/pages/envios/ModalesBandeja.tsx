@@ -120,9 +120,14 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
     if (prog0) setEmpaquetado(prog0.empaquetadoManualDefecto);
   }, [configs, grupos, correosOrg]);
 
-  const resumenCorreos = empaquetado === 'un_correo_varios_tramites' && k > 1
-    ? <strong className="tabular-nums">1 correo</strong>
-    : <strong className="tabular-nums">{k === 1 ? '1 correo' : `${k} correos`}</strong>;
+  // Con varias compañías o un solo trámite no hay agrupado, diga lo que diga la preselección.
+  const empaquetadoEfectivo: EmpaquetadoEnvioSoportes = muestraEmpaquetado ? empaquetado : 'un_correo_por_tramite';
+  // Agrupado: cuántos correos salen depende de los destinatarios de cada trámite, que el cliente no conoce.
+  const resumen = algunaPrueba && !multiCompania
+    ? 'Todo sale solo al usuario de prueba, con los soportes que elijas.'
+    : empaquetadoEfectivo === 'un_correo_varios_tramites'
+      ? 'Se agrupan por destinatario: cada comprador recibe solo sus trámites; la compañía y los demás correos, el consolidado.'
+      : `${k === 1 ? 'Sale 1 correo' : `Salen ${k} correos`}, uno por trámite, con los soportes que elijas.`;
 
   const patchCompania = (id: number, parcial: Partial<OpcionesCompania>) => {
     setPorCompania((prev) => {
@@ -163,7 +168,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
         companiaId,
         tiposSoporte: op.tipos,
         ...dest,
-        empaquetado: muestraEmpaquetado ? empaquetado : ('un_correo_por_tramite' as const),
+        empaquetado: empaquetadoEfectivo,
       };
       for (let i = 0; i < ids.length; i += 100) {
         try {
@@ -188,9 +193,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
   return (
     <FlitModal title="Enviar soportes" icono="correo" onClose={onClose} cierreBloqueado={enviando}>
       <div className="space-y-4">
-        <p className="m-0 text-base">
-          Salen {resumenCorreos}{empaquetado === 'un_correo_por_tramite' || k === 1 ? ', uno por trámite,' : ','} con los soportes que elijas.
-        </p>
+        <p className="m-0 text-base" aria-live="polite">{resumen}</p>
         <ul className="m-0 list-none space-y-3 p-0" aria-label="Opciones por compañía">
           {[...grupos.entries()].map(([id, filas]) => {
             const cfg = configs?.get(id);
@@ -251,7 +254,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
               </label>
               <label className="flex cursor-pointer items-start gap-2 text-sm">
                 <input type="radio" name="empaquetado-envio" checked={empaquetado === 'un_correo_varios_tramites'} onChange={() => setEmpaquetado('un_correo_varios_tramites')} className="mt-1" />
-                <span>Un correo con varios trámites</span>
+                <span>Varios trámites agrupados por destinatario</span>
               </label>
             </div>
           </fieldset>

@@ -213,7 +213,7 @@ export async function abrirAdjuntos(
     // de que el SMTP empiece a leer ese adjunto sería un 'error' sin manejar en el proceso.
     contador.on('error', () => {});
     abiertos.push(contador);
-    adjuntos.push({ filename: nombreAdjunto(s.tipo, formato, placa), content: origen.pipe(contador), contentType: formato });
+    adjuntos.push({ filename: nombreAdjunto(s.tipo, formato, s.placa !== undefined ? s.placa : placa), content: origen.pipe(contador), contentType: formato });
   }
   return { adjuntos, estado, cerrar };
 }

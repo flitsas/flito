@@ -68,11 +68,17 @@ export function aConfigDto(c: ConfigEnvioSoportes, gente: Map<number, PersonaCon
   };
 }
 
-async function compania(companiaId: number): Promise<{ id: number; nombre: string; correos: string[] }> {
-  const [c] = await db.select({ id: clients.id, nombre: clients.name, correos: clients.correosEnvioSoportes })
-    .from(clients).where(and(eq(clients.id, companiaId), isNull(clients.deletedAt))).limit(1);
+async function compania(companiaId: number): Promise<{
+  id: number; nombre: string; correos: string[]; autogestionaImpuestos: boolean;
+}> {
+  const [c] = await db.select({
+    id: clients.id, nombre: clients.name, correos: clients.correosEnvioSoportes,
+    autogestionaImpuestos: clients.impuestosAutogestionable,
+  }).from(clients).where(and(eq(clients.id, companiaId), isNull(clients.deletedAt))).limit(1);
   if (!c) throw new FlitoEnvioSoportesError('Compañía no encontrada', 'no_encontrado', 404);
-  return { id: c.id, nombre: c.nombre, correos: c.correos ?? [] };
+  return {
+    id: c.id, nombre: c.nombre, correos: c.correos ?? [], autogestionaImpuestos: c.autogestionaImpuestos === true,
+  };
 }
 
 /** Próximo slot entre programaciones en marcha (activa | en_prueba); el más cercano. */
@@ -95,7 +101,7 @@ export async function leerConfigCompania(companiaId: number, ahora: Date = new D
   const gente = await personas(abiertas.flatMap((c) => [c.usuarioPruebaId, c.fijadoPorId, c.cerradoPorId]));
   const programaciones = abiertas.map((c) => aConfigDto(c, gente));
   return {
-    compania: { id: cia.id, nombre: cia.nombre },
+    compania: { id: cia.id, nombre: cia.nombre, autogestionaImpuestos: cia.autogestionaImpuestos },
     correosCompania: cia.correos,
     vigente: programaciones[0] ?? null,
     programaciones,
