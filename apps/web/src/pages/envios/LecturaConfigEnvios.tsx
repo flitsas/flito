@@ -91,8 +91,8 @@ function FichaProgramacion({
       {autogestionaImpuestos && v.tiposSoporte.includes('impuesto') && <AvisoImpuestoAutogestionado vivo={false} />}
       <Fichas items={[
         { etiqueta: 'Soportes', valor: v.tiposSoporte.map(etiquetaTipo).join(' · ') },
-        { etiqueta: 'Para', valor: <span className="break-all">{textoOrigen(v, correosCompania, 'para')}</span> },
-        { etiqueta: 'CC', valor: <span className="break-all">{textoOrigen(v, correosCompania, 'cc')}</span> },
+        { etiqueta: 'Para', valor: <span className="[overflow-wrap:anywhere]">{textoOrigen(v, correosCompania, 'para')}</span> },
+        { etiqueta: 'CC', valor: <span className="[overflow-wrap:anywhere]">{textoOrigen(v, correosCompania, 'cc')}</span> },
         { etiqueta: 'Asunto', valor: <span className="break-words">{v.asuntoPlantilla}</span> },
         { etiqueta: 'Envío manual', valor: ETIQUETA_EMPAQUETADO_ENVIO[v.empaquetadoManualDefecto] },
         { etiqueta: 'Horas', valor: `${v.horas.map(horaLarga).join(' · ')} (${v.horas.length} al día, hora Colombia)` },
