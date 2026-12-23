@@ -38,7 +38,7 @@ const siFiable = (valor: string | null, confiable: string | null): string | null
  * que un formato ambiguo (`1.234`) quede vacío y no salga como otro número.
  */
 const avaluoExportable = (valor: string | null, confiable: string | null): string | null =>
-  confiable === 'true' || valor === null ? valor : importeFacturaN(valor);
+  confiable === 'true' || !valor ? valor : importeFacturaN(valor);
 
 /** Las tres celdas de UNA fila. Un avalúo de 0 es 0: el vacío significa «sin dato» (número y fecha: «sin dato fiable»). */
 export function celdasFacturaImpuestos(f: FilaConsultaFacturaImpuestos): CeldasFacturaImpuestos {
