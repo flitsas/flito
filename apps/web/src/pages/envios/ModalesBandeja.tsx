@@ -127,7 +127,7 @@ export function ModalEnviar({ marcadas, puedeVerConfig, onClose, onHecho }: {
     ? 'Todo sale solo al usuario de prueba, con los soportes que elijas.'
     : empaquetadoEfectivo === 'un_correo_varios_tramites'
       ? 'Se agrupan por destinatario: cada comprador recibe solo sus trámites; la compañía y los demás correos, el consolidado.'
-      : `Salen ${k === 1 ? '1 correo' : `${k} correos`}, uno por trámite, con los soportes que elijas.`;
+      : `${k === 1 ? 'Sale 1 correo' : `Salen ${k} correos`}, uno por trámite, con los soportes que elijas.`;
 
   const patchCompania = (id: number, parcial: Partial<OpcionesCompania>) => {
     setPorCompania((prev) => {

@@ -83,13 +83,14 @@ export async function destinatariosPara(
   }, {
     correoComprador: comprador, correosCompania: compania, correosOrganismos: await correosOrganismos(delTramite),
   });
-  // El organismo del trámite no está en la programación: la compañía o los libres en CC siguen recibiendo.
-  return paraOrigenes.includes('organismo') && delTramite.length === 0 ? promoverCcSiSinPara(r) : r;
+  // Sin organismo para este trámite (fuera de la programación o sin correo): los de CC siguen recibiendo.
+  return paraOrigenes.includes('organismo') ? promoverCcSiSinPara(r) : r;
 }
 
 /**
- * Prepara la resolución de una fila de la cola (lo común se lee una vez) y devuelve la de cada trámite. Con Para/CC
- * escritos, la programación sigue sumando el comprador y el correo de un organismo solo recibe lo suyo.
+ * Prepara la resolución de una fila de la cola (lo común se lee una vez) y devuelve la de cada trámite. El correo de un
+ * organismo solo recibe lo suyo. El comprador se suma al Para/CC escrito solo en el envío manual con la programación
+ * activa: el reenvío ya lo trae precargado, y si el operador lo quitó se respeta.
  */
 export async function resolutorDestinatarios(
   fila: FilaOutboxTomada,
@@ -106,7 +107,7 @@ export async function resolutorDestinatarios(
   }
   // La fila con override no ancla programación: rige la misma que se usó al encolar (la abierta más reciente).
   const programacion = config ?? await configAbierta(fila.companiaId);
-  const origenComprador = programacion && programacion.estado !== 'en_prueba'
+  const origenComprador = fila.origenCola === 'manual' && programacion?.estado === 'activa'
     ? (programacion.paraOrigenes?.includes('comprador') ? 'para' as const
       : programacion.ccOrigenes?.includes('comprador') ? 'cc' as const : null)
     : null;
