@@ -252,14 +252,20 @@ export function sentenciaCandidatos(entrada: {
   elegibleDesde: Date;
   limite?: number;
   desde?: Date;
+  /** Programación solo-organismo: únicamente los trámites de estos organismos (Bug #15243). */
+  organismosExclusivos?: readonly string[];
 }): SQL {
   const limite = entrada.limite ?? LOTE_ENCOLADO_ENVIO_SOPORTES;
   const ventana = entrada.desde && entrada.desde > entrada.elegibleDesde ? entrada.desde : entrada.elegibleDesde;
+  const soloOrganismos = entrada.organismosExclusivos
+    ? sql`AND t.organismo_codigo = ANY(${sql.param([...entrada.organismosExclusivos])}::varchar[])`
+    : sql``;
   return sql`
     WITH listos AS (
       SELECT t.id AS tramite_id, t.created_at, ${firmaSql(entrada.tipos)} AS firma
       ${fromSoportesPorTipo(entrada.tipos)}
        WHERE t.compania_id = ${entrada.companiaId}
+         ${soloOrganismos}
          AND t.id IN (${tramitesTocadosSql(entrada.companiaId, entrada.tipos, ventana)})
          AND ${listoSql(entrada.tipos)}
          AND ${listoDespuesDeSql(entrada.tipos, entrada.elegibleDesde)}
@@ -291,6 +297,8 @@ export async function listarCandidatos(entrada: Parameters<typeof sentenciaCandi
 export interface SoporteParaEnviar extends SoporteElegido {
   storageKey: string;
   nombreArchivo: string;
+  /** Placa de su trámite en un correo agrupado (nombra el adjunto). */
+  placa?: string | null;
 }
 
 export interface TramiteParaEnviar {

@@ -20,6 +20,7 @@ import {
   ETIQUETA_EMPAQUETADO_ENVIO, ESTADO_CONFIG, conPunto, copyErrorEnvios, correoValido, erroresDeCampo, esConflicto, etiquetaTipo,
   hora12, listaHoras, partirCorreos,
 } from '../../components/flito/envios/enviosUi';
+import { AvisoImpuestoAutogestionado } from './AvisosEnvios';
 import SelectorOrganismos, { type EstadoOrganismos, type OrganismoOpcion } from './SelectorOrganismos';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -290,6 +291,7 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
             ))}
           </div>
           <p className={`m-0 text-sm ${secundario}`}>Solo el envío automático exige estos. En la bandeja manual ves y eliges cualquier soporte que el trámite ya tenga, aunque no esté aquí.</p>
+          {datos.compania.autogestionaImpuestos && soportes.includes('impuesto') && <AvisoImpuestoAutogestionado />}
           {errores.soportes && <ErrorCampo id="error-soportes">{errores.soportes}</ErrorCampo>}
         </fieldset>
 
@@ -331,7 +333,7 @@ export default function EditorConfigEnvios({ datos, programacion, usuarioSesionI
               <FlitTr>
                 <th scope="row" className="px-3 py-2 text-left text-sm font-medium">
                   Organismos de tránsito
-                  <span className={`block text-xs font-normal ${secundario}`}>Lista fija al guardar; sin correo no bloquea</span>
+                  <span className={`block text-xs font-normal ${secundario}`}>Cada uno recibe solo los trámites de su secretaría. Lista fija al guardar; sin correo no bloquea</span>
                 </th>
                 {radios('organismo', organismo, setOrganismo, estadoOrg === 'vacio')}
               </FlitTr>

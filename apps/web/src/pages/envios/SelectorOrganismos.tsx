@@ -202,7 +202,7 @@ export default function SelectorOrganismos({ organismos, estado, onReintentar, s
       )}
 
       <p id="ayuda-org" className={`m-0 mt-2 text-xs ${secundario}`}>
-        Se fijan al guardar. Un organismo sin correo se omite en el envío automático; en el envío manual puedes escribir el Para a mano.
+        Cada organismo recibe solo los trámites de su secretaría. Se fijan al guardar. Un organismo sin correo se omite en el envío automático; en el envío manual puedes escribir el Para a mano.
       </p>
       {error && <p id="error-organismos" className="m-0 mt-1 text-xs font-semibold text-[color:var(--kit-rojo-texto)]">{error}</p>}
     </fieldset>
