@@ -52,7 +52,8 @@ export function correosPrecargaDesdeConfig(
 
   // Sugerencia extra: si hay OT con correo en la unión y Para quedó vacío (p. ej. solo comprador),
   // no inyectamos OT en Para — el usuario escribe a mano. Solo prellenamos cuando origen lo pide.
-  const notaComprador = v.paraOrigenes.includes('comprador') || v.ccOrigenes.includes('comprador');
+  const notaComprador = v.estado === 'activa'
+    && (v.paraOrigenes.includes('comprador') || v.ccOrigenes.includes('comprador'));
   const notaOrganismo = v.paraOrigenes.includes('organismo') || v.ccOrigenes.includes('organismo')
     || [...codigosUnion].some((c) => {
       const m = correosOrganismo?.get(c);
