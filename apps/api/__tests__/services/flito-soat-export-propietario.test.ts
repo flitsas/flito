@@ -5,9 +5,11 @@ import { columnasColaExport, CLAVES_PROPIETARIO_EXPORT, COLUMNAS_COLA_EXPORT } f
 const claves = (cols: { key: string }[]) => cols.map((c) => c.key);
 
 describe('columnasColaExport (SOAT) y el titular', () => {
-  it('con propietario (por defecto) el archivo mantiene las 27 columnas del gestor', () => {
-    expect(columnasColaExport('soat', false)).toHaveLength(COLUMNAS_COLA_EXPORT.length);
-    expect(columnasColaExport('soat', false, true)).toEqual(COLUMNAS_COLA_EXPORT);
+  it('con propietario (por defecto) el archivo suma Prenda a las 27 columnas del gestor', () => {
+    expect(columnasColaExport('soat', false)).toHaveLength(COLUMNAS_COLA_EXPORT.length + 1);
+    expect(columnasColaExport('soat', false, true).map((c) => c.key)).toEqual([
+      ...COLUMNAS_COLA_EXPORT.map((c) => c.key), 'prenda',
+    ]);
   });
 
   it('sin propietario quita cabecera y celda de todo el titular y deja el vehículo', () => {
@@ -15,7 +17,8 @@ describe('columnasColaExport (SOAT) y el titular', () => {
     const keys = claves(cols);
     for (const k of CLAVES_PROPIETARIO_EXPORT) expect(keys).not.toContain(k);
     expect(keys).toEqual(expect.arrayContaining(['vin', 'placa', 'marca', 'linea', 'numeroMotor', 'numeroSerie']));
-    expect(cols.length).toBe(COLUMNAS_COLA_EXPORT.length - CLAVES_PROPIETARIO_EXPORT.size);
+    expect(cols.length).toBe(COLUMNAS_COLA_EXPORT.length - CLAVES_PROPIETARIO_EXPORT.size + 1);
+    expect(keys).toContain('prenda');
   });
 
   it('sin propietario y con pago conserva las columnas de pago', () => {

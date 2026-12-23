@@ -54,6 +54,7 @@ import { exigirProveedorSoatUsable } from '../flito-parametrizacion/flito-provee
 import { archivarFactura, datosCargaPorId, docDe, facturaDuplicada, type DatosCarga } from './flito-soat-factura-datos.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
+import { tienePrendaDeLista } from '../flito-tramites/flito-prenda.js';
 import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
 import { separarSoatPorAsignado } from './flito-soat-fuera-de-asignado.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
@@ -260,6 +261,8 @@ export interface SoatColaItem extends ConceptoAdquirido {
   vigencia: { estado: VigenciaSoatVista; verificadaEn: string | null; venceEl: string | null } | null;
   /** Inicial/Renovación de la solicitud del canal (HU #14017); `null` = fila de trámite, sin solicitud. */
   tipoSoat: TipoSoat | null;
+  /** Épica #15142. true si algún trámite del SOAT tiene prenda FLIT 2. */
+  tienePrenda: boolean | null;
 }
 
 /**
@@ -384,6 +387,8 @@ export interface FiltrosCola {
    * devolvería media cola.
    */
   vigencia?: FiltroVigenciaCola;
+  /** Épica #15142. `si` = algún trámite con prenda; `no` = ninguno confirmado. */
+  prenda?: import('../flito-tramites/flito-prenda.js').FiltroPrenda;
   page?: number; pageSize?: number;
 }
 
@@ -613,6 +618,12 @@ export function condicionesCola(ctx: SoatCtx, filtros: FiltrosCola): SQL[] | nul
   // llevan el `no_verificado` por DEFAULT sin haber entrado nunca en la verificación: media cola, y
   // el AC2 sería falso en verde. Es el MISMO predicado que decide si `vigencia` viaja en la fila.
   if (f.vigencia) conds.push(and(EXISTS_COMPROBANTE_SOAT, condicionVigencia(f.vigencia, hoyEnBogota()))!);
+
+  if (f.prenda === 'si') {
+    conds.push(sql`EXISTS (SELECT 1 FROM ${flitoTramites} ft WHERE ft.soat_id = ${flitoSoat.id} AND ft.tiene_prenda = true)`);
+  } else if (f.prenda === 'no') {
+    conds.push(sql`NOT EXISTS (SELECT 1 FROM ${flitoTramites} ft WHERE ft.soat_id = ${flitoSoat.id} AND ft.tiene_prenda = true)`);
+  }
 
   return conds;
 }
@@ -973,6 +984,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx, conPropietario = tru
         fechaCreacion: sql<Date | null>`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`,
         // HU #11947. Una expresión más sobre la lectura que ya se hacía: cero consultas nuevas.
         tipoTitularFlit: TIPO_TITULAR_FLIT,
+        tienePrenda: flitoTramites.tienePrenda,
       })
         .from(flitoTramites).where(inArray(flitoTramites.soatId, ids))
     : [];
@@ -1099,6 +1111,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx, conPropietario = tru
           venceEl: r.venceEl,
         }
         : null,
+      tienePrenda: tienePrendaDeLista(ts.map((t) => t.tienePrenda)),
     };
   });
 

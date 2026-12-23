@@ -184,6 +184,8 @@ export interface CeldasColaExport {
   numeroMotor: string | null;
   /** `vehicles.num_serie` (HU #12403). NO es el VIN: son dos identificadores distintos del RUNT. */
   numeroSerie: string | null;
+  /** Épica #15142: `Sí` / `No` (nunca el dibujo). */
+  prenda?: string | null;
 }
 
 /**
@@ -303,18 +305,23 @@ export const COLUMNAS_PAGO_IMPUESTOS_EXPORT: { header: string; key: string; widt
  * piden. Impuestos: las 27 y las 3 de factura, más las 12 de pago si se piden. Devuelve un arreglo NUEVO
  * salvo en SOAT sin pago: `COLUMNAS_COLA_EXPORT` no se muta nunca (los tests exigen que siga midiendo 27).
  */
+/** Épica #15142: columna Prenda (Sí/No) al final de las 27, antes de factura/pago. */
+export const COLUMNAS_PRENDA_EXPORT: { header: string; key: string; width: number }[] = [
+  { header: 'Prenda', key: 'prenda', width: 10 },
+];
+
 export function columnasColaExport(
   modulo: 'soat' | 'impuestos',
   incluirPago: boolean,
   conPropietario = true,
 ): { header: string; key: string; width: number }[] {
   if (modulo === 'impuestos') {
-    return [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_FACTURA_IMPUESTOS_EXPORT, ...(incluirPago ? COLUMNAS_PAGO_IMPUESTOS_EXPORT : [])];
+    return [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_PRENDA_EXPORT, ...COLUMNAS_FACTURA_IMPUESTOS_EXPORT, ...(incluirPago ? COLUMNAS_PAGO_IMPUESTOS_EXPORT : [])];
   }
-  // SOAT sin pago y con propietario: la MISMA referencia (contrato previo: `COLUMNAS_COLA_EXPORT` no se copia).
-  if (conPropietario) return incluirPago ? [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_PAGO_SOAT_EXPORT] : COLUMNAS_COLA_EXPORT;
-  const sinTitular = COLUMNAS_COLA_EXPORT.filter((c) => !CLAVES_PROPIETARIO_EXPORT.has(c.key));
-  return incluirPago ? [...sinTitular, ...COLUMNAS_PAGO_SOAT_EXPORT] : sinTitular;
+  const base = conPropietario
+    ? [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_PRENDA_EXPORT]
+    : [...COLUMNAS_COLA_EXPORT.filter((c) => !CLAVES_PROPIETARIO_EXPORT.has(c.key)), ...COLUMNAS_PRENDA_EXPORT];
+  return incluirPago ? [...base, ...COLUMNAS_PAGO_SOAT_EXPORT] : base;
 }
 
 /**

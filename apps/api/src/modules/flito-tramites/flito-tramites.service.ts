@@ -45,6 +45,7 @@ import { vincularTramitesSinEmpresa } from './vincular-empresa.js';
 import { condicionConcesion, conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { organismoAutogestionaSql } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { condicionFiltroPrenda, prendaDeColumnas, type FiltroPrenda } from './flito-prenda.js';
 
 export interface TramitesCtx { userId: number; username: string; role: string; alcance: AlcanceResuelto }
 
@@ -136,6 +137,9 @@ export interface TramiteFila {
   facturaVentaFlitId: string | null;
   /** Persona que gestiona el trámite (PII; null = la fuente no lo trajo). */
   nombreGestor: string | null; correoGestor: string | null;
+  /** Épica #15142: prenda de FLIT 2. null = desconocido. */
+  tienePrenda: boolean | null;
+  prenda: { referencia: string | null; acreedor: string | null } | null;
   vehiculo: {
     vin: string | null; placa: string | null; marca: string | null; linea: string | null; tipoVehiculo: string | null;
     /** `vehicles.tipo_servicio` (p. ej. «Público»): placa blanca del rediseño. */
@@ -322,6 +326,8 @@ export interface FiltrosListado extends FiltrosLote {
    */
   creadoDesde?: string; creadoHasta?: string;
   aprobadoDesde?: string; aprobadoHasta?: string;
+  /** Épica #15142: Todos (omitido) / Sí / No. */
+  prenda?: FiltroPrenda;
   /** Épica #14821: ids de concesión (cabezas). Solo acota; no amplía filas. */
   concesiones?: number[];
   /** Épica #14821: trámites de compañías sin concesión (independientes). */
@@ -377,6 +383,9 @@ export function proyeccion() {
     facturaVentaFlitId: flitoTramites.facturaVentaFlitId,
     nombreGestor: flitoTramites.nombreGestor,
     correoGestor: flitoTramites.correoGestor,
+    tienePrenda: flitoTramites.tienePrenda,
+    prendaReferencia: flitoTramites.prendaReferencia,
+    prendaAcreedor: flitoTramites.prendaAcreedor,
     fechaAprobacion: flitoTramites.fechaAprobacion,
     fechaCreacionFlit: flitoTramites.fechaCreacionFlit,
     creadoEn: flitoTramites.createdAt,
@@ -514,6 +523,7 @@ export function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'
     facturaVentaFlitId: f.facturaVentaFlitId,
     nombreGestor: f.nombreGestor,
     correoGestor: f.correoGestor,
+    ...prendaDeColumnas(f.tienePrenda, f.prendaReferencia, f.prendaAcreedor),
     vehiculo: { vin: f.vin, placa: f.placa, marca: f.marca, linea: f.linea, tipoVehiculo: f.tipoVehiculo, tipoServicio: f.tipoServicio },
     compradorPrincipal: principal,
     compradores: orden,
@@ -675,6 +685,8 @@ export function construirCondiciones(f: FiltrosListado, diasBorrador?: number): 
   }
   // Fuente (HU #13070): columna de la propia tabla, así que vale igual en la página y en el conteo.
   if (f.fuente) conds.push(eq(flitoTramites.fuente, f.fuente));
+  const filtroPrenda = condicionFiltroPrenda(f.prenda);
+  if (filtroPrenda) conds.push(filtroPrenda);
   // Los valores llegan como texto libre del cliente; se castean al enum de la columna (drizzle es estricto).
   if (f.soat?.length) conds.push(inArray(flitoSoat.estado, f.soat as Array<(typeof flitoSoat.estado.enumValues)[number]>));
   if (f.impuesto?.length) conds.push(inArray(flitoImpuestos.estado, f.impuesto as Array<(typeof flitoImpuestos.estado.enumValues)[number]>));

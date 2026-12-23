@@ -27,6 +27,7 @@ import { BarraAccion } from '../components/flit/Bloques';
 import { Icono } from '../components/flit/kit/Icono';
 import type { Preset } from '../components/flit/FiltrosInteligentes';
 import { columnasImpuestos } from '../components/flito/impuestos/ImpuestosColumnas';
+import { COPY_VACIO_PRENDA } from '../components/flito/CeldaPrenda';
 import EmbudoEstadoCola from '../components/flito/EmbudoEstadoCola';
 import ImpuestosFiltros from '../components/flito/impuestos/ImpuestosFiltros';
 import { AccionesCabecera } from '../components/flito/impuestos/AccionesCabecera';
@@ -138,6 +139,7 @@ export default function FlitoImpuestos() {
   // Épica 14821: concesiones (cabezas de grupo) + token «Sin concesión». Filtran filas; no acotan Compañía.
   const [concesionesSel, setConcesionesSel] = useState<string[]>([]);
   const [organismosSel, setOrganismosSel] = useState<string[]>([]);
+  const [prendaSel, setPrendaSel] = useState<'' | 'si' | 'no'>('');
   const [solicitadoDesde, setSolicitadoDesde] = useState('');
   const [solicitadoHasta, setSolicitadoHasta] = useState('');
   const [pagadoDesde, setPagadoDesde] = useState('');
@@ -167,13 +169,13 @@ export default function FlitoImpuestos() {
   // «Limpiar filtros», que es la única salida de ese vacío.
   const hayFiltros = companiasSel.length > 0 || concesionesSel.length > 0 || organismosSel.length > 0
     || !!solicitadoDesde || !!solicitadoHasta || !!pagadoDesde || !!pagadoHasta
-    || !!creadoDesde || !!creadoHasta || soloEstancado || liquidadoPendiente || !!gestionSel || soloAlertas;
+    || !!creadoDesde || !!creadoHasta || soloEstancado || liquidadoPendiente || !!gestionSel || soloAlertas || prendaSel !== '';
 
   const limpiarFiltros = () => {
     setCompaniasSel([]); setConcesionesSel([]); setOrganismosSel([]);
     setSolicitadoDesde(''); setSolicitadoHasta(''); setPagadoDesde(''); setPagadoHasta('');
     setCreadoDesde(''); setCreadoHasta('');
-    setSoloEstancado(false); setLiquidadoPendiente(false); setGestionSel(''); setTexto(''); setPreset(null); setSoloAlertas(false);
+    setSoloEstancado(false); setLiquidadoPendiente(false); setGestionSel(''); setPrendaSel(''); setTexto(''); setPreset(null); setSoloAlertas(false);
     setEstado(esGestor ? EstadoImpuesto.SOLICITADO : 'todos');
   };
 
@@ -208,7 +210,7 @@ export default function FlitoImpuestos() {
   };
 
   // Cualquier cambio de filtro vuelve a la página 1: si no, se queda en una página que ya no existe.
-  useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas]);
+  useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas, prendaSel]);
 
   useEffect(() => {
     setError(null);
@@ -230,11 +232,12 @@ export default function FlitoImpuestos() {
     if (liquidadoPendiente) q.set('liquidadoPendientePago', 'true');
     if (gestionSel) q.set('gestion', gestionSel);
     if (soloAlertas) q.set('semaforo', SEMAFOROS_ALERTA.join(','));
+    if (prendaSel) q.set('prenda', prendaSel);
     q.set('page', String(page));
     urlCola.current = `/flito/impuestos?${q}`;
     api.get<ColaImpuestos>(urlCola.current).then(setData).catch((e) => setError(errorMessage(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas, page, recarga]);
+  }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas, prendaSel, page, recarga]);
 
   // HU #12827: las filas «Analizando» se actualizan solas al terminar el análisis (sin recargar la cola).
   useSondeoAnalisis(data, setData, () => api.get<ColaImpuestos>(urlCola.current));
@@ -299,6 +302,7 @@ export default function FlitoImpuestos() {
     ...(soloEstancado ? { estancado: true } : {}),
     ...(liquidadoPendiente ? { liquidadoPendientePago: true } : {}),
     ...(soloAlertas ? { semaforo: [...SEMAFOROS_ALERTA] } : {}),
+    ...(prendaSel ? { prenda: prendaSel } : {}),
     // Bug #12642: la clave viaja SOLO marcada —y solo si se tiene la función, que es lo que pinta la
     // casilla—: ausente, el cuerpo es el mismo de siempre. Sin la función no hay forma de marcarla.
     ...(ofrecerExportarPago && incluirPago ? { incluirPago: true } : {}),
@@ -442,7 +446,7 @@ export default function FlitoImpuestos() {
       ? 'No hay impuestos liquidados pendientes de pago con estos filtros.'
       : 'No hay impuestos liquidados pendientes de pago con estos filtros. Quita el filtro o carga liquidaciones desde «Cargar recibos (masivo)».'
     : soloAlertas ? VACIO_CON_ALERTAS : hayFiltros || texto.trim()
-      ? 'Ningún impuesto coincide con los filtros.'
+      ? (prendaSel ? COPY_VACIO_PRENDA : 'Ningún impuesto coincide con los filtros.')
       : vacioConEnlace('impuestos', tipoEnlace)
         ?? 'No hay impuestos en esta vista. Sincroniza desde el Tablero para traer trámites nuevos.';
 
@@ -525,6 +529,7 @@ export default function FlitoImpuestos() {
         soloEstancado={soloEstancado} setSoloEstancado={setSoloEstancado}
         liquidadoPendiente={liquidadoPendiente} setLiquidadoPendiente={setLiquidadoPendiente}
         hayFiltros={hayFiltros} limpiarFiltros={limpiarFiltros}
+        prendaSel={prendaSel} setPrendaSel={setPrendaSel}
       />
 
       {/* Con la cola ya pintada, un fallo (una acción, una descarga) va en aviso sobre ella; sin

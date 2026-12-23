@@ -139,4 +139,7 @@ export interface TramiteDetalle {
   propietarios: TramiteDetallePropietario[];
   gestora: TramiteDetalleGestora;
   costos: TramiteDetalleCostos;
+  /** Épica #15142. Ausente o false: la modal no muestra la sección. */
+  tienePrenda?: boolean | null;
+  prenda?: { referencia: string | null; acreedor: string | null } | null;
 }
