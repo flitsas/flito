@@ -241,7 +241,12 @@ export interface ConfigEnvioSoportesDto {
 export type MotivoCierreConfigEnvioSoportes = 'eliminada';
 
 export interface ConfigCompaniaEnvioSoportesRespuesta {
-  compania: { id: number; nombre: string };
+  compania: {
+    id: number;
+    nombre: string;
+    /** `clients.impuestos_autogestionable`: la compañía gestiona sus impuestos (la UI advierte; el envío no cambia). */
+    autogestionaImpuestos: boolean;
+  };
   /** `clients.correos_envio_soportes` (≤ 10): se editan en la ficha del cliente. */
   correosCompania: string[];
   /**

@@ -16,7 +16,7 @@ import { encolarEnvioSoportes } from './flito-envio-soportes.cola.js';
 import { configAbierta, tiposDeConfig, type ConfigEnvioSoportes } from './flito-envio-soportes.config.js';
 import { filasDe, reemplazoSoportesSql, soportesDeTramite } from './flito-envio-soportes.elegibilidad.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
-import { destinatariosPara } from './flito-envio-soportes.motor.js';
+import { destinatariosPara } from './flito-envio-soportes.resolucion.js';
 import { evaluarSoportes, esTipoSoporteEnvio, firmaSoportes, type TipoSoporteEnvio } from './flito-envio-soportes.tipos.js';
 
 export const MAX_ENVIOS_DETALLE_TRAMITE = 100;

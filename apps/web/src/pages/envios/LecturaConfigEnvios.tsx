@@ -13,6 +13,7 @@ import FlitAcordeon from '../../components/flit/FlitAcordeon';
 import { Fichas } from '../../components/flit/Bloques';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitBtnSecondary } from '../../components/flit/flitPageKit';
 import { envioSoportesApi } from '../../lib/api';
+import { AvisoImpuestoAutogestionado } from './AvisosEnvios';
 import {
   ESTADO_CONFIG, ETIQUETA_CAMPO_CONFIG, ETIQUETA_EMPAQUETADO_ENVIO, copyErrorEnvios, cuandoRelativo, etiquetaTipo, fechaCorta,
   fechaLarga, horaLarga, programacionesAbiertas,
@@ -28,7 +29,7 @@ function textoOrigen(v: ConfigEnvioSoportesDto, correosCompania: string[], tipo:
   if (origenes.includes('compania')) partes.push(`Correos de la compañía (${correosCompania.length})`);
   if (origenes.includes('organismo')) {
     const n = v.organismosCodigos?.length ?? 0;
-    partes.push(n === 1 ? '1 organismo de tránsito' : `${n} organismos de tránsito`);
+    partes.push(n === 1 ? '1 organismo de tránsito (solo los trámites de su secretaría)' : `${n} organismos de tránsito (cada uno, solo los trámites de su secretaría)`);
   }
   if (origenes.includes('libre')) partes.push(...(tipo === 'para' ? v.paraLibres : v.ccLibres));
   return partes.length ? partes.join(' · ') : 'Nadie';
@@ -41,10 +42,11 @@ function tituloProgramacion(v: ConfigEnvioSoportesDto, indice: number, total: nu
 }
 
 function FichaProgramacion({
-  v, correosCompania, proximoEnvio, puedeEditar, onEditar, onReanudar, onPausar, onEliminar,
+  v, correosCompania, autogestionaImpuestos, proximoEnvio, puedeEditar, onEditar, onReanudar, onPausar, onEliminar,
 }: {
   v: ConfigEnvioSoportesDto;
   correosCompania: string[];
+  autogestionaImpuestos: boolean;
   proximoEnvio: string | null;
   puedeEditar: boolean;
   onEditar: () => void;
@@ -86,6 +88,7 @@ function FichaProgramacion({
           </p>
         </InlineAlert>
       )}
+      {autogestionaImpuestos && v.tiposSoporte.includes('impuesto') && <AvisoImpuestoAutogestionado vivo={false} />}
       <Fichas items={[
         { etiqueta: 'Soportes', valor: v.tiposSoporte.map(etiquetaTipo).join(' · ') },
         { etiqueta: 'Para', valor: <span className="break-all">{textoOrigen(v, correosCompania, 'para')}</span> },
@@ -170,6 +173,7 @@ export function LecturaConfigEnvios({
             <FichaProgramacion
               v={v}
               correosCompania={datos.correosCompania}
+              autogestionaImpuestos={datos.compania.autogestionaImpuestos}
               proximoEnvio={i === 0 ? datos.proximoEnvio : null}
               puedeEditar={puedeEditar}
               onEditar={() => onEditar(v.id)}

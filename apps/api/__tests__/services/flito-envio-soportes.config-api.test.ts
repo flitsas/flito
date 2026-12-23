@@ -271,6 +271,7 @@ describe('lectura e historial', () => {
     selectQueue.push([CIA], [{ id: 5, nombre: 'Admin Demo', correo: 'admin.demo@example.com' }, { id: 1, nombre: 'Ana', correo: null }]);
     const r = await api.leerConfigCompania(7, AHORA);
     expect(r.correosCompania).toEqual(['ops@example.com']);
+    expect(r.compania.autogestionaImpuestos).toBe(false);
     expect(r.programaciones).toHaveLength(1);
     expect(r.vigente).toMatchObject({
       estado: 'activa', lineaId: V1, organismosCodigos: [],
@@ -278,6 +279,13 @@ describe('lectura e historial', () => {
       fijadoPor: { id: 1, nombre: 'Ana' }, vigenteHasta: null,
     });
     expect(r.proximoEnvio).toBe('2026-12-10T19:00:00.000Z'); // 14:00 Bogotá
+  });
+  it('Bug #15243: el GET dice si la compañía autogestiona impuestos', async () => {
+    configsAbiertasMock.mockResolvedValueOnce([]);
+    selectQueue.push([{ ...CIA, autogestionaImpuestos: true }]);
+    expect((await api.leerConfigCompania(7, AHORA)).compania).toEqual({
+      id: 7, nombre: CIA.nombre, autogestionaImpuestos: true,
+    });
   });
   it('GET pausada: sin próximo envío; sin config: vigente null', async () => {
     configsAbiertasMock.mockResolvedValueOnce([version({ estado: 'pausada' })]);
