@@ -9,11 +9,9 @@
 //   `activa` → destinatarios reales.
 // · Tras el SMTP OK, una transacción: outbox `enviado` + registro + historial del trámite.
 // · Concurrencia 1 por proceso (adjuntos por stream de hasta 25 MB): un drenaje a la vez.
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import {
-  clients, flitoCompradores, flitoEnvioSoportesOutbox, organismosTransitoConfig, users,
-} from '../../db/schema.js';
+import { flitoEnvioSoportesOutbox } from '../../db/schema.js';
 import { isSmtpConfigured, sendEmail } from '../../services/email.js';
 import { motorEnvioHabilitado, remitenteEnvioSoportes } from './flito-envio-soportes.ajustes.js';
 import { loggerFor } from '../../shared/logger.js';
@@ -27,16 +25,16 @@ import { ASUNTO_MANUAL_SIN_CONFIG_ENVIO_SOPORTES, type EmpaquetadoEnvioSoportes 
 import {
   abrirAdjuntos, FormatoAdjuntoInvalidoError, nombreAdjunto, renderAsunto, renderCuerpo, renderCuerpoVariosTramites,
 } from './flito-envio-soportes.correo.js';
-import {
-  destinatarioUsuarioPrueba, destinatariosDesdeManual, resolverDestinatarios, type DestinatariosResueltos,
-} from './flito-envio-soportes.destinatarios.js';
+import { enviarAgrupado, type ResultadoMandar } from './flito-envio-soportes.agrupado.js';
+import { destinatarioUsuarioPrueba, type DestinatariosResueltos } from './flito-envio-soportes.destinatarios.js';
+import { correoUsuario, resolutorDestinatarios } from './flito-envio-soportes.resolucion.js';
 import {
   filasDe, listarCandidatos, soportesDeTramite, type CandidatoEnvio, type SoporteParaEnviar, type TramiteParaEnviar,
 } from './flito-envio-soportes.elegibilidad.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
 import { proximoSlotBogota } from './flito-envio-soportes.horas.js';
 import {
-  escribirHistorialTramite, escribirRegistro, type EntradaRegistro,
+  escribirHistorialTramite, escribirRegistro, soportesDelRegistro, type BaseRegistro, type EntradaRegistro,
 } from './flito-envio-soportes.registro.js';
 import {
   desenlaceTrasIntento,
@@ -59,59 +57,6 @@ export async function gateEnvio(): Promise<{ codigo: 'smtp_off' | 'sin_from' } |
   return from ? { codigo: null, from } : { codigo: 'sin_from' };
 }
 
-async function correoCompradorPrincipal(tramiteId: string): Promise<string | null> {
-  const [c] = await db.select({ correo: flitoCompradores.correo }).from(flitoCompradores)
-    .where(eq(flitoCompradores.tramiteId, tramiteId)).orderBy(asc(flitoCompradores.orden)).limit(1);
-  return c?.correo ?? null;
-}
-
-async function correosCompania(companiaId: number): Promise<string[]> {
-  const [cl] = await db.select({ correos: clients.correosEnvioSoportes }).from(clients)
-    .where(eq(clients.id, companiaId)).limit(1);
-  return cl?.correos ?? [];
-}
-
-async function correoUsuario(userId: number | null): Promise<string | null> {
-  if (!userId) return null;
-  const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
-  return u?.email ?? null;
-}
-
-/** Correos OT del catálogo para los códigos fijados; null/vacíos se omiten (no fallan). */
-export async function correosOrganismos(codigos: readonly string[]): Promise<string[]> {
-  const unicos = [...new Set(codigos.map((c) => c.trim()).filter(Boolean))];
-  if (unicos.length === 0) return [];
-  const filas = await db.select({ correo: organismosTransitoConfig.correoEnvioSoportes })
-    .from(organismosTransitoConfig)
-    .where(and(inArray(organismosTransitoConfig.codigo, unicos), isNotNull(organismosTransitoConfig.correoEnvioSoportes)));
-  return filas.map((f) => f.correo!).filter((c) => c.trim() !== '');
-}
-
-/**
- * Destinatarios según el modo: prueba → solo el usuario de prueba guardado en la config; real → orígenes. Exportada
- * para el detalle del trámite (bloque 5: a quién saldría un reenvío AHORA), sin duplicar la resolución.
- */
-export async function destinatariosPara(
-  config: ConfigEnvioSoportes,
-  tramiteId: string,
-  prueba: boolean,
-): Promise<DestinatariosResueltos> {
-  if (prueba) return destinatarioUsuarioPrueba(await correoUsuario(config.usuarioPruebaId));
-  const origenes = [...(config.paraOrigenes ?? []), ...(config.ccOrigenes ?? [])];
-  return resolverDestinatarios({
-    paraOrigenes: config.paraOrigenes ?? [],
-    ccOrigenes: config.ccOrigenes ?? [],
-    paraLibres: config.paraLibres ?? [],
-    ccLibres: config.ccLibres ?? [],
-  }, {
-    correoComprador: origenes.includes('comprador') ? await correoCompradorPrincipal(tramiteId) : null,
-    correosCompania: origenes.includes('compania') ? await correosCompania(config.companiaId) : [],
-    correosOrganismos: origenes.includes('organismo')
-      ? await correosOrganismos(config.organismosCodigos ?? [])
-      : [],
-  });
-}
-
 /**
  * ¿Ya hay un envío REAL con esta firma en esta programación? (Bug #15200: idempotencia por config_id).
  * Sin configId (manual) no aplica el re-chequeo de automático.
@@ -125,11 +70,6 @@ async function yaEnviadoReal(tramiteId: string, configId: string | null, firma: 
      LIMIT 1`));
   return Boolean(f);
 }
-
-const soportesDelRegistro = (s: readonly SoporteParaEnviar[]) =>
-  s.map(({ soporteId, tipo, hash, tamanoBytes }) => ({ soporteId, tipo, hash, tamanoBytes }));
-
-type BaseRegistro = Omit<EntradaRegistro, 'resultado' | 'codigo'>;
 
 interface Intento {
   codigo: CodigoResultadoEnvioSoportes;
@@ -188,10 +128,6 @@ export function codigoDeFalloEnvio(
   return 'smtp_error';
 }
 
-type ResultadoMandar =
-  | { ok: true; messageId?: string }
-  | { ok: false; codigo: CodigoResultadoEnvioSoportes; motivo: string };
-
 type ConfigCorreo = Pick<ConfigEnvioSoportes,
   'asuntoPlantilla' | 'companiaId' | 'estado' | 'usuarioPruebaId' | 'paraOrigenes' | 'ccOrigenes' | 'paraLibres' | 'ccLibres' | 'id'>;
 
@@ -235,7 +171,8 @@ async function mandar(entrada: {
     const todos: SoporteParaEnviar[] = [];
     const placas: string[] = [];
     for (const b of bloques) {
-      todos.push(...b.soportes);
+      // Cada adjunto se nombra con la placa de SU trámite.
+      todos.push(...b.soportes.map((x) => ({ ...x, placa: b.tramite.placa })));
       placas.push(b.tramite.placa ?? '');
     }
     abiertos = await abrirAdjuntos(todos, placas[0] ?? entrada.tramite.placa);
@@ -275,21 +212,6 @@ async function mandar(entrada: {
 }
 
 /** Procesa una fila ya tomada. No relanza por desenlaces de dominio: todo queda en outbox/registro. */
-async function destinatariosAlEnviar(
-  fila: FilaOutboxTomada,
-  config: ConfigEnvioSoportes | null,
-  tramiteId: string,
-  prueba: boolean,
-): Promise<DestinatariosResueltos> {
-  if (prueba) {
-    const cfg = config ?? configParaCorreo(null, fila.companiaId);
-    return destinatarioUsuarioPrueba(await correoUsuario(cfg.usuarioPruebaId));
-  }
-  if (fila.destinatariosOverride) return destinatariosDesdeManual(fila.destinatariosOverride);
-  if (!config) return { para: [], cc: [], destinatarios: [] };
-  return destinatariosPara(config, tramiteId, false);
-}
-
 export async function procesarFilaEnvioSoportes(
   fila: FilaOutboxTomada,
   from: string,
@@ -367,128 +289,40 @@ export async function procesarFilaEnvioSoportes(
     return { codigo: 'excede_tope' };
   }
 
-  const dest = await destinatariosAlEnviar(fila, configAbiertaDb, principal.tramiteId, prueba);
+  if (bloques.length > 1) {
+    const codigo = await enviarAgrupado({
+      fila, config: configAbiertaDb, configId: configIdReg, prueba, bloques, horas, ahora,
+      mandar: (suyos, dest) => mandar({
+        from, config: configCorreo, tramite: suyos[0].tramite, soportes: suyos[0].soportes, dest, prueba, ahora,
+        bloques: suyos.map((b) => ({ tramite: b.tramite, soportes: b.soportes })),
+      }),
+    });
+    return { codigo };
+  }
+
+  const resolver = await resolutorDestinatarios(fila, configAbiertaDb, prueba);
+  const dest = await resolver(principal.tramiteId);
+  const registro: BaseRegistro = {
+    tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
+    origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
+    soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
+    solicitadoPor: fila.solicitadoPorId,
+  };
   if (dest.para.length === 0) {
     const codigo = prueba ? 'sin_usuario_prueba' : 'sin_destinatarios';
-    const registro: BaseRegistro = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
-      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
-      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-      solicitadoPor: fila.solicitadoPorId,
-    };
     await aplicarDesenlace(fila, { codigo, registro }, horas, ahora);
     return { codigo };
   }
 
   const r = await mandar({
     from, config: configCorreo, tramite: principal.tramite, soportes: principal.soportes, dest, prueba, ahora,
-    bloques: bloques.map((b) => ({ tramite: b.tramite, soportes: b.soportes })),
   });
-
-  if (bloques.length === 1) {
-    const conDestinatarios = {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
-      origen: fila.origenCola, modo: prueba ? 'prueba' as const : 'real' as const, destinatarios: dest.destinatarios,
-      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-      solicitadoPor: fila.solicitadoPorId,
-    };
-    if (r.ok) {
-      await aplicarDesenlace(fila, { codigo: 'enviado', registro: conDestinatarios, messageId: r.messageId }, horas, ahora);
-      return { codigo: 'enviado' };
-    }
-    await aplicarDesenlace(fila, { codigo: r.codigo, registro: conDestinatarios, motivo: r.motivo }, horas, ahora);
-    return { codigo: r.codigo };
-  }
-
   if (r.ok) {
-    const intento: Intento = {
-      codigo: 'enviado',
-      messageId: r.messageId,
-      registro: {
-        tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
-        origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
-        soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-        solicitadoPor: fila.solicitadoPorId,
-      },
-    };
-    await aplicarDesenlaceMulti(fila, bloques, intento, dest, horas, ahora);
+    await aplicarDesenlace(fila, { codigo: 'enviado', registro, messageId: r.messageId }, horas, ahora);
     return { codigo: 'enviado' };
   }
-  const intento: Intento = {
-    codigo: r.codigo, motivo: r.motivo,
-    registro: {
-      tramiteId: principal.tramiteId, companiaId: fila.companiaId, configId: configIdReg, outboxId: fila.id,
-      origen: fila.origenCola, modo: prueba ? 'prueba' : 'real', destinatarios: dest.destinatarios,
-      soportes: soportesDelRegistro(soportesTodos), firmaSoportes: firma, tamanoTotalBytes: tamano,
-      solicitadoPor: fila.solicitadoPorId,
-    },
-  };
-  await aplicarDesenlaceMulti(fila, bloques, intento, dest, horas, ahora);
+  await aplicarDesenlace(fila, { codigo: r.codigo, registro, motivo: r.motivo }, horas, ahora);
   return { codigo: r.codigo };
-}
-
-/** Cierra la fila y escribe un acta por trámite (agrupado o no). */
-async function aplicarDesenlaceMulti(
-  fila: FilaOutboxTomada,
-  bloques: Array<{ tramiteId: string; soportes: SoporteParaEnviar[] }>,
-  intento: Intento,
-  dest: DestinatariosResueltos,
-  horas: number[],
-  ahora: Date,
-): Promise<void> {
-  const d = desenlaceTrasIntento({ codigo: intento.codigo, intentosActuales: fila.intentos });
-  const cond = sql`${flitoEnvioSoportesOutbox.id} = ${fila.id} AND ${flitoEnvioSoportesOutbox.version} = ${fila.version}`;
-  const base = { tomadoPor: null, tomadoEn: null, ultimoResultado: intento.codigo, updatedAt: ahora };
-
-  const escribirRegistros = async (estado: 'enviado' | 'error' | 'omitido') => {
-    await db.transaction(async (tx) => {
-      for (const b of bloques) {
-        const reg: EntradaRegistro = {
-          tramiteId: b.tramiteId, companiaId: fila.companiaId, configId: intento.registro?.configId ?? null, outboxId: fila.id,
-          origen: fila.origenCola, modo: intento.registro?.modo ?? 'real', destinatarios: dest.destinatarios,
-          soportes: soportesDelRegistro(b.soportes), firmaSoportes: firmaSoportes(b.soportes),
-          tamanoTotalBytes: b.soportes.reduce((a, s) => a + s.tamanoBytes, 0),
-          solicitadoPor: fila.solicitadoPorId,
-          resultado: estado, codigo: intento.codigo, messageId: intento.messageId ?? null, motivo: intento.motivo ?? null,
-        };
-        await escribirRegistro(tx, reg);
-        if (estado === 'enviado' && reg.modo === 'real') await escribirHistorialTramite(tx, reg);
-      }
-    });
-  };
-
-  if (d.accion === 'pendiente_sin_intento') {
-    await db.update(flitoEnvioSoportesOutbox).set(base).where(cond);
-    return;
-  }
-  if (d.accion === 'reintentar') {
-    await db.update(flitoEnvioSoportesOutbox).set({
-      ...base, intentos: d.intentos, ultimoIntentoEn: ahora, proximoIntentoEn: proximoSlotBogota(horas, ahora),
-    }).where(cond);
-    if (intento.registro) await escribirRegistros('error');
-    return;
-  }
-  const estado = d.accion === 'enviado' ? 'enviado' : d.accion === 'error' ? 'error' : 'omitido';
-  const intentos = d.accion === 'enviado' ? Math.min(fila.intentos + 1, 5) : d.accion === 'error' ? d.intentos : fila.intentos;
-  const reconocido = intento.codigo === 'ya_enviado' ? { reconocidoEn: ahora } : {};
-  await db.transaction(async (tx) => {
-    const cerradas = await tx.update(flitoEnvioSoportesOutbox)
-      .set({ ...base, ...reconocido, estado, intentos, ultimoIntentoEn: ahora })
-      .where(cond).returning({ id: flitoEnvioSoportesOutbox.id });
-    if (cerradas.length === 0 || !intento.registro) return;
-    for (const b of bloques) {
-      const reg: EntradaRegistro = {
-        tramiteId: b.tramiteId, companiaId: fila.companiaId, configId: intento.registro.configId, outboxId: fila.id,
-        origen: fila.origenCola, modo: intento.registro.modo, destinatarios: dest.destinatarios,
-        soportes: soportesDelRegistro(b.soportes), firmaSoportes: firmaSoportes(b.soportes),
-        tamanoTotalBytes: b.soportes.reduce((a, s) => a + s.tamanoBytes, 0),
-        solicitadoPor: fila.solicitadoPorId,
-        resultado: estado, codigo: intento.codigo, messageId: intento.messageId ?? null, motivo: intento.motivo ?? null,
-      };
-      await escribirRegistro(tx, reg);
-      if (estado === 'enviado' && reg.modo === 'real') await escribirHistorialTramite(tx, reg);
-    }
-  });
 }
 
 export interface ResultadoDrenaje {
@@ -557,6 +391,15 @@ const modoDeConfig = (config: ConfigEnvioSoportes): 'real' | 'prueba' =>
   (config.estado === 'en_prueba' ? 'prueba' : 'real');
 
 /**
+ * Si la programación solo envía a organismos, el automático ni siquiera toma los trámites de otros organismos: no
+ * tendrían destinatario (Bug #15243).
+ */
+function organismosExclusivos(config: ConfigEnvioSoportes): string[] | undefined {
+  const origenes = [...(config.paraOrigenes ?? []), ...(config.ccOrigenes ?? [])];
+  return origenes.length > 0 && origenes.every((o) => o === 'organismo') ? [...(config.organismosCodigos ?? [])] : undefined;
+}
+
+/**
  * Q2 — disparo al asociar: encola los trámites de la config tocados desde `desde` (soporte alta/asociado/descartado/
  * retirado) que hoy están listos y no tienen ya envío, pendiente o desenlace con esa firma. Misma idempotencia que el
  * slot. `completo = false` si el lote se llenó (el cron no avanza su marca: la siguiente pasada vuelve a mirar).
@@ -569,7 +412,7 @@ export async function encolarIncremental(
 ): Promise<{ encolados: number; completo: boolean }> {
   const candidatos = await listarCandidatos({
     companiaId: config.companiaId, configId: config.id, tipos: tiposDeConfig(config), modo: modoDeConfig(config),
-    elegibleDesde: config.elegibleDesde, desde,
+    elegibleDesde: config.elegibleDesde, desde, organismosExclusivos: organismosExclusivos(config),
   });
   const encolados = await encolarCandidatos(config, candidatos, ahora);
   return { encolados, completo: candidatos.length < LOTE_ENCOLADO_ENVIO_SOPORTES };
@@ -592,7 +435,7 @@ export async function encolarSlot(
   if (!corrida) return null;
   const candidatos = await listarCandidatos({
     companiaId: config.companiaId, configId: config.id, tipos: tiposDeConfig(config), modo: modoDeConfig(config),
-    elegibleDesde: config.elegibleDesde,
+    elegibleDesde: config.elegibleDesde, organismosExclusivos: organismosExclusivos(config),
   });
   const n = await encolarCandidatos(config, candidatos, ahora);
   await db.execute(sql`UPDATE flito_envio_soportes_corridas SET encolados = ${n} WHERE id = ${String(corrida.id)}::uuid`);

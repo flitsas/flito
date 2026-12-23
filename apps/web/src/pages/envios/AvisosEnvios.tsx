@@ -9,6 +9,15 @@ import InlineAlert from '../../components/flit/InlineAlert';
 import { toastError } from '../../components/flit/ToastFlito';
 import { envioSoportesApi } from '../../lib/api';
 
+/** Bug #15243: la programación pide el recibo de impuesto y la compañía autogestiona impuestos. Informa; no bloquea guardar. */
+export function AvisoImpuestoAutogestionado({ vivo }: { vivo?: boolean }) {
+  return (
+    <InlineAlert tono="warn" vivo={vivo} titulo="Esta compañía autogestiona impuestos.">
+      <p className="m-0">Los trámites sin recibo de impuesto en FLITO no se enviarán solos.</p>
+    </InlineAlert>
+  );
+}
+
 export default function AvisosEnvios({ avisos, nombreCompania, puedeReconocer, puedeVerConfig, onVer, onCambio }: {
   avisos: AvisosEnvioSoportesRespuesta | null;
   nombreCompania: (id: number) => string | null;
