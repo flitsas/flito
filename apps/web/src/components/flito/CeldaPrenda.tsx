@@ -1,5 +1,4 @@
-// Épica #15142 — pill $ verde de FLIT 2. Sin prenda: raya, nunca otro ícono.
-const verde = 'text-emerald-700';
+// Épica #15142 — ícono de prenda de FLIT 2 (círculo verde con $ blanco). Sin prenda: raya, nunca otro ícono.
 
 export const PRENDA_FILTRO_OPC = [
   { value: '', label: 'Todos' }, { value: 'si', label: 'Sí' }, { value: 'no', label: 'No' },
@@ -12,9 +11,5 @@ export default function CeldaPrenda({ tienePrenda }: { tienePrenda: boolean | nu
   if (tienePrenda !== true) {
     return <span className="text-[color:var(--color-muted)]">—</span>;
   }
-  return (
-    <span className={`inline-flex font-semibold tabular-nums ${verde}`} title="Con prenda" aria-label="Con prenda">
-      $
-    </span>
-  );
+  return <img src="/kit/tramite-prenda.svg" alt="Con prenda" title="Con prenda" width={24} height={24} className="h-6 w-6" />;
 }
