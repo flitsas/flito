@@ -47,6 +47,29 @@ export interface DocumentoAAnalizar {
   umbral: number;
 }
 
+/** Quién respondió la lectura: Claude o el respaldo local. */
+export type MotorLectura = 'claude' | 'local';
+
+/**
+ * Bug #15217: lo que Comprobantes cambia del motor. Todo es opcional y, sin opciones, la lectura es la de siempre: los
+ * demás módulos (SOAT, impuestos, derechos, drives-secretarias) no las pasan.
+ */
+export interface OpcionesLectura {
+  /** Modelo de la primera pasada; la segunda sigue siendo `ANTHROPIC_MODEL_SONNET`. */
+  modelo?: string;
+  maxTokens?: number;
+  prompt?: string;
+  /** Sustituye a «algún campo de escalación no salió alta». Recibe lo crudo de la primera pasada. */
+  debeEscalar?: (crudo: Record<string, CampoCrudo>) => boolean;
+  /** Reglas del respaldo local en lugar de `camposDesdeTexto`. */
+  lecturaLocal?: (texto: string) => Record<string, CampoCrudo>;
+  /** De dónde sale el texto local, para que quien lee varias veces el documento lo memorice. */
+  textoLocal?: () => Promise<string>;
+  alLeer?: (motor: MotorLectura) => void;
+}
+
+export type OpcionesParticion = Pick<OpcionesLectura, 'modelo' | 'maxTokens'>;
+
 // Categórica → numérica. Los cortes se eligen para que, con el umbral por defecto (0.85), solo
 // 'alta' pase: es la traducción exacta de "alta→confiable, media/baja/null→revisión" (§8.2) sin
 // cambiar el tipo compartido CampoExtraido.
@@ -156,16 +179,26 @@ function enContextoDocumento<T>(proceso: ProcesoIaFlito, doc: Pick<DocumentoAAna
   return conContextoIa({ ...procesoIa(proceso), promptCodigo: proceso, placa }, fn);
 }
 
+/** Texto de la respuesta: los modelos con razonamiento anteponen un bloque `thinking`, así que el texto no siempre es el primero. */
+function textoDeRespuesta(data: unknown): string {
+  const bloques = (data as { content?: Array<{ type?: string; text?: string }> } | null)?.content ?? [];
+  return bloques.filter((b) => (b.type ?? 'text') === 'text').map((b) => b.text ?? '').join('');
+}
+
+const MAX_TOKENS_PASADA = 1500;
+const MAX_TOKENS_PARTICION = 2000;
+
 /** Una pasada contra un modelo. Devuelve el mapa crudo campo→{valor,confianza} o null si no parseó. */
 export async function pasada(
   doc: DocumentoAAnalizar,
   modelo: string,
   prompt: string,
   systemExtra: string,
+  maxTokens: number = MAX_TOKENS_PASADA,
 ): Promise<Record<string, CampoCrudo> | null> {
   const payload = {
     model: modelo,
-    max_tokens: 1500,
+    max_tokens: maxTokens,
     system: SISTEMA_OCR + (systemExtra ? `\n\n${systemExtra}` : ''),
     messages: [{ role: 'user', content: [bloqueDocumento(doc), { type: 'text', text: prompt }] }],
   };
@@ -175,7 +208,7 @@ export async function pasada(
   const res = await conContextoIa(archivo, () => anthropicMessages(payload, 'ocr'));
   if (!res.ok) throw new OcrNoDisponibleError(res.status, res.message);
 
-  const text = (res.data as { content?: Array<{ text?: string }> })?.content?.[0]?.text ?? '';
+  const text = textoDeRespuesta(res.data);
   const parsed = parseJSONLoose(text);
   if (!parsed) {
     log.warn({ modelo }, 'OCR: respuesta no parseable como JSON');
@@ -198,26 +231,52 @@ export async function pasada(
  * Lanza `OcrNoDisponibleError` como las demás pasadas; el que parte decide si eso es una caída
  * (lo es) o un error (no lo es).
  */
-export async function particionConsolidado(doc: Omit<DocumentoAAnalizar, 'umbral'>): Promise<Record<string, unknown> | null> {
-  return enContextoDocumento('particion_consolidado', doc, () => particionConsolidadoEnContexto(doc));
+export async function particionConsolidado(
+  doc: Omit<DocumentoAAnalizar, 'umbral'>, opciones: OpcionesParticion = {},
+): Promise<Record<string, unknown> | null> {
+  return enContextoDocumento('particion_consolidado', doc, () => particionConsolidadoEnContexto(doc, opciones));
 }
 
-async function particionConsolidadoEnContexto(doc: Omit<DocumentoAAnalizar, 'umbral'>): Promise<Record<string, unknown> | null> {
+async function particionConsolidadoEnContexto(doc: Omit<DocumentoAAnalizar, 'umbral'>, opciones: OpcionesParticion): Promise<Record<string, unknown> | null> {
   const payload = {
-    model: env.ANTHROPIC_MODEL_HAIKU,
-    max_tokens: 2000,
+    model: opciones.modelo ?? env.ANTHROPIC_MODEL_HAIKU,
+    max_tokens: opciones.maxTokens ?? MAX_TOKENS_PARTICION,
     system: SISTEMA_OCR,
     messages: [{ role: 'user', content: [bloqueDocumento({ ...doc, umbral: 0 }), { type: 'text', text: PROMPT_PARTICION_CONSOLIDADO }] }],
   };
   const res = await conContextoIa({ archivo: archivoIa(doc) }, () => anthropicMessages(payload, 'ocr'));
   if (!res.ok) throw new OcrNoDisponibleError(res.status, res.message);
-  const text = (res.data as { content?: Array<{ text?: string }> })?.content?.[0]?.text ?? '';
+  const text = textoDeRespuesta(res.data);
   const parsed = parseJSONLoose(text);
   if (!parsed) {
     log.warn('OCR: partición de consolidado no parseable como JSON');
     anotarConsumoIa(res.consumoId, { resultado: 'respuesta_invalida', errorCodigo: 'json_no_parseable' });
   }
   return parsed;
+}
+
+/** Contrato `ia-consumo` v1: la lectura local también deja su fila (proveedor `tesseract`, 0 tokens, costo NULL). */
+async function textoConConsumo(
+  obtener: () => Promise<string>, motivo: 'sin_api_key' | 'anthropic_fallo' | 'segunda_opinion',
+): Promise<string> {
+  const inicio = new Date();
+  try {
+    const texto = await obtener();
+    registrarConsumoIa({ proveedor: 'tesseract', inicio, fin: new Date(), resultado: 'exito', metadatos: { motivo, caracteres: texto.length } });
+    return texto;
+  } catch (e) {
+    registrarConsumoIa({
+      proveedor: 'tesseract', inicio, fin: new Date(), resultado: 'error_proveedor',
+      errorCodigo: (e as Error)?.name ?? 'Error', metadatos: { motivo },
+    });
+    throw e;
+  }
+}
+
+/** Bug #15217: el texto local de un comprobante que Claude SÍ leyó, para contrastar las dos lecturas. */
+export async function textoSegundaOpinion(doc: Omit<DocumentoAAnalizar, 'umbral'>, obtener: () => Promise<string>): Promise<string> {
+  return enContextoDocumento('ocr_comprobante_universal', doc,
+    () => conContextoIa({ archivo: archivoIa(doc) }, () => textoConConsumo(obtener, 'segunda_opinion')));
 }
 
 /**
@@ -231,26 +290,18 @@ async function extraerLocal(
   normalizadores: Record<string, (v: string) => string | null>,
   motivo: 'sin_api_key' | 'anthropic_fallo',
   camposSinLecturaLocal: readonly string[],
+  opciones: OpcionesLectura,
 ): Promise<Record<string, CampoExtraido>> {
-  // Contrato `ia-consumo` v1: el respaldo local también deja su fila (proveedor `tesseract`, 0 tokens, costo NULL).
-  const inicio = new Date();
-  let texto: string;
-  try {
-    texto = await textoDocumento(doc);
-  } catch (e) {
-    registrarConsumoIa({
-      proveedor: 'tesseract', inicio, fin: new Date(), resultado: 'error_proveedor',
-      errorCodigo: (e as Error)?.name ?? 'Error', metadatos: { motivo },
-    });
-    throw e;
-  }
-  registrarConsumoIa({ proveedor: 'tesseract', inicio, fin: new Date(), resultado: 'exito', metadatos: { motivo, caracteres: texto.length } });
-  const crudoLocal = camposDesdeTexto(texto, campos.filter((c) => !camposSinLecturaLocal.includes(c))) ?? {};
+  const texto = await textoConConsumo(opciones.textoLocal ?? (() => textoDocumento(doc)), motivo);
+  const crudoLocal = (opciones.lecturaLocal
+    ? opciones.lecturaLocal(texto)
+    : camposDesdeTexto(texto, campos.filter((c) => !camposSinLecturaLocal.includes(c)))) ?? {};
   const salidaLocal: Record<string, CampoExtraido> = {};
   for (const campo of campos) {
     salidaLocal[campo] = aCampoExtraido(crudoLocal[campo] ?? { valor: null, confianza: null }, doc.umbral, normalizadores[campo]);
   }
   log.info({ motivo, campos: campos.length, chars: texto.length }, 'OCR local (fallback)');
+  opciones.alLeer?.('local');
   return salidaLocal;
 }
 
@@ -272,9 +323,10 @@ async function extraer(
   camposEscalacion: readonly string[],
   normalizadores: Record<string, (v: string) => string | null>,
   camposSinLecturaLocal: readonly string[] = [],
+  opciones: OpcionesLectura = {},
 ): Promise<Record<string, CampoExtraido>> {
   return enContextoDocumento(proceso, doc, () => conContextoIa({ archivo: archivoIa(doc) },
-    () => extraerEnContexto(doc, prompt, campos, camposEscalacion, normalizadores, camposSinLecturaLocal)));
+    () => extraerEnContexto(doc, opciones.prompt ?? prompt, campos, camposEscalacion, normalizadores, camposSinLecturaLocal, opciones)));
 }
 
 async function extraerEnContexto(
@@ -284,27 +336,32 @@ async function extraerEnContexto(
   camposEscalacion: readonly string[],
   normalizadores: Record<string, (v: string) => string | null>,
   camposSinLecturaLocal: readonly string[],
+  opciones: OpcionesLectura,
 ): Promise<Record<string, CampoExtraido>> {
   if (!env.ANTHROPIC_API_KEY) {
-    return extraerLocal(doc, campos, normalizadores, 'sin_api_key', camposSinLecturaLocal);
+    return extraerLocal(doc, campos, normalizadores, 'sin_api_key', camposSinLecturaLocal, opciones);
   }
 
   let crudo: Record<string, CampoCrudo>;
   try {
-    const p1 = await pasada(doc, env.ANTHROPIC_MODEL_HAIKU, prompt, '');
+    const p1 = await pasada(doc, opciones.modelo ?? env.ANTHROPIC_MODEL_HAIKU, prompt, '', opciones.maxTokens);
     crudo = p1 ?? {};
   } catch (e) {
     if (!(e instanceof OcrNoDisponibleError)) throw e;
     // Sin PII del documento: solo status/mensaje del upstream.
     log.warn({ status: e.status, err: e.message }, 'OCR: Anthropic no disponible; se usa fallback local');
-    return extraerLocal(doc, campos, normalizadores, 'anthropic_fallo', camposSinLecturaLocal);
+    return extraerLocal(doc, campos, normalizadores, 'anthropic_fallo', camposSinLecturaLocal, opciones);
   }
 
-  const necesitaEscalar = camposEscalacion.some((c) => crudo[c]?.confianza !== 'alta');
+  opciones.alLeer?.('claude');
+
+  const necesitaEscalar = opciones.debeEscalar
+    ? opciones.debeEscalar(crudo)
+    : camposEscalacion.some((c) => crudo[c]?.confianza !== 'alta');
   if (necesitaEscalar) {
     const extra = 'La lectura previa con un modelo rápido dejó campos dudosos. Verifica cada campo con máximo rigor citando la zona del documento que lo soporta. Si aun así no puedes leer un campo, valor=null y confianza=null.';
     try {
-      const p2 = await conContextoIa({ pasada: 2 }, () => pasada(doc, env.ANTHROPIC_MODEL_SONNET, prompt, extra));
+      const p2 = await conContextoIa({ pasada: 2 }, () => pasada(doc, env.ANTHROPIC_MODEL_SONNET, prompt, extra, opciones.maxTokens));
       if (p2) crudo = fusionar(crudo, p2, campos);
     } catch (e) {
       // Sonnet caído no invalida la primera pasada: seguimos con Haiku (mejor que nada). Un fallo
@@ -411,7 +468,7 @@ const idFlitN = textoExactoN;
 // ─────────────────────────── Extractores públicos ────────────────────────────
 
 /** Factura/póliza de SOAT. Vigencia y expedición se extraen pero NO se exigen (D-7). */
-export async function extraerFacturaSoat(doc: DocumentoAAnalizar): Promise<ExtraccionSoat> {
+export async function extraerFacturaSoat(doc: DocumentoAAnalizar, opciones: OpcionesLectura = {}): Promise<ExtraccionSoat> {
   const campos = [
     CampoSoat.PLACA, CampoSoat.VIN, CampoSoat.NUMERO_POLIZA, CampoSoat.VALOR_TOTAL,
     CampoSoat.ASEGURADORA, CampoSoat.FECHA_EXPEDICION, CampoSoat.VIGENCIA_DESDE, CampoSoat.VIGENCIA_HASTA,
@@ -423,7 +480,7 @@ export async function extraerFacturaSoat(doc: DocumentoAAnalizar): Promise<Extra
     [CampoSoat.VALOR_TOTAL]: normalizarPesos, [CampoSoat.ASEGURADORA]: trimN,
     [CampoSoat.FECHA_EXPEDICION]: normalizarFecha, [CampoSoat.VIGENCIA_DESDE]: normalizarFecha,
     [CampoSoat.VIGENCIA_HASTA]: normalizarFecha,
-  });
+  }, [], opciones);
   return r as ExtraccionSoat;
 }
 
@@ -434,7 +491,7 @@ export async function extraerFacturaSoat(doc: DocumentoAAnalizar): Promise<Extra
  * → null con confianza 0). No entra en `escalacion`: el sello es un veto y ante la duda se respeta
  * la fase declarada, así que una lectura floja no justifica la segunda pasada por archivo.
  */
-export async function extraerReciboImpuesto(doc: DocumentoAAnalizar): Promise<ExtraccionImpuesto> {
+export async function extraerReciboImpuesto(doc: DocumentoAAnalizar, opciones: OpcionesLectura = {}): Promise<ExtraccionImpuesto> {
   const campos = [
     CampoImpuesto.PLACA, CampoImpuesto.VALOR_TOTAL, CampoImpuesto.NUMERO_RECIBO,
     CampoImpuesto.FECHA_PAGO, CampoImpuesto.ANIO_GRAVABLE, CampoImpuesto.SELLO_PAGADO,
@@ -444,7 +501,7 @@ export async function extraerReciboImpuesto(doc: DocumentoAAnalizar): Promise<Ex
     [CampoImpuesto.PLACA]: placaN, [CampoImpuesto.VALOR_TOTAL]: normalizarPesos,
     [CampoImpuesto.NUMERO_RECIBO]: textoExactoN, [CampoImpuesto.FECHA_PAGO]: normalizarFecha,
     [CampoImpuesto.ANIO_GRAVABLE]: anioN, [CampoImpuesto.SELLO_PAGADO]: booleanoN,
-  });
+  }, [], opciones);
   return r as ExtraccionImpuesto;
 }
 
@@ -454,13 +511,13 @@ export async function extraerReciboImpuesto(doc: DocumentoAAnalizar): Promise<Ex
  * (un subconjunto) para que conciliar/revisión/pantalla funcionen sin tipo nuevo. Solo valorTotal
  * escala y bloquea el avance a pagado.
  */
-export async function extraerReciboCaja(doc: DocumentoAAnalizar): Promise<ExtraccionImpuesto> {
+export async function extraerReciboCaja(doc: DocumentoAAnalizar, opciones: OpcionesLectura = {}): Promise<ExtraccionImpuesto> {
   const campos = [CampoImpuesto.VALOR_TOTAL, CampoImpuesto.FECHA_PAGO, CampoImpuesto.NUMERO_RECIBO] as const;
   const escalacion = [CampoImpuesto.VALOR_TOTAL];
   const r = await extraer('ocr_recibo_caja', doc, PROMPT_RECIBO_CAJA, campos, escalacion, {
     [CampoImpuesto.VALOR_TOTAL]: normalizarPesos, [CampoImpuesto.FECHA_PAGO]: normalizarFecha,
     [CampoImpuesto.NUMERO_RECIBO]: textoExactoN,
-  });
+  }, [], opciones);
   return r as ExtraccionImpuesto;
 }
 
@@ -475,6 +532,7 @@ export async function extraerReciboCaja(doc: DocumentoAAnalizar): Promise<Extrac
 export async function extraerDerechoTramite(
   doc: DocumentoAAnalizar,
   promptHint?: string | null,
+  opciones: OpcionesLectura = {},
 ): Promise<ExtraccionDerechoTramite> {
   const campos = [
     CampoDerechoTramite.PLACA, CampoDerechoTramite.VALOR_TOTAL, CampoDerechoTramite.FECHA_PAGO,
@@ -494,7 +552,7 @@ export async function extraerDerechoTramite(
     [CampoDerechoTramite.ORGANISMO]: textoExactoN,
     [CampoDerechoTramite.TIPO_TRAMITE]: textoExactoN,
     [CampoDerechoTramite.CLASE]: textoExactoN,
-  });
+  }, [], opciones);
   return r as ExtraccionDerechoTramite;
 }
 
@@ -624,7 +682,7 @@ export async function extraerVehiculoFacturaVenta(doc: DocumentoAAnalizar): Prom
  * escalan: se muestran, no deciden. Solo los diez campos del catálogo salen; cualquier otra clave que
  * devuelva el modelo (un nombre, una cédula) se descarta aquí y no llega a persistirse.
  */
-export async function extraerComprobanteUniversal(doc: DocumentoAAnalizar): Promise<ExtraccionComprobante> {
+export async function extraerComprobanteUniversal(doc: DocumentoAAnalizar, opciones: OpcionesLectura = {}): Promise<ExtraccionComprobante> {
   const campos = Object.values(CampoComprobante);
   const escalacion = [
     CampoComprobante.TIPO_DOCUMENTO, CampoComprobante.ES_COMPROBANTE_PAGO, CampoComprobante.CONCEPTO,
@@ -642,7 +700,7 @@ export async function extraerComprobanteUniversal(doc: DocumentoAAnalizar): Prom
     [CampoComprobante.NUMERO_DOCUMENTO]: textoExactoN,
     // Cota de `flito_comprobantes.emisor` (varchar(150)); lo que no cabe se descarta, no se trunca.
     [CampoComprobante.EMISOR]: textoTitularN(150),
-  });
+  }, [], opciones);
   return r as ExtraccionComprobante;
 }
 

@@ -22,6 +22,7 @@ import { startAnthropicHealthCron, stopAnthropicHealthCron } from './modules/ai/
 import { startPortalReminderCron, stopPortalReminderCron } from './modules/tramites/portal-reminder.cron.js';
 import { startValidacionStaleCron, stopValidacionStaleCron } from './modules/tramites/validacion-stale.cron.js';
 import { startImpuestosAnalisisCron, stopImpuestosAnalisisCron } from './modules/flito-impuestos/flito-impuestos-analisis.cron.js';
+import { startComprobantesReintentoCron, stopComprobantesReintentoCron } from './modules/flito-comprobantes/flito-comprobantes-reintento.cron.js';
 import { startBolsasDocumentosOcrCron, stopBolsasDocumentosOcrCron } from './modules/flito-bolsas-documentos/flito-bolsas-documentos-ocr.cron.js';
 import { startBolsasDocumentosPurgaCron, stopBolsasDocumentosPurgaCron } from './modules/flito-bolsas-documentos/flito-bolsas-documentos-purga.cron.js';
 import { startImpuestosEnvioFlit2Cron, stopImpuestosEnvioFlit2Cron } from './modules/flito-impuestos/flito-impuestos-envio-flit2.cron.js';
@@ -120,6 +121,8 @@ const server = app.listen(env.PORT, () => {
     startValidacionStaleCron();
     startImpuestosAnalisisCron();
     startBolsasDocumentosOcrCron();
+    // Bug #15217: comprobantes a la espera de su trámite (noop si COMPROBANTES_REINTENTO_CRON_ENABLED!=1).
+    startComprobantesReintentoCron();
     startBolsasDocumentosPurgaCron();
     // HU #13268: envío del comprobante de pago a FLIT 2 (no toma nada con FLIT2_ADJUNTOS_ENVIO_HABILITADO apagada).
     startImpuestosEnvioFlit2Cron();
@@ -232,6 +235,7 @@ function shutdown(signal: string) {
   stopValidacionStaleCron();
   stopImpuestosAnalisisCron();
   stopBolsasDocumentosOcrCron();
+  stopComprobantesReintentoCron();
   stopBolsasDocumentosPurgaCron();
   stopImpuestosEnvioFlit2Cron();
   stopImpuestosEnvioFlit1Cron();

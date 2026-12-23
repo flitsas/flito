@@ -3,6 +3,7 @@
 // mockeado, sin red ni API key. Cubre AC1 (forma, normalización, catálogo cerrado, escalación),
 // AC2 (sin datos de persona) y AC6 (regresión de `SISTEMA_OCR` y de `ConceptoBolsa`).
 
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   CampoComprobante, CAMPOS_COMPROBANTE, ConceptoBolsa, ConceptoCosto, CONCEPTO_BOLSA_LABEL, CONCEPTO_COSTO_LABEL,
@@ -23,7 +24,7 @@ vi.mock('../../src/modules/flito-ocr/flito-ocr-local.js', () => ({
 }));
 
 const { extraerComprobanteUniversal } = await import('../../src/modules/flito-ocr/flito-ocr.service.js');
-const { PROMPT_COMPROBANTE_UNIVERSAL, PROMPT_PARTICION_CONSOLIDADO, SISTEMA_OCR } = await import('../../src/modules/flito-ocr/flito-ocr.prompts.js');
+const { PROMPT_COMPROBANTE_UNIVERSAL, PROMPT_COMPROBANTE_UNIVERSAL_V2, PROMPT_PARTICION_CONSOLIDADO, SISTEMA_OCR } = await import('../../src/modules/flito-ocr/flito-ocr.prompts.js');
 const { env } = await import('../../src/config/env.js');
 
 if (!env.ANTHROPIC_API_KEY) {
@@ -266,5 +267,76 @@ describe('AC6 — SISTEMA_OCR ampliado sin tocar las reglas; ConceptoBolsa intac
     for (const concepto of Object.values(ConceptoCosto)) {
       expect(CONCEPTO_COSTO_LABEL[concepto]).toBe(CONCEPTO_BOLSA_LABEL[concepto]);
     }
+  });
+});
+
+// ─────────────────────────── Bug #15217 — bloques de la respuesta y opciones ─────────────────────
+
+describe('Bug #15217 — la respuesta puede traer bloques que no son texto', () => {
+  it('[thinking, text] se lee; un JSON partido en dos bloques de texto también', async () => {
+    const json = JSON.stringify(TODO_ALTA);
+    anthropicMock
+      .mockResolvedValueOnce({ ok: true, data: { content: [{ type: 'thinking', thinking: '{"placa": "no es esto"}' }, { type: 'text', text: json }] } })
+      .mockResolvedValueOnce({ ok: true, data: { content: [{ type: 'text', text: json.slice(0, 40) }, { type: 'text', text: json.slice(40) }] } });
+
+    for (let i = 0; i < 2; i += 1) {
+      const r = await extraerComprobanteUniversal(doc());
+      expect(r[CampoComprobante.PLACA]).toEqual({ valor: 'ABC123', confianza: 0.95, confiable: true });
+    }
+    expect(textoDocumentoMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Bug #15217 — sin opciones nada cambia para los demás módulos', () => {
+  it('mismo modelo, tope de 1500 y prompt byte a byte igual al anterior', async () => {
+    anthropicMock.mockResolvedValueOnce(respuesta(TODO_ALTA));
+    await extraerComprobanteUniversal(doc());
+    expect(payloadDe(0)).toMatchObject({ model: env.ANTHROPIC_MODEL_HAIKU, max_tokens: 1500 });
+    expect(createHash('sha256').update(promptDeLlamada(0)).digest('hex')).toBe('0c467f862ca2a0d2e963a15ee610f3b3ef813154619e9ac8f135877ed3b79d34');
+  });
+
+  it('un VIN ausente sigue escalando, y con Claude caído lee `camposDesdeTexto`', async () => {
+    anthropicMock.mockResolvedValue(respuesta({ ...TODO_ALTA, vin: c(null, null) }));
+    await extraerComprobanteUniversal(doc());
+    expect(anthropicMock).toHaveBeenCalledTimes(2);
+
+    anthropicMock.mockResolvedValue({ ok: false, status: 503, message: 'caído' });
+    textoDocumentoMock.mockResolvedValueOnce('texto');
+    camposDesdeTextoMock.mockReturnValueOnce({ placa: c('XYZ987') });
+    const r = await extraerComprobanteUniversal(doc());
+    expect(camposDesdeTextoMock).toHaveBeenCalledWith('texto', expect.any(Array));
+    expect(r[CampoComprobante.PLACA]!.valor).toBe('XYZ987');
+  });
+});
+
+describe('Bug #15217 — con opciones', () => {
+  it('modelo, tope y prompt propios en la primera pasada; `debeEscalar` decide y la segunda sigue siendo Sonnet; `alLeer` dice claude', async () => {
+    anthropicMock.mockResolvedValue(respuesta({ ...TODO_ALTA, vin: c(null, null) }));
+    const alLeer = vi.fn();
+    const comunes = { modelo: 'modelo-propio', maxTokens: 4000, prompt: PROMPT_COMPROBANTE_UNIVERSAL_V2, alLeer };
+
+    await extraerComprobanteUniversal(doc(), { ...comunes, debeEscalar: () => false });
+    expect(anthropicMock).toHaveBeenCalledTimes(1);
+    expect(payloadDe(0)).toMatchObject({ model: 'modelo-propio', max_tokens: 4000 });
+    expect(promptDeLlamada(0)).toBe(PROMPT_COMPROBANTE_UNIVERSAL_V2);
+    expect(PROMPT_COMPROBANTE_UNIVERSAL_V2).not.toBe(PROMPT_COMPROBANTE_UNIVERSAL);
+
+    await extraerComprobanteUniversal(doc(), { ...comunes, debeEscalar: () => true });
+    expect(anthropicMock).toHaveBeenCalledTimes(3);
+    expect(payloadDe(2).model).toBe(env.ANTHROPIC_MODEL_SONNET);
+    expect(promptDeLlamada(2)).toBe(PROMPT_COMPROBANTE_UNIVERSAL_V2);
+    expect(alLeer.mock.calls).toEqual([['claude'], ['claude']]);
+  });
+
+  it('Claude caído: usa `textoLocal` y `lecturaLocal` en vez de las reglas comunes, y `alLeer` dice local', async () => {
+    anthropicMock.mockResolvedValue({ ok: false, status: 503, message: 'caído' });
+    const alLeer = vi.fn();
+    const lecturaLocal = vi.fn().mockReturnValue({ placa: c('XYZ987') });
+    const r = await extraerComprobanteUniversal(doc(), { textoLocal: async () => 'memorizado', lecturaLocal, alLeer });
+    expect(lecturaLocal).toHaveBeenCalledWith('memorizado');
+    expect(textoDocumentoMock).not.toHaveBeenCalled();
+    expect(camposDesdeTextoMock).not.toHaveBeenCalled();
+    expect(r[CampoComprobante.PLACA]).toEqual({ valor: 'XYZ987', confianza: 0.95, confiable: true });
+    expect(alLeer.mock.calls).toEqual([['local']]);
   });
 });

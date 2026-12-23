@@ -24,6 +24,7 @@ import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import {
   clients, flitoComprobantes, flitoDerechosTramite, flitoImpuestos, flitoLiquidaciones, flitoSoat, flitoTramites, vehicles,
 } from '../../db/schema.js';
+import { organismoAutogestionaSql } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 
 /** Tope del buscador manual (`POST /tramites/buscar`): más de 20 no es «buscar», es listar. */
 export const MAX_CANDIDATOS_BUSQUEDA = 20;
@@ -84,6 +85,12 @@ export function condicionBusqueda(buscar: string): SQL {
   )!;
 }
 
+/** La coincidencia exacta va antes: con el tope, `FLIT-2048` podía quedar tapado por los `FLIT-20481…` más recientes. */
+export function ordenBusqueda(buscar: string): SQL {
+  const texto = normalizar(buscar);
+  return sql`coalesce(UPPER(${flitoTramites.idFlit}) = ${texto} or UPPER(REPLACE(${vehicles.plate}, '-', '')) = ${normalizarPlaca(buscar)} or UPPER(${vehicles.vin}) = ${texto}, false) desc`;
+}
+
 // ─────────────────────────── La consulta ─────────────────────────────────────
 
 /** `EXISTS` de un comprobante APLICADO como pago de ese concepto sobre el trámite (→ `ya_documentado`). */
@@ -108,6 +115,9 @@ export const PROYECCION_CANDIDATO = {
   soatId: flitoTramites.soatId,
   soatEstado: flitoSoat.estado,
   impuestoEstado: flitoImpuestos.estado,
+  impuestosAutogestionable: clients.impuestosAutogestionable,
+  organismoCodigo: flitoTramites.organismoCodigo,
+  organismoAutogestiona: organismoAutogestionaSql(flitoTramites.organismoCodigo),
   derechoId: flitoDerechosTramite.id,
   liquidacionId: flitoLiquidaciones.id,
   docTramiteDigital: documentado(ConceptoCosto.TRAMITE_DIGITAL),
@@ -127,6 +137,11 @@ export interface FilaCandidato {
   soatId: string | null;
   soatEstado: string | null;
   impuestoEstado: string | null;
+  /** `null` = el trámite no tiene compañía (la columna es NOT NULL). */
+  impuestosAutogestionable: boolean | null;
+  organismoCodigo: string | null;
+  /** Con `organismoCodigo` NULL también es false. */
+  organismoAutogestiona: boolean;
   derechoId: string | null;
   liquidacionId: string | null;
   docTramiteDigital: boolean | null;
@@ -147,12 +162,20 @@ function consultaCandidatos() {
 
 // ─────────────────────────── admite por concepto ─────────────────────────────
 
-/** SOAT e impuesto comparten regla: `solicitado` admite, `pagado` ya está, sin registro no se gestiona aquí, otro estado no permite. */
-function admiteSolicitado(estado: string | null | undefined, existe: boolean): AdmisionConcepto {
-  if (!existe) return 'no_gestionado';
+/** SOAT e impuesto con registro comparten regla: `solicitado` admite, `pagado` ya está, otro estado no permite. */
+function admiteSolicitado(estado: string | null | undefined): AdmisionConcepto {
   if (estado === 'solicitado') return 'admite';
   if (estado === 'pagado') return 'ya_pagado';
   return 'estado_no_permitido';
+}
+
+/**
+ * Bug #15217: impuesto sin registro. La misma regla que `altaImpuestoSinFila` (duenos): al aplicar se da de alta si hay
+ * compañía y organismo y uno de los dos autogestiona; si FLITO lo gestiona, o falta alguno, el pago se rechaza.
+ */
+function impuestoSinRegistro(f: FilaCandidato): AdmisionConcepto {
+  if (f.impuestosAutogestionable == null || !f.organismoCodigo) return 'sin_registro';
+  return f.impuestosAutogestionable || f.organismoAutogestiona ? 'no_gestionado' : 'sin_registro';
 }
 
 /** Honorarios: sellado → `liquidado`; ya hay un pago aplicado del concepto → `ya_documentado`; si no, admite. */
@@ -163,7 +186,8 @@ function admiteHonorario(liquidado: boolean, documentado: boolean): AdmisionConc
 }
 
 /**
- * `admite[concepto]` de un candidato (AC3). Derecho: trámite `aprobado` sin derecho registrado admite;
+ * `admite[concepto]` de un candidato (AC3). Sin registro, el SOAT no se gestiona aquí y el impuesto depende de si se
+ * puede dar de alta. Derecho: trámite `aprobado` sin derecho registrado admite;
  * con derecho ya está pagado; no aprobado no permite. La logística autogestionada NO se calcula aquí:
  * sería informativa (no bloquea aplicar, cierre (e)) y exigiría mirar `logistica_autogestionable`, que
  * AC2 deja fuera del SQL (D8).
@@ -171,10 +195,12 @@ function admiteHonorario(liquidado: boolean, documentado: boolean): AdmisionConc
 export function admiteDe(f: FilaCandidato): Record<ConceptoCosto, AdmisionConcepto> {
   const liquidado = f.liquidacionId !== null && f.liquidacionId !== undefined;
   const aprobado = (f.flitEstado ?? '').toLowerCase() === 'aprobado';
+  const haySoat = f.soatId !== null && f.soatId !== undefined;
+  const hayImpuesto = f.impuestoEstado !== null && f.impuestoEstado !== undefined;
   const hayDerecho = f.derechoId !== null && f.derechoId !== undefined;
   return {
-    soat: admiteSolicitado(f.soatEstado, f.soatId !== null && f.soatId !== undefined),
-    impuesto: admiteSolicitado(f.impuestoEstado, f.impuestoEstado !== null && f.impuestoEstado !== undefined),
+    soat: haySoat ? admiteSolicitado(f.soatEstado) : 'no_gestionado',
+    impuesto: hayImpuesto ? admiteSolicitado(f.impuestoEstado) : impuestoSinRegistro(f),
     derecho: hayDerecho ? 'ya_pagado' : aprobado ? 'admite' : 'estado_no_permitido',
     tramite_digital: admiteHonorario(liquidado, f.docTramiteDigital === true),
     logistica: admiteHonorario(liquidado, f.docLogistica === true),
@@ -226,10 +252,47 @@ export async function candidatosPorLlave(llaves: LlavesLeidas): Promise<Hallazgo
   return { candidatos: [], cruce: null, hayLlave };
 }
 
-/** El buscador manual (`POST /tramites/buscar`): la misma forma y el mismo `admite`, tope 20, más recientes primero. */
+/** Los trámites vivos de MUCHAS llaves en una sola consulta, más recientes primero. Un parámetro por tipo de llave, sean 1 o 25.000. */
+export async function candidatosDeLlaves(l: { idFlits?: readonly string[]; vins?: readonly string[]; placas?: readonly string[] }): Promise<CandidatoTramiteDto[]> {
+  const en = (columna: SQL, valores: readonly string[] | undefined): SQL[] =>
+    (valores?.length ? [sql`${columna} = any(${sql.param([...new Set(valores)])}::text[])`] : []);
+  const llaves = [
+    ...en(sql`UPPER(${flitoTramites.idFlit})`, l.idFlits?.map(normalizar)),
+    ...en(sql`UPPER(${vehicles.vin})`, l.vins?.map(normalizar)),
+    ...en(sql`UPPER(REPLACE(${vehicles.plate}, '-', ''))`, l.placas?.map(normalizarPlaca)),
+  ];
+  if (llaves.length === 0) return [];
+  const filas = await consultaCandidatos().where(and(or(...llaves), TRAMITE_VIVO())).orderBy(desc(flitoTramites.createdAt), desc(flitoTramites.id));
+  return (filas as FilaCandidato[]).map(aCandidato);
+}
+
+/** `candidatosPorLlave` sobre lo que ya trajo `candidatosDeLlaves`: la misma prioridad, sin consultar por cada comprobante. */
+export function repartirPorLlave(todos: readonly CandidatoTramiteDto[]): (llaves: LlavesLeidas) => CandidatoTramiteDto[] {
+  const indice = new Map<string, CandidatoTramiteDto[]>();
+  const clave = (tipo: CrucePorLlave, v: string): string => `${tipo} ${tipo === CruceComprobante.PLACA ? normalizarPlaca(v) : normalizar(v)}`;
+  for (const c of todos) {
+    for (const tipo of PRIORIDAD) {
+      const v = c[tipo === CruceComprobante.ID_FLIT ? 'idFlit' : tipo];
+      if (!v) continue;
+      const k = clave(tipo, v);
+      const previos = indice.get(k);
+      if (previos) previos.push(c); else indice.set(k, [c]);
+    }
+  }
+  return (llaves) => {
+    for (const tipo of PRIORIDAD) {
+      const v = valorDe(llaves, tipo);
+      const alcanzados = v?.trim() ? indice.get(clave(tipo, v)) : undefined;
+      if (alcanzados) return alcanzados;
+    }
+    return [];
+  };
+}
+
+/** El buscador manual (`POST /tramites/buscar`): la misma forma y el mismo `admite`, tope 20, la exacta y luego los más recientes. */
 export async function candidatosPorTexto(buscar: string): Promise<CandidatoTramiteDto[]> {
   const filas = await consultaCandidatos().where(and(condicionBusqueda(buscar), TRAMITE_VIVO()))
-    .orderBy(desc(flitoTramites.createdAt), desc(flitoTramites.id)).limit(MAX_CANDIDATOS_BUSQUEDA);
+    .orderBy(ordenBusqueda(buscar), desc(flitoTramites.createdAt), desc(flitoTramites.id)).limit(MAX_CANDIDATOS_BUSQUEDA);
   return (filas as FilaCandidato[]).slice(0, MAX_CANDIDATOS_BUSQUEDA).map(aCandidato);
 }
 

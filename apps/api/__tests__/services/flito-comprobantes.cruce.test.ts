@@ -77,6 +77,7 @@ const campo = (valor: string | null, confianza: number) => ({ valor, confianza, 
 const fila = (over: Record<string, unknown> = {}) => ({
   tramiteId: T1, idFlit: 'FLIT-ABC001', placa: 'ABC123', vin: '1HGCM82633A004352', tipoTramite: 'MATRICULA', empresa: 'Acme S.A.S.', flitEstado: 'Aprobado',
   soatId: 'soat-1', soatEstado: 'solicitado', impuestoEstado: 'solicitado', derechoId: null, liquidacionId: null,
+  impuestosAutogestionable: false, organismoCodigo: '11001', organismoAutogestiona: false,
   docTramiteDigital: false, docLogistica: false, docServiciosAdicionales: false, createdAt: new Date('2026-09-01T00:00:00Z'),
   propietarioNombre: 'Juan Pérez', propietarioCedula: '12345678', ...over,
 });
@@ -183,14 +184,14 @@ describe('AC2 — candidatosPorLlave: prioridad, normalización y D8', () => {
     expect(renderizar(condicionLlave('id_flit', ' flit-1 ')).params).toEqual(['FLIT-1']);
   });
 
-  it('AC2-M3 (D8): ni el predicado, ni la proyección, ni el fuente miran logistica_autogestionable, gestor ni asignado', async () => {
+  it('AC2-M3 (D8): ni el predicado, ni la proyección, ni el fuente miran logistica_autogestionable, gestor ni asignado; la autogestión del impuesto se proyecta (Bug #15217) y no filtra', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const fuente = readFileSync(join(import.meta.dirname, '../../src/modules/flito-comprobantes/flito-comprobantes.cruce.ts'), 'utf8');
     const sinComentarios = fuente.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     for (const prohibido of ['logistica_autogestionable', 'logisticaAutogestionable', 'gestor', 'asignado']) expect(sinComentarios).not.toMatch(new RegExp(prohibido, 'i'));
     const sqlProyeccion = Object.values(PROYECCION_CANDIDATO).map((c) => renderizar(sql`${c}`).sql).join('\n');
-    for (const prohibido of ['autogestion', 'gestor', 'asignado', 'document', 'cedula', 'telefono', 'email']) expect(sqlProyeccion).not.toMatch(new RegExp(prohibido, 'i'));
+    for (const prohibido of ['logistica_autogestion', 'gestor', 'asignado', 'document', 'cedula', 'telefono', 'email']) expect(sqlProyeccion).not.toMatch(new RegExp(prohibido, 'i'));
     // Y las tablas del diseño: trámites ⋈ vehicles ⟕ clients ⟕ flito_soat ⟕ flito_impuestos ⟕ flito_derechos_tramite ⟕ flito_liquidaciones + EXISTS sobre comprobantes aplicados.
     expect(sinComentarios).toMatch(/\.innerJoin\(vehicles,/);
     for (const t of ['clients', 'flitoSoat', 'flitoImpuestos', 'flitoDerechosTramite', 'flitoLiquidaciones']) expect(sinComentarios).toMatch(new RegExp(`\\.leftJoin\\(${t},`));
@@ -205,11 +206,24 @@ describe('AC2 — candidatosPorLlave: prioridad, normalización y D8', () => {
 // ═════════════════ AC3 · admite por concepto y cruzar() ════════════════════════════════════════
 
 describe('AC3 — admite por concepto', () => {
-  it('soat/impuesto: solicitado → admite; pagado → ya_pagado; sin registro → no_gestionado; otro → estado_no_permitido', () => {
+  it('soat/impuesto: solicitado → admite; pagado → ya_pagado; otro → estado_no_permitido; SOAT sin registro → no_gestionado', () => {
     expect(admiteDe(fila({ soatEstado: 'solicitado', impuestoEstado: 'solicitado' }))).toMatchObject({ soat: 'admite', impuesto: 'admite' });
     expect(admiteDe(fila({ soatEstado: 'pagado', impuestoEstado: 'pagado' }))).toMatchObject({ soat: 'ya_pagado', impuesto: 'ya_pagado' });
-    expect(admiteDe(fila({ soatId: null, soatEstado: null, impuestoEstado: null }))).toMatchObject({ soat: 'no_gestionado', impuesto: 'no_gestionado' });
+    expect(admiteDe(fila({ soatId: null, soatEstado: null })).soat).toBe('no_gestionado');
     expect(admiteDe(fila({ soatEstado: 'pendiente', impuestoEstado: 'en_gestion' }))).toMatchObject({ soat: 'estado_no_permitido', impuesto: 'estado_no_permitido' });
+  });
+
+  // Que coincide con la guarda de aplicar, contra PostgreSQL: `__tests__/db/flito-comprobantes.resolucion-sql.test.ts`.
+  it.each([
+    ['compañía autogestionada con organismo', { impuestosAutogestionable: true }, 'no_gestionado'],
+    ['organismo autogestionado', { organismoAutogestiona: true }, 'no_gestionado'],
+    ['FLITO lo gestiona', {}, 'sin_registro'],
+    ['sin organismo, aunque la compañía autogestione', { impuestosAutogestionable: true, organismoCodigo: null }, 'sin_registro'],
+    ['sin compañía, aunque el organismo autogestione', { impuestosAutogestionable: null, organismoAutogestiona: true }, 'sin_registro'],
+  ] as const)('Bug #15217 — impuesto sin registro · %s → %s', (_caso, over, esperada) => {
+    expect(admiteDe(fila({ impuestoEstado: null, ...over })).impuesto).toBe(esperada);
+    // Con registro manda su estado, gestione quien gestione.
+    expect(admiteDe(fila(over)).impuesto).toBe('admite');
   });
 
   it('derecho: aprobado sin derecho → admite; con derecho → ya_pagado; no aprobado → estado_no_permitido (LOWER del flit_estado)', () => {
@@ -259,6 +273,8 @@ describe('AC3 — cruzar(): ninguno, uno, varios y desempate', () => {
     const pagado = cruzar({ candidatos: [cand(T1, { impuestoEstado: 'pagado' })], cruce: 'id_flit', hayLlave: true }, ConceptoCosto.IMPUESTO);
     expect(pagado).toMatchObject({ tramiteId: T1, cruce: 'id_flit', motivo: 'destino_no_admite' });
     expect(pagado.candidatos).toHaveLength(1);
+    // Bug #15217: `sin_registro` tampoco admite.
+    expect(cruzar({ candidatos: [cand(T1, { impuestoEstado: null })], cruce: 'placa', hayLlave: true }, ConceptoCosto.IMPUESTO)).toMatchObject({ tramiteId: T1, motivo: 'destino_no_admite' });
     // Concepto desconocido con un solo candidato: se fija, y como nada «admite» un concepto null, destino_no_admite.
     expect(cruzar({ candidatos: [cand(T1)], cruce: 'vin', hayLlave: true }, null)).toMatchObject({ tramiteId: T1, cruce: 'vin', motivo: 'destino_no_admite' });
   });
@@ -358,8 +374,8 @@ describe('AC5 — GET /:id devuelve candidatos; POST /tramites/buscar por body',
 
   it('pendiente con llaves → candidatos[] de CandidatoTramiteDto (sin persona), Cache-Control: no-store; se consultó por la placa leída', async () => {
     const app = await buildApp();
-    kdb.when.selectOnce(T_COMP, [filaLista()]).selectOnce(T_COMP, [{ extraccion: lectura().extraccion, extraccionDestino: null }])
-      .selectOnce(T_TRAM, [fila({ tramiteId: T1, placa: 'XYZ789' }), fila({ tramiteId: T2, placa: 'XYZ789', idFlit: 'FLIT-2', impuestoEstado: 'pagado' })]);
+    kdb.when.selectOnce(T_COMP, [filaLista()]).select(T_COMP, [{ id: ID, extraccion: lectura().extraccion, extraccionDestino: null, evidencia: null }])
+      .select(T_TRAM, [fila({ tramiteId: T1, placa: 'XYZ789' }), fila({ tramiteId: T2, placa: 'XYZ789', idFlit: 'FLIT-2', impuestoEstado: 'pagado' })]);
     const res = await request(app).get(`${BASE}/${ID}`).set('Authorization', await auth());
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');

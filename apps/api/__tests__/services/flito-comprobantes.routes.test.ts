@@ -64,6 +64,7 @@ const TRAMITE = '5a3c4c2e-0f9b-4e6e-9a1d-2c3b4a5d6e7f';
 const candidato = () => ({
   tramiteId: TRAMITE, idFlit: 'FLIT-1', placa: 'ABC123', vin: null, tipoTramite: 'MATRICULA', empresa: 'Acme', flitEstado: 'Aprobado',
   soatId: 'soat-1', soatEstado: 'solicitado', impuestoEstado: null, derechoId: null, liquidacionId: null,
+  impuestosAutogestionable: true, organismoCodigo: '11001', organismoAutogestiona: false,
   docTramiteDigital: false, docLogistica: false, docServiciosAdicionales: false, createdAt: new Date('2026-09-01T00:00:00Z'),
 });
 const LOTE = '9c1d4d5e-3b7a-4c2e-9f0a-1b2c3d4e5f60';
@@ -183,7 +184,7 @@ describe('AC1 — cada ruta exige su función del motor; el reparto de partida e
     kdb.when.selectOnce(T_COMP, [{ total: 0 }]).selectOnce(T_COMP, []);
     const res = await request(app).get(BASE).set('Authorization', await auth('financiera'));
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ items: [], total: 0, page: 1, pageSize: 50 });
+    expect(res.body).toEqual({ items: [], total: 0, page: 1, pageSize: 50, resumen: null });
   });
 });
 
@@ -271,11 +272,37 @@ describe('AC6 — GET / (cola)', () => {
       diferenciaAceptada: false, sugerenciaConcepto: null, paginas: [2, 3], archivo: { nombre: 'lote.pdf', contentType: 'application/pdf' },
       createdAt: '2026-09-15T12:00:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
       subidoPorNombre: 'fin@flitsas.io', aplicadoPorNombre: null, descartadoPorNombre: null,
+      reintentoAutomatico: false, otroReciboIgual: false, resolucion: expect.objectContaining({ falta: expect.any(String), espera: false, candidatos: expect.any(Array) }),
     });
+    expect(res.headers['cache-control']).toBe('no-store'); // Bug #15217: la fila trae placas de otros trámites
     expect(item).not.toHaveProperty('extraccion');
     expect(item).not.toHaveProperty('extraccionDestino');
+    // Bug #15217: la evidencia repite la placa; solo el detalle la resume.
+    expect(item).not.toHaveProperty('evidencia');
+    expect(item).not.toHaveProperty('fuentesPlaca');
+    expect(Object.keys(PROYECCION_LISTA)).not.toContain('evidencia');
     expect(Object.keys(PROYECCION_LISTA)).not.toContain('extraccion');
     expect(Object.keys(PROYECCION_LISTA)).not.toContain('extraccionDestino');
+  });
+
+  it('Bug #15217: `reintentoAutomatico` exige los dos interruptores encendidos y que no haya otro recibo igual', async () => {
+    const { env } = await import('../../src/config/env.js');
+    const antes = [env.COMPROBANTES_REINTENTO_CRON_ENABLED, env.COMPROBANTES_AUTO_APLICAR] as const;
+    const app = await buildApp();
+    const pedir = async (cron: boolean, auto: '0' | '1', repetidos: string[]) => {
+      env.COMPROBANTES_REINTENTO_CRON_ENABLED = cron; env.COMPROBANTES_AUTO_APLICAR = auto;
+      kdb.reset(); espia.reiniciar();
+      // `__expr__`: la consulta de los repetidos sale de una subconsulta, no de una tabla.
+      kdb.when.selectOnce(T_COMP, [{ total: 1 }]).selectOnce(T_COMP, [filaLista({ reintentoAutomatico: true })]).select('__expr__', repetidos.map((id) => ({ id })));
+      const { reintentoAutomatico, otroReciboIgual } = (await request(app).get(BASE).set('Authorization', await auth('financiera'))).body.items[0];
+      return [reintentoAutomatico, otroReciboIgual];
+    };
+    try {
+      expect(await pedir(true, '1', [])).toEqual([true, false]);
+      expect(await pedir(false, '1', [])).toEqual([false, false]);
+      expect(await pedir(true, '0', [])).toEqual([false, false]);
+      expect(await pedir(true, '1', [ID])).toEqual([false, true]);
+    } finally { [env.COMPROBANTES_REINTENTO_CRON_ENABLED, env.COMPROBANTES_AUTO_APLICAR] = antes; }
   });
 
   it('pageSize por defecto 50, tope 200 (201 → 400), page mínimo 1', async () => {
@@ -324,13 +351,75 @@ describe('AC6 — GET / (cola)', () => {
   });
 });
 
+// ═════════════════ Bug #15217 · quién ve la resolución; buscar trámites ═══════════════════════════
+
+describe('Bug #15217 — resolución y buscador', () => {
+  it('ver la cola sin poder aplicar: `resolucion` y `resumen` null, sin consultas de más y sin intento denegado', async () => {
+    const app = await buildApp();
+    kdb.when.selectOnce(T_COMP, [{ total: 1 }]).selectOnce(T_COMP, [filaLista()]);
+    const bearer = `Bearer ${await testToken({ sub: 31, username: 'u', role: 'auditor', funciones: ['accion.comprobantes.ver_cola'] })}`;
+    const res = await request(app).get(`${BASE}?estado=pendiente`).set('Authorization', bearer);
+    expect(res.status).toBe(200);
+    expect(res.body.items[0].resolucion).toBeNull();
+    expect(res.body.resumen).toBeNull();
+    expect(kdb.select).toHaveBeenCalledTimes(3);
+    expect(intentoDenegadoMock).not.toHaveBeenCalled();
+  });
+
+  const buscar = async (app: express.Express, body: unknown, bearer?: string) =>
+    request(app).post(`${BASE}/tramites/buscar`).set('Authorization', bearer ?? await auth('financiera')).send(body as object);
+
+  it('buscar: la coincidencia exacta va primero en el ORDER BY; con coincidencias no hay sugeridos', async () => {
+    const app = await buildApp();
+    const res = await buscar(app, { buscar: 'flit-1' });
+    expect(res.body).toEqual({ candidatos: [expect.objectContaining({ tramiteId: TRAMITE })], sugeridos: [] });
+    const { ordenBusqueda } = await import('../../src/modules/flito-comprobantes/flito-comprobantes.cruce.js');
+    expect(renderizar(ordenBusqueda('flit-1'))).toEqual({
+      sql: `coalesce(UPPER("flito_tramites"."id_flit") = $1 or UPPER(REPLACE("vehicles"."plate", '-', '')) = $2 or UPPER("vehicles"."vin") = $3, false) desc`,
+      params: ['FLIT-1', 'FLIT1', 'FLIT-1'],
+    });
+  });
+
+  it('buscar una placa que no existe: sugiere las parecidas que admiten el concepto elegido', async () => {
+    const app = await buildApp();
+    const pedir = async (concepto?: string) => {
+      kdb.reset(); kdb.when.selectOnce(T_TRAM, []).selectOnce(T_TRAM, [candidato()]);
+      return (await buscar(app, { buscar: 'ABCI23', ...(concepto ? { concepto } : {}) })).body;
+    };
+    expect(await pedir()).toMatchObject({ candidatos: [], sugeridos: [{ placa: 'ABC123' }] });
+    expect((await pedir('soat')).sugeridos).toHaveLength(1);
+    expect((await pedir('impuesto')).sugeridos).toEqual([]);
+    expect((await buscar(app, { buscar: 'ABCI23', concepto: 'otro' })).status).toBe(400);
+  });
+
+  it('buscar: cerrado a un usuario con enlace a una compañía → 403 sin tocar la base', async () => {
+    const app = await buildApp();
+    const res = await buscar(app, { buscar: 'ABC123' }, `Bearer ${await testToken({ sub: 32, username: 'c', role: 'cliente', tipoEnlace: 'compania', funciones: ['comprobantes.tramites.buscar'] })}`);
+    expect(res.status).toBe(403);
+    expect(kdb.select).not.toHaveBeenCalled();
+  });
+
+  it('buscar: 600 por usuario cada 15 minutos; la siguiente es 429 y otro usuario no lo nota', async () => {
+    const app = await buildApp();
+    const servidor = app.listen(0);
+    try {
+      const [uno, otro] = [await auth('financiera', 33), await auth('financiera', 34)];
+      const pedir = async (bearer: string) => (await request(servidor).post(`${BASE}/tramites/buscar`).set('Authorization', bearer).send({ buscar: 'A' })).status;
+      for (let i = 0; i < 12; i += 1) expect(new Set(await Promise.all(Array.from({ length: 50 }, () => pedir(uno))))).toEqual(new Set([400]));
+      expect(await pedir(uno)).toBe(429);
+      expect(await pedir(otro)).toBe(400);
+    } finally { servidor.close(); }
+  }, 30_000);
+});
+
 // ═════════════════ AC7 · el detalle ═════════════════════════════════════════════════════════════
 
 describe('AC7 — GET /:id', () => {
   it('ComprobanteDetalleDto con campos[] (10 universales + los del destino con prefijo), nivel del servidor, candidatos: [] y Cache-Control: no-store', async () => {
     const app = await buildApp();
     const ext = { ...lectura().extraccion, [CampoComprobante.VIN]: campo(null, 0), [CampoComprobante.ID_FLIT]: campo('FLIT-1', 0.7), [CampoComprobante.EMISOR]: campo('Sura', 0.3) };
-    kdb.when.selectOnce(T_COMP, [filaLista()]).selectOnce(T_COMP, [{ extraccion: ext, extraccionDestino: { numeroPoliza: campo('POL-1', 0.95) } }]);
+    kdb.when.selectOnce(T_COMP, [filaLista()]).selectOnce(T_COMP, []) // las lecturas de `resolucion`
+      .selectOnce(T_COMP, [{ extraccion: ext, extraccionDestino: { numeroPoliza: campo('POL-1', 0.95) } }]);
     const res = await request(app).get(`${BASE}/${ID}`).set('Authorization', await auth('financiera'));
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
@@ -350,6 +439,25 @@ describe('AC7 — GET /:id', () => {
     expect(nivel('vin')).toBeNull();               // 0 → null (AC7-M)
     expect(nivel('destino.numeroPoliza')).toBe('alta');
     expect(campos.find((c) => c.campo === 'vin')).toMatchObject({ valor: null, confianza: 0, confiable: false, nivel: null });
+  });
+
+  it('Bug #15217: `fuentesPlaca` resume la evidencia en derecho e impuesto; null en otro concepto o sin evidencia', async () => {
+    const app = await buildApp();
+    const evidencia = {
+      v: 1, placas: { claude: 'ABC123', local: null, nombre: 'ABC123' }, claudeInconsistente: false,
+      local: { estado: 'innecesaria', formato: null, valor: null, valorVerificado: false, esPago: null },
+    };
+    const conTramite = (placa: string) => ({ concepto: 'derecho', tramiteId: TRAMITE, tramiteIdFlit: 'FLIT-1', tramitePlaca: placa });
+    const pedir = async (fila: Record<string, unknown>, e: unknown) => {
+      kdb.reset();
+      kdb.when.selectOnce(T_COMP, [filaLista(fila)]).selectOnce(T_COMP, []).selectOnce(T_COMP, [{ extraccion: lectura().extraccion, extraccionDestino: null, evidencia: e }]);
+      return (await request(app).get(`${BASE}/${ID}`).set('Authorization', await auth('financiera'))).body.fuentesPlaca;
+    };
+    expect(await pedir({ concepto: 'derecho' }, evidencia)).toEqual({ claude: 'ABC123', local: null, nombre: 'ABC123', resultado: 'coinciden' });
+    expect(await pedir(conTramite('ABC123'), evidencia)).toMatchObject({ resultado: 'coinciden' });
+    expect(await pedir(conTramite('XYZ987'), evidencia)).toMatchObject({ resultado: 'contradicen' });
+    expect(await pedir({ concepto: 'soat' }, evidencia)).toBeNull();
+    expect(await pedir({ concepto: 'derecho' }, null)).toBeNull();
   });
 
   it('AC7-M: nivelDe — ≥ umbral alta; ≥ 0.6 media; > 0 baja; 0 → null (nunca «baja»)', () => {
@@ -498,9 +606,10 @@ describe('AC6 — ninguna ruta del módulo escribe en los destinos ni en el repo
     // Solo los builders de drizzle (`db.`/`tx.`): `createHash().update(buf)` no es una escritura.
     const escrituras = [...todo.matchAll(/\b(?:db|tx)\.(insert|update|delete)\((\w+)\)/g)].map((m) => `${m[1]}(${m[2]})`).sort();
     expect([...new Set(escrituras)]).toEqual(['insert(auditLogs)', 'insert(flitoComprobantes)', 'insert(flitoSoportes)', 'update(flitoComprobantes)', 'update(flitoSoportes)']);
-    // El rastro de auditoría vive SOLO en la liberación del descarte, no en aplicar/desaplicar/carga.
-    const conAudit = readdirSync(dir).filter((f) => f.endsWith('.ts') && /\btx\.insert\(auditLogs\)/.test(readFileSync(join(dir, f), 'utf8')));
-    expect(conAudit).toEqual(['flito-comprobantes.liberar-descarte.ts']);
+    // El rastro de auditoría vive SOLO en la liberación del descarte y en el reintento (Bug #15217: sin petición no hay
+    // `audit(req)`), no en aplicar/desaplicar/carga.
+    const conAudit = readdirSync(dir).filter((f) => f.endsWith('.ts') && /\b(?:db|tx)\.insert\(auditLogs\)/.test(readFileSync(join(dir, f), 'utf8')));
+    expect(conAudit.sort()).toEqual(['flito-comprobantes.liberar-descarte.ts', 'flito-comprobantes.reintento.ts']);
   });
 });
 

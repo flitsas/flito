@@ -31,6 +31,7 @@ import {
 
 const REGLA_POR_CATEGORIA: Partial<Record<keyof typeof DATOS_DEMO, RegExp>> = {
   placas: REGLAS_DATOS_DEMO.placa,
+  placasLeidas: REGLAS_DATOS_DEMO.placa,
   cedulas: REGLAS_DATOS_DEMO.cedula,
   nits: REGLAS_DATOS_DEMO.nit,
   telefonos: REGLAS_DATOS_DEMO.telefono,

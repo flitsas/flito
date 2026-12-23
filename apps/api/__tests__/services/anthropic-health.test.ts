@@ -13,6 +13,7 @@ const envMock = vi.hoisted(() => ({
   ANTHROPIC_MODEL_HAIKU: 'claude-haiku-test',
   ANTHROPIC_MODEL_SONNET: 'claude-sonnet-test',
   ANTHROPIC_MODEL_DRFLIT: 'claude-drflit-test',
+  ANTHROPIC_MODEL_COMPROBANTES: 'claude-haiku-test',
 }));
 
 vi.mock('../../src/config/env.js', () => ({ env: envMock }));
@@ -20,6 +21,7 @@ vi.mock('../../src/config/env.js', () => ({ env: envMock }));
 beforeEach(() => {
   requestWithRetryMock.mockReset();
   envMock.ANTHROPIC_MODEL_DRFLIT = 'claude-drflit-test';
+  envMock.ANTHROPIC_MODEL_COMPROBANTES = 'claude-haiku-test';
 });
 
 const modeloProbado = (i: number) => JSON.parse(requestWithRetryMock.mock.calls[i]![0].body).model;
@@ -62,6 +64,14 @@ describe('anthropic-health', () => {
     const r = await runAnthropicHealthCheckOnce();
     expect(r.status).toBe('degraded');
     expect(r.models[2]).toMatchObject({ model: 'claude-drflit-test', status: 'error', errorType: 'not_found_error' });
+  });
+
+  it('Bug #15217: el modelo de Comprobantes se prueba si es distinto de los demás', async () => {
+    envMock.ANTHROPIC_MODEL_COMPROBANTES = 'claude-comprobantes-test';
+    requestWithRetryMock.mockResolvedValue({ statusCode: 200, buffer: Buffer.from('{}'), attempts: 1 });
+    const { runAnthropicHealthCheckOnce } = await import('../../src/modules/ai/anthropic-health.js');
+    const r = await runAnthropicHealthCheckOnce();
+    expect(r.models.map((m) => m.model)).toEqual(['claude-haiku-test', 'claude-sonnet-test', 'claude-drflit-test', 'claude-comprobantes-test']);
   });
 
   it('sonnet 404 not_found → status degraded', async () => {

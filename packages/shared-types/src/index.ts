@@ -87,6 +87,8 @@ export * from './flito-bolsas.js';
 // Comprobantes universales (Feature #12605): tipos de documento, campos de la lectura universal y
 // sub-documentos de un consolidado.
 export * from './flito-comprobantes.js';
+// Bug #15217: cuándo aplicar un comprobante exige motivo (la misma regla en la pantalla y en el API).
+export * from './flito-comprobantes-motivo.js';
 // Bolsa prepago que FLIT mantiene en cada Organismo de Tránsito. Es la inversa de la del cliente:
 // FLIT carga el saldo y el organismo lo consume con cada derecho de trámite.
 export * from './flito-bolsas-transito.js';

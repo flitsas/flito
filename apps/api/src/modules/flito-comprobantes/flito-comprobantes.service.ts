@@ -1,6 +1,6 @@
 // Comprobantes universales (Épica #12245, Feature #12605, ADR-0018) — HU #12611: consultas, detalle,
-// archivo y relectura. La carga en lotes vive en `flito-comprobantes.carga.ts` (mismo módulo, otro
-// archivo por el techo de max-lines); las dos comparten de aquí `columnasDeLectura` y
+// y archivo. La carga en lotes vive en `flito-comprobantes.carga.ts` y la relectura en
+// `flito-comprobantes.relectura.ts` (otros archivos por el techo de max-lines); comparten de aquí `columnasDeLectura` y
 // `motivoPendienteDe`, que son la única traducción «lectura → fila» del módulo.
 //
 // F2 (#12606, HU #12629): la traducción recibe además el resultado del CRUCE (`flito-comprobantes.cruce.ts`)
@@ -16,22 +16,22 @@ import {
   CAMPOS_COMPROBANTE, CampoComprobante, CodigoErrorComprobante, ConceptoCosto, EstadoComprobante,
   MotivoPendienteComprobante, TipoDocumentoComprobante, type AsociacionComprobante, type CampoComprobanteDto,
   type CampoExtraido, type ComprobanteDetalleDto, type ComprobanteListaDto, type ErrorComprobanteDto,
-  type ExtraccionComprobante, type ListaComprobantesDto, type NivelConfianza,
+  type ExtraccionComprobante, type FuentesPlacaDto, type ListaComprobantesDto, type NivelConfianza,
+  type ResolucionComprobanteDto,
 } from '@operaciones/shared-types';
+import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { flitoBolsasUnicasMovimientos, flitoComprobantes, flitoSoportes, flitoTramites, users, vehicles } from '../../db/schema.js';
-import { loggerFor } from '../../shared/logger.js';
-import { getEntityDocumentStream, presignedGetEntityDocument } from '../../services/storage.js';
-import { recortarPaginas } from '../../shared/pdf/separar-paginas.js';
-import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
+import { presignedGetEntityDocument } from '../../services/storage.js';
 import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
-import { leerSubDocumento, type LecturaSubDocumento, type SubDocumentoApi } from './flito-comprobantes.ocr.js';
-import { candidatosPorLlave, cruzarLectura, type ResultadoCruce } from './flito-comprobantes.cruce.js';
-import { autoAplicar, resumenFallo } from './flito-comprobantes.auto.js';
+import type { LecturaSubDocumento } from './flito-comprobantes.ocr.js';
+import { candidatosPorLlave, type ResultadoCruce } from './flito-comprobantes.cruce.js';
+import { exigeDosFuentes, veredictoPlaca, type EvidenciaLectura } from './flito-comprobantes.evidencia.js';
+import { CONDICION_ESPERA, EXPR_ESPERA, EXPR_REINTENTO_AUTOMATICO } from './flito-comprobantes.expr.js';
+import { conOtroRecibo } from './flito-comprobantes.otro-recibo.js';
+import { resolucionesDe } from './flito-comprobantes.resolucion.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { actorVisible, companiaDeAlcance } from '../../shared/alcance-filas.js';
-
-const log = loggerFor('flito-comprobantes');
 
 /** Vida de la URL prefirmada del archivo (calco de flito-revisiones). */
 export const ARCHIVO_URL_TTL_S = 300;
@@ -113,8 +113,10 @@ const esFechaIso = (v: string | null): v is string => v !== null && /^\d{4}-\d{2
  *
  * Con `cruce` (HU #12629 AC4), `tramite_id` y `cruce` quedan SUGERIDOS solo cuando el cruce es único
  * o desempatado; en `cruce_ambiguo` los dos van NULL (no se adivina el primero de la lista).
+ *
+ * La `evidencia` no sale de aquí: también la usa `aplicar`, que no la tiene y la borraría; la escriben la carga y la relectura.
  */
-export function columnasDeLectura(lectura: LecturaSubDocumento | null, cruce: ResultadoCruce | null = null) {
+export function columnasDeLectura(lectura: Omit<LecturaSubDocumento, 'evidencia' | 'claudeFallo'> | null, cruce: ResultadoCruce | null = null) {
   const e = lectura?.extraccion ?? null;
   const motivoPendiente = motivoPendienteDe(e, cruce);
   if (!e) {
@@ -315,11 +317,20 @@ type FilaLista = { [K in keyof typeof PROYECCION_LISTA]: (typeof PROYECCION_LIST
 const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
 const num = (v: string | number | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
 
+/** Lo que `consultaLista` calcula además de las columnas. */
+type FilaCalculada = FilaLista & { ocrConcepto: string | null; reintentoAutomatico: boolean; esperaTramite: boolean };
+
+/** Lo mismo que mira el cron: apagado, prometer un reintento sería falso. */
+const reintentoEncendido = (): boolean => env.COMPROBANTES_REINTENTO_CRON_ENABLED && env.COMPROBANTES_AUTO_APLICAR !== '0';
+
+const seReintenta = (r: FilaCalculada, repetido: boolean): boolean => reintentoEncendido() && r.reintentoAutomatico === true && !repetido;
+
 /**
  * `alcance` decide la proyección (HU #13426, Habeas Data): la compañía no recibe quién de FLIT subió,
  * aplicó o descartó (`actorVisible`). `subidoPorNombre` es `string` en el contrato: va `''`, su vacío.
  */
-function aListaDto(r: FilaLista & { ocrConcepto?: string | null }, alcance: AlcanceResuelto): ComprobanteListaDto {
+function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetido: boolean, resolucion: ResolucionComprobanteDto | null): ComprobanteListaDto {
+  const sinEnlace = alcance.enlace === 'ninguno';
   const actor = <T>(v: T): T | null => actorVisible(alcance, v);
   return {
     id: r.id!,
@@ -352,13 +363,19 @@ function aListaDto(r: FilaLista & { ocrConcepto?: string | null }, alcance: Alca
     subidoPorNombre: actor(r.subidoPorNombre) ?? '',
     aplicadoPorNombre: actor(r.aplicadoPorNombre) ?? null,
     descartadoPorNombre: actor(r.descartadoPorNombre) ?? null,
+    // A quien tiene enlace no se le dice ninguno de los dos: el otro recibo puede no ser de su compañía, y el primero lo delataría.
+    reintentoAutomatico: sinEnlace && seReintenta(r, repetido),
+    otroReciboIgual: sinEnlace && repetido,
+    resolucion,
   };
 }
 
 function consultaLista() {
   // `ocrConcepto`: solo el concepto leído y confiable (no la extracción entera, que nunca sale en el listado).
   const ocrConcepto = sql<string | null>`case when ${flitoComprobantes.extraccion}->'concepto'->>'confiable' = 'true' then ${flitoComprobantes.extraccion}->'concepto'->>'valor' end`.as('ocr_concepto');
-  return db.select({ ...PROYECCION_LISTA, ocrConcepto }).from(flitoComprobantes)
+  const reintentoAutomatico = sql<boolean>`${EXPR_REINTENTO_AUTOMATICO}`.as('reintento_automatico');
+  const esperaTramite = sql<boolean>`${EXPR_ESPERA}`.as('espera_tramite');
+  return db.select({ ...PROYECCION_LISTA, ocrConcepto, reintentoAutomatico, esperaTramite }).from(flitoComprobantes)
     .innerJoin(flitoSoportes, eq(flitoSoportes.id, flitoComprobantes.soporteId))
     .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId))
     .leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
@@ -366,12 +383,50 @@ function consultaLista() {
     .leftJoin(descartadoPor, eq(descartadoPor.id, flitoComprobantes.descartadoPorId));
 }
 
-export async function listar(f: FiltrosListado, alcance: AlcanceResuelto = { enlace: 'ninguno' }): Promise<ListaComprobantesDto> {
-  const where = and(condicionesListado(f), condicionAlcanceComprobantes(alcance)); // página y COUNT
-  const [conteo] = await db.select({ total: sql<number>`count(*)::int` }).from(flitoComprobantes).where(where);
+const pendientesDe = (filas: FilaCalculada[]): FilaCalculada[] => filas.filter((r) => r.estado === EstadoComprobante.PENDIENTE);
+
+/**
+ * Las filas de `consultaLista` como DTO. `conResolucion` (Bug #15217): solo para quien puede aplicar y no tiene enlace; a
+ * los demás no se les calcula, ni cuesta una consulta.
+ */
+async function aDtos(filas: FilaCalculada[], alcance: AlcanceResuelto, repetidos: ReadonlySet<string>, conResolucion: boolean): Promise<ComprobanteListaDto[]> {
+  const resoluciones = await resolucionesDe(!conResolucion ? [] : pendientesDe(filas).map((r) => ({
+    id: r.id!, estado: r.estado, tipoDocumento: r.tipoDocumento, concepto: r.concepto as ConceptoCosto | null, esPago: r.esPago,
+    placaLeida: r.placaLeida, vinLeido: r.vinLeido, idFlitLeido: r.idFlitLeido, detallePendiente: r.detallePendiente, createdAt: r.createdAt!,
+    otroRecibo: repetidos.has(r.id!), seReintenta: seReintenta(r, repetidos.has(r.id!)), esperaTramite: r.esperaTramite === true,
+  })));
+  return filas.map((r) => aListaDto(r, alcance, repetidos.has(r.id!), resoluciones.get(r.id!) ?? null));
+}
+
+/** Los que esperan a su trámite en TODO el filtro (las tablas unidas son las que miran los filtros por ID FLIT y placa). */
+async function idsEnEspera(where: SQL | undefined): Promise<string[]> {
+  const filas = await db.select({ id: flitoComprobantes.id }).from(flitoComprobantes)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId)).leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
+    .where(and(where, CONDICION_ESPERA));
+  return filas.map((r) => r.id);
+}
+
+/**
+ * `puedeAplicar`: el usuario tiene `comprobantes.comprobante.aplicar`. El resumen cuenta TODO el filtro, no la página, y sale
+ * de la misma condición que `resolucion.espera`.
+ */
+export async function listar(f: FiltrosListado, alcance: AlcanceResuelto = { enlace: 'ninguno' }, puedeAplicar = false): Promise<ListaComprobantesDto> {
+  const conResolucion = puedeAplicar && alcance.enlace === 'ninguno';
+  const conResumen = conResolucion && (f.estado === EstadoComprobante.PENDIENTE || f.asociacion === 'pendiente');
+  const where = and(condicionesListado(f), condicionAlcanceComprobantes(alcance)); // página, COUNT y resumen
+  const [conteo] = await db.select({ total: sql<number>`count(*)::int` }).from(flitoComprobantes)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, flitoComprobantes.tramiteId)).leftJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
+    .where(where);
   const filas = await consultaLista().where(where).orderBy(...ordenListado())
-    .limit(f.pageSize).offset((f.page - 1) * f.pageSize);
-  return { items: (filas as unknown as Array<FilaLista & { ocrConcepto: string | null }>).map((r) => aListaDto(r, alcance)), total: conteo?.total ?? 0, page: f.page, pageSize: f.pageSize };
+    .limit(f.pageSize).offset((f.page - 1) * f.pageSize) as FilaCalculada[];
+  const esperan = conResumen && reintentoEncendido() ? await idsEnEspera(where) : [];
+  const repetidos = await conOtroRecibo([...new Set([...pendientesDe(filas).map((r) => r.id!), ...esperan])]);
+  const total = conteo?.total ?? 0;
+  const enEspera = esperan.filter((id) => !repetidos.has(id)).length;
+  return {
+    items: await aDtos(filas, alcance, repetidos, conResolucion), total, page: f.page, pageSize: f.pageSize,
+    resumen: conResumen ? { ayuda: Math.max(0, total - enEspera), esperan: enEspera } : null,
+  };
 }
 
 // ─────────────────────────── Detalle ─────────────────────────────────────────
@@ -393,16 +448,24 @@ export function camposDe(extraccion: ExtraccionComprobante, extraccionDestino: R
   return [...universales, ...destino];
 }
 
-export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: 'ninguno' }): Promise<ComprobanteDetalleDto> {
+/** Bug #15217: qué dijo cada fuente de la placa; solo donde se exige y si la lectura dejó evidencia. */
+function fuentesDePlaca(evidencia: EvidenciaLectura | null, base: ComprobanteListaDto): FuentesPlacaDto | null {
+  if (!evidencia || !exigeDosFuentes(base.concepto)) return null;
+  return { ...evidencia.placas, resultado: veredictoPlaca(evidencia, base.tramite ? base.tramite.placa : undefined) };
+}
+
+export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: 'ninguno' }, puedeAplicar = false): Promise<ComprobanteDetalleDto> {
   // HU #13426 (AC2): el alcance va EN EL WHERE: lo ajeno responde igual que lo inexistente (404).
-  const [fila] = await consultaLista().where(and(eq(flitoComprobantes.id, id), condicionAlcanceComprobantes(alcance))).limit(1);
-  if (!fila) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El comprobante no existe');
+  const filas = await consultaLista().where(and(eq(flitoComprobantes.id, id), condicionAlcanceComprobantes(alcance))).limit(1) as FilaCalculada[];
+  const repetidos = await conOtroRecibo(pendientesDe(filas).map((r) => r.id!));
+  const [base] = await aDtos(filas, alcance, repetidos, puedeAplicar && alcance.enlace === 'ninguno');
+  if (!base) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El comprobante no existe');
   // Lo que SOLO el detalle expone: la lectura cruda y, para la ficha (HU #12634 AC6), los motivos y el
   // soporte hijo aplicado; y la constancia de la diferencia aceptada (F3, HU #12654: quién, cuándo y
   // por qué; `diferenciaAceptada` ya viene de la lista por `diferencia_aceptada_en`). Fuera de
   // `PROYECCION_LISTA` a propósito: la cola no los trae.
   const [lectura] = await db.select({
-    extraccion: flitoComprobantes.extraccion, extraccionDestino: flitoComprobantes.extraccionDestino,
+    extraccion: flitoComprobantes.extraccion, extraccionDestino: flitoComprobantes.extraccionDestino, evidencia: flitoComprobantes.evidencia,
     aplicadoMotivo: flitoComprobantes.aplicadoMotivo, descartadoMotivo: flitoComprobantes.descartadoMotivo,
     soporteAplicadoId: flitoComprobantes.soporteAplicadoId,
     diferenciaAceptadaEn: flitoComprobantes.diferenciaAceptadaEn, diferenciaAceptadaMotivo: flitoComprobantes.diferenciaAceptadaMotivo,
@@ -410,7 +473,6 @@ export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: '
   }).from(flitoComprobantes)
     .leftJoin(diferenciaAceptadaPor, eq(diferenciaAceptadaPor.id, flitoComprobantes.diferenciaAceptadaPorId))
     .where(eq(flitoComprobantes.id, id)).limit(1);
-  const base = aListaDto(fila as unknown as FilaLista & { ocrConcepto: string | null }, alcance);
   // Candidatos solo en pendientes (AC5): en aplicados y descartados ya no hay nada que elegir.
   // HU #13426: los candidatos se buscan entre TODOS los trámites (por placa/VIN): a quien tiene enlace no
   // se le ofrecen (aplicar es `soloSinEnlace`, P-2), así no hacen de oráculo de trámites ajenos.
@@ -420,6 +482,7 @@ export async function detalle(id: string, alcance: AlcanceResuelto = { enlace: '
   return {
     ...base,
     campos: camposDe(lectura?.extraccion ?? {}, (lectura?.extraccionDestino as Record<string, CampoExtraido> | null) ?? null, umbralPara(null)),
+    fuentesPlaca: fuentesDePlaca(lectura?.evidencia ?? null, base),
     candidatos,
     aplicadoMotivo: lectura?.aplicadoMotivo ?? null,
     descartadoMotivo: lectura?.descartadoMotivo ?? null,
@@ -445,68 +508,4 @@ export async function urlArchivo(id: string, aplicado: boolean, alcance: Alcance
   const [s] = await db.select({ storageKey: flitoSoportes.storageKey }).from(flitoSoportes).where(eq(flitoSoportes.id, soporteId)).limit(1);
   if (!s) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El archivo del comprobante no existe');
   return presignedGetEntityDocument(s.storageKey, ARCHIVO_URL_TTL_S);
-}
-
-// ─────────────────────────── Releer ──────────────────────────────────────────
-
-async function aBuffer(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
-  const trozos: Buffer[] = [];
-  for await (const t of stream) trozos.push(Buffer.from(t));
-  return Buffer.concat(trozos);
-}
-
-/**
- * Vuelve a pasar por el OCR un comprobante que quedó sin lectura (`ocr_no_disponible`): descarga el
- * soporte, reconstruye el sub-documento con sus `paginas` (o el archivo entero) y repite
- * `leerSubDocumento`. Reescribe la fila con `columnasDeLectura` (con el cruce de la nueva lectura,
- * HU #12629) — NUNCA inserta: el comprobante ya existe y el archivo también. Si el OCR sigue caído,
- * 503 y la fila no cambia (ni `updated_at`).
- */
-export async function releer(id: string, ctx: ComprobanteCtx): Promise<ComprobanteDetalleDto> {
-  const [c] = await db.select({
-    id: flitoComprobantes.id, estado: flitoComprobantes.estado, motivoPendiente: flitoComprobantes.motivoPendiente,
-    soporteId: flitoComprobantes.soporteId, paginas: flitoComprobantes.paginas,
-  }).from(flitoComprobantes).where(eq(flitoComprobantes.id, id)).limit(1);
-  if (!c) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El comprobante no existe');
-  if (c.estado !== EstadoComprobante.PENDIENTE) throw new ComprobanteError(409, CodigoErrorComprobante.YA_RESUELTO, 'El comprobante ya no está pendiente');
-  if (c.motivoPendiente !== MotivoPendienteComprobante.OCR_NO_DISPONIBLE) {
-    throw new ComprobanteError(409, CodigoErrorComprobante.SIN_RELECTURA, 'Solo se relee un comprobante que quedó sin lectura');
-  }
-  const [s] = await db.select({ storageKey: flitoSoportes.storageKey, nombreArchivo: flitoSoportes.nombreArchivo, contentType: flitoSoportes.contentType })
-    .from(flitoSoportes).where(eq(flitoSoportes.id, c.soporteId)).limit(1);
-  if (!s) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El archivo del comprobante no existe');
-
-  const entero = await aBuffer(await getEntityDocumentStream(s.storageKey) as AsyncIterable<Uint8Array>);
-  const paginas = c.paginas ?? null;
-  const sub: SubDocumentoApi = {
-    buffer: paginas ? await recortarPaginas(entero, paginas) : entero,
-    contentType: s.contentType, paginas, nombre: s.nombreArchivo,
-  };
-
-  let lectura: LecturaSubDocumento;
-  try {
-    lectura = await leerSubDocumento(sub);
-  } catch (e) {
-    if (e instanceof OcrNoDisponibleError) {
-      log.warn({ comprobanteId: id, paginas: paginas?.length ?? null }, 'Relectura: OCR sigue no disponible');
-      throw new ComprobanteError(503, CodigoErrorComprobante.OCR_NO_DISPONIBLE, 'El OCR sigue sin estar disponible; inténtalo más tarde');
-    }
-    throw e;
-  }
-
-  const cruce = await cruzarLectura(lectura.extraccion);
-  const columnas = columnasDeLectura(lectura, cruce);
-  await db.update(flitoComprobantes)
-    .set({ ...columnas, detallePendiente: null, updatedAt: new Date() })
-    .where(eq(flitoComprobantes.id, id));
-  log.info({ comprobanteId: id, por: ctx.userId, motivo: columnas.motivoPendiente, cruce: columnas.cruce }, 'Comprobante releído');
-  // HU #12632 (AC4): la relectura exitosa intenta auto-aplicar con el cruce recién calculado; si no
-  // procede o falla, la fila queda como la reescribió la relectura (pendiente con su motivo).
-  try {
-    const auto = await autoAplicar(id, lectura, cruce, ctx);
-    if (auto) return auto.detalle;
-  } catch (e) {
-    log.warn({ comprobanteId: id, ...resumenFallo(e) }, 'Auto-aplicación tras releer fallida: el comprobante queda pendiente');
-  }
-  return detalle(id);
 }
