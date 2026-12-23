@@ -435,8 +435,8 @@ test.describe('HU #12612 · AC4 — la cola agrupada por carga con filtros', () 
 });
 
 test.describe('HU #12612 · AC5 — detalle: visor y datos leídos con confianza', () => {
-  /** Mutantes: `paginaInicial` ignorada → scrollTop 0; derivar el nivel en el front → «Baja» con confianza 0.9 se pintaría «Alta». */
-  test('«Ver» (aplicado) abre el visor en la página del documento, la cabecera de 3 líneas y los chips por nivel; sin Asociar/Aplicar/Descartar', async ({ page }) => {
+  /** Mutantes: el visor ignora `paginas` → dos imágenes; derivar el nivel en el front → «Baja» con confianza 0.9 se pintaría «Alta». */
+  test('«Ver» (aplicado) abre el visor con la página del documento, la cabecera de 3 líneas y los chips por nivel; sin Asociar/Aplicar/Descartar', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER);
     const APLICADO = { estado: 'aplicado', motivoPendiente: null, aplicadoEn: '2026-09-16T16:00:00.000Z', aplicadoAutomaticamente: true, paginas: [2], archivo: { nombre: 'dos.pdf', contentType: 'application/pdf' } };
     await mockCola(page, { items: [fila(APLICADO)], total: 1, page: 1, pageSize: 50 });
@@ -447,9 +447,8 @@ test.describe('HU #12612 · AC5 — detalle: visor y datos leídos con confianza
     const dialog = page.getByRole('dialog', { name: 'Comprobante · dos.pdf · p. 2' });
     await expect(dialog).toBeVisible();
     const paginas = dialog.locator('img[alt*=" — página "]');
-    await expect(paginas).toHaveCount(2);
-    const visor = dialog.locator('[data-pagina="2"]').locator('xpath=ancestor::div[contains(@class,"overflow-auto")][1]');
-    await expect.poll(() => visor.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(paginas).toHaveCount(1);
+    await expect(paginas).toHaveAttribute('alt', /página 2 de 2$/);
     const original = dialog.getByRole('link', { name: 'Abrir el archivo original ↗' });
     await expect(original).toHaveAttribute('target', '_blank');
     await expect(original).toHaveAttribute('rel', 'noopener');
@@ -520,6 +519,55 @@ test.describe('HU #12612 · AC5 — detalle: visor y datos leídos con confianza
     modo = 200;
     await dialog.getByRole('button', { name: 'Reintentar' }).click();
     await expect(dialog.getByRole('region', { name: 'Lectura' })).toContainText('Leído: Recibo de impuesto');
+  });
+});
+
+/** Escaneo sintético en blanco y negro (CCITTFax): cuatro páginas, cada una con un bloque negro. */
+const PDF_CCITT = fileURLToPath(new URL('../fixtures/escaneo-ccitt-cuatro-paginas.pdf', import.meta.url));
+
+test.describe('Bug #15238 · vista previa del detalle', () => {
+  async function abrirDetalle(page: Page, paginas: number[] | null) {
+    await loginAs(page, FINANCIERA_USER);
+    const APLICADO = { estado: 'aplicado', motivoPendiente: null, aplicadoEn: '2026-09-16T16:00:00.000Z', paginas, archivo: { nombre: 'escaneo.pdf', contentType: 'application/pdf' } };
+    await mockCola(page, { items: [fila(APLICADO)], total: 1, page: 1, pageSize: 50 });
+    await mockDetalle(page, detalle(APLICADO));
+    await page.route(/\/api\/flito\/comprobantes\/[0-9a-f-]+\/archivo$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/pdf', path: PDF_CCITT }));
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: /^Ver escaneo\.pdf/ }).click();
+    return page.getByRole('dialog', { name: /Comprobante · escaneo\.pdf/ });
+  }
+
+  /** Fracción de píxeles oscuros de cada página pintada: 0 es una hoja en blanco. */
+  const tinta = (imagenes: Locator) => imagenes.evaluateAll((els) => Promise.all(els.map(async (el) => {
+    const img = el as HTMLImageElement;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 100; canvas.height = 130;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, 100, 130);
+    const px = ctx.getImageData(0, 0, 100, 130).data;
+    let oscuros = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 128) oscuros += 1;
+    return oscuros / (px.length / 4);
+  })));
+
+  test('un escaneo CCITTFax se ve con su contenido, no en blanco; sin `paginas` se pintan todas', async ({ page }) => {
+    const dialog = await abrirDetalle(page, null);
+    const imagenes = dialog.locator('img[alt*=" — página "]');
+    await expect(imagenes).toHaveCount(4);
+    for (const fraccion of await tinta(imagenes)) expect(fraccion).toBeGreaterThan(0.1);
+  });
+
+  test('un documento de un consolidado pinta solo sus páginas (no contiguas) y «Abrir el archivo original» es el PDF completo', async ({ page }) => {
+    const dialog = await abrirDetalle(page, [2, 4]);
+    const imagenes = dialog.locator('img[alt*=" — página "]');
+    await expect(imagenes).toHaveCount(2);
+    await expect(imagenes.nth(0)).toHaveAttribute('alt', /página 2 de 4$/);
+    await expect(imagenes.nth(1)).toHaveAttribute('alt', /página 4 de 4$/);
+    const href = await dialog.getByRole('link', { name: 'Abrir el archivo original ↗' }).getAttribute('href');
+    const bytes = await page.evaluate(async (url) => (await (await fetch(url)).blob()).size, href!);
+    expect(bytes).toBe(readFileSync(PDF_CCITT).length);
   });
 });
 

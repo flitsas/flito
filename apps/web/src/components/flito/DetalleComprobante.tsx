@@ -238,7 +238,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
             ) : !archivo || !detalle || esPdf === null ? (
               <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>Cargando el documento…</div>
             ) : esPdf ? (
-              <VisorPdf url={archivo.url} nombre={detalle.archivo.nombre} paginaInicial={detalle.paginas?.[0]} />
+              <VisorPdf url={archivo.url} nombre={detalle.archivo.nombre} paginas={detalle.paginas} />
             ) : (
               <div role="group" aria-label="Imagen del documento" tabIndex={0} className="flit-focus h-full overflow-auto rounded-md" style={{ background: 'var(--color-border)' }}>
                 <img src={archivo.url} alt={detalle.archivo.nombre} className="w-full rounded-sm bg-[var(--color-surface-elevated)]" />
