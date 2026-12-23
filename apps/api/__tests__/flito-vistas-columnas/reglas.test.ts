@@ -14,9 +14,9 @@ const SIN_PII = new Set<string>();
 const CON_PII = new Set<string>(['tramites.cola.ver']);
 
 describe('catálogo flito-tramites', () => {
-  it('lista las 18 columnas en el orden acordado, con tramite como única fija (Épica #14821: «concesion» tras «empresa_gestora»)', () => {
+  it('lista las 19 columnas en el orden acordado, con tramite como única fija (Épica #15142: «prenda» tras «vehiculo»)', () => {
     expect(tabla.columnas.map((c) => c.clave)).toEqual([
-      'tramite', 'fuente', 'creado', 'aprobado', 'vehiculo', 'comprador', 'correo', 'nombre_gestor', 'correo_gestor', 'empresa_gestora',
+      'tramite', 'fuente', 'creado', 'aprobado', 'vehiculo', 'prenda', 'comprador', 'correo', 'nombre_gestor', 'correo_gestor', 'empresa_gestora',
       'concesion', 'transito', 'ciudad', 'soat', 'impuestos', 'logistica', 'derechos_transito', 'soportes',
     ]);
     expect(tabla.columnas.filter((c) => c.fija).map((c) => c.clave)).toEqual(['tramite']);
@@ -50,7 +50,7 @@ describe('catálogo flito-tramites', () => {
   });
 
   it('la vista del sistema de SOAT sí incluye «concesion», en el orden del catálogo', () => {
-    expect(TABLAS_VISTAS['flito-soat'].columnasSistema).toEqual(['vehiculo', 'concesion']);
+    expect(TABLAS_VISTAS['flito-soat'].columnasSistema).toEqual(['vehiculo', 'prenda', 'concesion']);
   });
 
   it('no resuelve claves heredadas del prototipo ni tablas desconocidas', () => {
