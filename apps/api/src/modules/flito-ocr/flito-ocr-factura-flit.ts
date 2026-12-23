@@ -426,29 +426,30 @@ function importesIguales(a: string, b: string): boolean {
 }
 
 /**
- * Una sola fila VISIBLE no prueba que haya un solo producto: otra con la descripción partida en varias
- * líneas no casa con `FILA_PRODUCTO`. El subtotal solo vale si coincide con el «Valor de Venta» de esa
- * fila; si difieren (otro producto oculto, descuento o cargo global) no se sabe qué cubre: ausente.
- * Un subtotal ya ausente o dudoso se devuelve tal cual: la fila no lo cambia.
+ * Avalúo de la fila identificada del vehículo. El subtotal solo se da por fiable si coincide con el
+ * «Valor de Venta» de esa fila: una sola fila VISIBLE no prueba que haya un solo producto (otra con la
+ * descripción partida no casa con `FILA_PRODUCTO`), y un descuento o cargo global también los separa.
+ * Si el subtotal falta, es dudoso o no coincide (plantillas sin bloque de totales, p. ej.), se devuelve
+ * el valor de la fila como NO confiable (Bug #15236): la UI lo advierte y permite corregirlo, en vez
+ * de dejarlo en blanco.
  */
-function avaluoDeFilaUnica(texto: string, fila: FilaProductoFactura): CampoExtraido {
+function avaluoDeFila(texto: string, fila: FilaProductoFactura): CampoExtraido {
   const subtotal = parsearSubtotalBaseGravable(texto);
-  if (!subtotal.confiable || subtotal.valor === null) return subtotal;
   const valorFila = importeFacturaN(fila.valorVenta);
-  return valorFila !== null && importesIguales(valorFila, subtotal.valor) ? subtotal : ausente();
+  if (subtotal.confiable && valorFila !== null && subtotal.valor !== null && importesIguales(valorFila, subtotal.valor)) return subtotal;
+  return dudoso(valorFila ?? fila.valorVenta);
 }
 
 /**
- * Avalúo (AC4–AC6): el valor del vehículo antes de impuestos. Una fila de producto → el subtotal
- * gravable, si coincide con esa fila ({@link avaluoDeFilaUnica}). Varias → solo la fila cuya descripción
- * trae el VIN confiable de Notas Finales, porque es lo único que la identifica con certeza; si no hay
- * una y solo una, ausente. Sin filas reconocibles no se sabe si el subtotal es solo del vehículo:
- * ausente también.
+ * Avalúo (AC4–AC6): el valor del vehículo antes de impuestos. Una fila de producto → se contrasta con
+ * el subtotal gravable ({@link avaluoDeFila}). Varias → solo la fila cuya descripción trae el VIN
+ * confiable de Notas Finales, porque es lo único que la identifica con certeza, y sale su valor sin
+ * contrastar con el subtotal (que suma todas); si no hay una y solo una, ausente. Sin filas
+ * reconocibles no se sabe cuál es el vehículo: ausente también.
  */
 export function avaluoDesdeFactura(texto: string, textoRaw: string, vin: string | null): CampoExtraido {
   const filas = filasProducto(textoRaw);
-  if (filas.length === 0) return ausente();
-  if (filas.length === 1) return avaluoDeFilaUnica(texto, filas[0]);
+  if (filas.length === 1) return avaluoDeFila(texto, filas[0]);
   if (!vin) return ausente();
   const delVehiculo = filas.filter((f) => f.descripcion.replace(/\s/g, '').toUpperCase().includes(vin));
   return delVehiculo.length === 1 ? campoDesdeCrudos([delVehiculo[0].valorVenta], importeFacturaN) : ausente();
