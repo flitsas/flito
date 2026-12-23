@@ -398,24 +398,71 @@ export interface FilaProductoFactura {
 
 const TOKEN_IMPORTE = /^\$?\d[\d.,]*$/;
 
+/** Límites de la tabla de productos en `-raw`, que puede perder los espacios entre palabras. */
+const INICIO_TABLA = /Detalles\s*de\s*Productos/i;
+const FIN_TABLA = /Descuentos\s*y\s*Recargos|Nro\.?\s*Tipo|Datos\s*de\s*Referencia|Notas\s*Finales|Datos\s*Totales/i;
+
+interface FilaNumerada extends FilaProductoFactura {
+  numero: number;
+  /** Un importe con `$` antes de la cola numérica: hay texto de otra fila metido en la descripción. */
+  importeIntercalado: boolean;
+}
+
 /**
- * Las filas de producto del texto `-raw`. Una fila de la tabla de impuestos también casa con
- * `FILA_PRODUCTO` (`1 IVA 01 IVA 19 $1.900.000,00`) y contarla convertiría cada factura de un producto
- * en una de varios: de un producto salen la cantidad y al menos dos importes; de un impuesto, el
- * porcentaje y uno solo.
+ * Una fila de la tabla de impuestos también casa con `FILA_PRODUCTO` (`1 IVA 01 IVA 19 $1.900.000,00`)
+ * y contarla convertiría cada factura de un producto en una de varios: de un producto salen la cantidad
+ * y al menos dos importes; de un impuesto, el porcentaje y uno solo.
+ */
+function filaDesdeLinea(linea: string): FilaNumerada | null {
+  const l = linea.trim().replace(/\$\s+/g, '$');
+  const m = FILA_PRODUCTO.exec(l);
+  if (!m) return null;
+  const tokens = l.split(/\s+/);
+  let numericosFinales = 0;
+  while (numericosFinales < tokens.length && TOKEN_IMPORTE.test(tokens[tokens.length - 1 - numericosFinales])) numericosFinales++;
+  if (numericosFinales < 3) return null;
+  return {
+    numero: Number(m[1]),
+    descripcion: m[2].replace(/\s+/g, ' ').trim(),
+    valorVenta: tokens[tokens.length - 1],
+    importeIntercalado: tokens.slice(0, tokens.length - numericosFinales).some((t) => t.startsWith('$')),
+  };
+}
+
+/** Índices `[desde, hasta)` de la tabla de productos; el encabezado puede venir en dos renglones. */
+function tablaProductos(lineas: string[]): [number, number] {
+  const ini = lineas.findIndex((l, i) => INICIO_TABLA.test(l) || INICIO_TABLA.test(`${l} ${lineas[i + 1] ?? ''}`));
+  if (ini < 0) return [0, 0];
+  const fin = lineas.findIndex((l, i) => i > ini && FIN_TABLA.test(l));
+  return [ini + 1, fin < 0 ? lineas.length : fin];
+}
+
+/**
+ * Las filas de producto del texto `-raw`. `-raw` puede partir una fila en varios renglones (número,
+ * código, descripción y, al final, U/M, cantidad e importes; Bug #15236): solo dentro de la tabla de
+ * productos, los renglones que arrancan con el número de fila que toca se unen hasta completar una
+ * fila que termine en un importe con `$`. Una fila entera en un renglón descarta lo que se venía uniendo.
  */
 export function filasProducto(textoRaw: string): FilaProductoFactura[] {
+  const lineas = textoRaw.split(/\r?\n/).map((l) => l.trim());
+  const [desde, hasta] = tablaProductos(lineas);
   const filas: FilaProductoFactura[] = [];
-  for (const crudo of textoRaw.split(/\r?\n/)) {
-    const l = crudo.trim().replace(/\$\s+/g, '$');
-    const m = FILA_PRODUCTO.exec(l);
-    if (!m) continue;
-    const tokens = l.split(/\s+/);
-    let numericosFinales = 0;
-    while (numericosFinales < tokens.length && TOKEN_IMPORTE.test(tokens[tokens.length - 1 - numericosFinales])) numericosFinales++;
-    if (numericosFinales < 3) continue;
-    filas.push({ descripcion: m[2].replace(/\s+/g, ' ').trim(), valorVenta: tokens[tokens.length - 1] });
-  }
+  let siguiente = 1;
+  let partida: string[] = [];
+  const agregar = ({ numero, descripcion, valorVenta }: FilaNumerada) => {
+    filas.push({ descripcion, valorVenta });
+    siguiente = numero + 1;
+    partida = [];
+  };
+  lineas.forEach((l, i) => {
+    const entera = filaDesdeLinea(l);
+    if (entera) { agregar(entera); return; }
+    if (i < desde || i >= hasta) { partida = []; return; }
+    if (partida.length === 0 && /^(\d{1,3})(?:\s|$)/.exec(l)?.[1] !== String(siguiente)) return;
+    partida.push(l);
+    const unida = filaDesdeLinea(partida.join(' '));
+    if (unida && !unida.importeIntercalado && unida.valorVenta.startsWith('$')) agregar(unida);
+  });
   return filas;
 }
 
@@ -428,7 +475,7 @@ function importesIguales(a: string, b: string): boolean {
 /**
  * Avalúo de la fila identificada del vehículo. El subtotal solo se da por fiable si coincide con el
  * «Valor de Venta» de esa fila: una sola fila VISIBLE no prueba que haya un solo producto (otra con la
- * descripción partida no casa con `FILA_PRODUCTO`), y un descuento o cargo global también los separa.
+ * fila que no se reconozca no cuenta), y un descuento o cargo global también los separa.
  * Si el subtotal falta, es dudoso o no coincide (plantillas sin bloque de totales, p. ej.), se devuelve
  * el valor de la fila como NO confiable (Bug #15236): la UI lo advierte y permite corregirlo, en vez
  * de dejarlo en blanco.
