@@ -17,7 +17,7 @@ import {
 import type { ChipTone } from '../components/flit/StatusChip';
 import { ApiError, api } from './api';
 import { enviarCargaEnTandas, fusionarResultadoCarga, type ItemCarga } from './carga-masiva';
-import { PDF_WORKER_SRC } from './pdfWorker';
+import { PDF_WASM_URL, PDF_WORKER_SRC } from './pdfWorker';
 
 export const RUTA_COMPROBANTES = '/flito/comprobantes';
 
@@ -430,7 +430,7 @@ export async function contarPaginasPdf(archivo: File): Promise<number> {
     const pdfjs = await import('pdfjs-dist');
     pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
     workerCompartido ??= new pdfjs.PDFWorker();
-    tarea = pdfjs.getDocument({ data: new Uint8Array(await archivo.arrayBuffer()), worker: workerCompartido });
+    tarea = pdfjs.getDocument({ data: new Uint8Array(await archivo.arrayBuffer()), worker: workerCompartido, wasmUrl: PDF_WASM_URL });
     // `Promise.race`: un worker colgado (script que nunca llega, lector roto) no puede bloquear la
     // selección ni el envío. Se registra sin nombre de archivo ni contenido.
     const doc = await Promise.race([tarea.promise, tiempoAgotado(PDF_CONTEO_TIMEOUT_MS)]);
