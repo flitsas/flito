@@ -441,7 +441,7 @@ function ModalCarga({ bolsa, onClose, onHecho, onInactiva }: {
       // Opcional: la carga se registra el día en que se ordena la transferencia, que suele ser antes
       // de que el banco emita el comprobante.
       if (archivo) form.append('soporte', archivo);
-      const r = await bolsasApi.cargarTransito(bolsa.id, form);
+      await bolsasApi.cargarTransito(bolsa.id, form);
       toastOk(toastValorGuardado(valorOk.valor));
       onHecho();
     } catch (e) {
