@@ -44,7 +44,7 @@ export default function CampoValorMiles({
       aria-describedby={described}
       onChange={(e) => {
         const tipo = 'inputType' in e.nativeEvent ? (e.nativeEvent as InputEvent).inputType : undefined;
-        onCambio(alEscribirValorMiles(e.target.value, tipo));
+        onCambio(alEscribirValorMiles(e.target.value, valor, tipo));
       }}
     />
     {pista && (
