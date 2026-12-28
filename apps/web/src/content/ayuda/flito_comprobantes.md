@@ -10,8 +10,8 @@ consultas:
   - qué leyó FLITO del comprobante
   - por qué me pide un motivo
   - cómo reviso los pendientes uno tras otro
-version: 1.15
-fecha: 2026-12-23
+version: 1.16
+fecha: 2026-12-28
 ---
 ## Qué es
 
@@ -72,7 +72,7 @@ En el detalle puede cambiar todo lo leído:
 1. Elija el **Trámite**. FLITO sugiere los trámites que coinciden con lo leído (**Sugerido · por placa**, **por VIN** o **por ID FLIT**); con un solo sugerido ya viene puesto. Una **placa parecida** hay que elegirla. Si el suyo no está, escriba al menos 3 caracteres del **ID FLIT**, la **placa** o el **VIN** y elija uno de los resultados. La ✕ **Quitar trámite** vacía el campo.
 2. Diga qué es el documento: **Comprobante de pago** o **Documentación del trámite**. Si FLITO lo leyó con confianza, ya viene marcado; si no, márquelo usted. En **Revisar uno tras otro**, un impuesto sin sello de pago viene marcado como **Comprobante de pago** y FLITO le pide el motivo: si no es un pago, cámbielo a **Documentación del trámite**. Si FLITO no tiene el impuesto de ese trámite, queda como se leyó.
 3. Elija el **Concepto**. Junto a cada opción verá si ese trámite lo admite o por qué no (**ya pagado**, **liquidado**, **no gestionado**, **sin registro**, **ya documentado**, **estado no permitido**). **Sin registro** quiere decir que FLITO no tiene el impuesto de ese trámite: regístrelo en el detalle del trámite o adjunte el documento como documentación. En un pago de **Servicios adicionales**, elija además el **Tipo de servicio** del catálogo activo: al aplicar, ese servicio queda asignado al trámite con el valor del comprobante. Si el tipo ya estaba asignado a mano, la lista lo marca **Ya asignado · se actualizará el valor** y el comprobante corrige ese valor. Si ya lo pagó otro comprobante, lo marca **Ya tiene un comprobante aplicado** y no se puede elegir: un tipo lleva un solo comprobante por trámite. Sin tipo, **Aplicar** no se habilita.
-4. Revise los datos leídos y corrija lo que haga falta. En un pago, el **Valor** es obligatorio (pesos, sin puntos ni signo); en documentación no se pide.
+4. Revise los datos leídos y corrija lo que haga falta. En un pago, el valor (soporte, SOAT o impuesto) es obligatorio: el punto separa los miles (`236.700`); en documentación no se pide.
 5. Si aparece la pregunta del motivo, respóndala: es por las mismas razones de arriba. Si lo adjunta como documentación, también se le pregunta cuando usa una placa distinta o cambia un concepto o un dato leído con seguridad.
 6. Pulse **Aplicar** (pago) o **Adjuntar** (documentación). Si falta algo, FLITO se lo marca y no envía nada. Al terminar, la cola se actualiza y verá el mensaje **Comprobante aplicado a …** o **Documentación adjuntada a …**.
 7. Si el trámite no admite ese pago (por ejemplo, ya está pagado), FLITO se lo dice y le ofrece **Adjuntar como documentación**: el documento queda en el trámite sin contar como pago. Si ya había otro comprobante con ese valor, **Reemplazar** le pide un motivo, descarta el anterior y aplica este.
