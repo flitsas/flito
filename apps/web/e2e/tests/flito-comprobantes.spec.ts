@@ -739,7 +739,7 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(lectura.locator('label', { hasText: 'Tipo de documento' })).toHaveCount(0);
     const valor = dialog.getByLabel(/^Valor/);
     await expect(valor).toHaveValue('312.000');
-    await expect(valor).toHaveAccessibleDescription('El punto separa los miles: 236.700.');
+    await expect(valor).toHaveAccessibleDescription('El punto separa los miles: 236.700. Se guarda 312000. En pantalla: 312.000.');
     await expect(dialog.getByLabel('Número de documento')).toHaveValue('2026-00123');
     await expect(lectura.getByText('Baja', { exact: true })).toHaveCount(1);
     await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(1);
