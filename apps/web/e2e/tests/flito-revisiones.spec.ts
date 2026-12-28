@@ -61,6 +61,22 @@ test.describe('FLITO — Revisiones OCR', () => {
       .toHaveText('Se guardó 250.000. El número es 250000.');
   });
 
+  test('al resolver sin valor escrito no informa ningún valor guardado', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockLista(page, [{ ...REVISION_SOAT, extraccion: { placa: REVISION_SOAT.extraccion.placa }, registroId: 'soat1', registroActual: SOAT_CANDIDATOS[0] }]);
+    await page.route(/\/api\/flito\/revisiones\/r1\/resolver$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
+
+    await page.goto('/flito/revisiones');
+    await page.getByRole('button', { name: 'Confirmar y resolver' }).click();
+    await page.locator('textarea').fill('Validado contra el documento');
+    const respuesta = page.waitForResponse(/\/revisiones\/r1\/resolver$/);
+    await page.getByRole('button', { name: 'Resolver', exact: true }).click();
+    await respuesta;
+    await expect(page.getByRole('button', { name: 'Confirmar y resolver' })).toBeVisible();
+    await expect(page.getByText(/Se guardó/)).toHaveCount(0);
+  });
+
   test('cola vacía muestra el estado vacío', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockLista(page, []);
