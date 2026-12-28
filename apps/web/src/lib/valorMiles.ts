@@ -24,18 +24,25 @@ export function agrupacionMilesValida(texto: string): boolean {
   return /^\d{1,3}(\.\d{3})+$/.test(t);
 }
 
+const contarPuntos = (texto: string) => texto.split('.').length - 1;
+
 /**
  * Mientras se escribe: dígitos → grupos de 3.
- * Un pegado con agrupación inválida (`236.70`) se deja tal cual para bloquear al guardar.
+ * `anterior` es lo que mostraba el campo: sirve para distinguir el punto que escribe la persona
+ * del que pone el campo. El texto se deja tal cual (y `validarValorMiles` decide) cuando:
+ * trae coma u otros caracteres; es un pegado con agrupación inválida; trae más puntos que
+ * `anterior` (la persona escribió uno); o conserva un punto y `anterior` no era el formato del
+ * campo (se está editando un punto propio). Así teclear `236.70` queda `236.70`, mientras que
+ * añadir o borrar dígitos sobre `236.700` reagrupa (`2.367.000`, `23.670`).
  */
-export function alEscribirValorMiles(texto: string, inputType?: string): string {
-  if (texto.includes(',') || /[^\d.,]/.test(texto)) return texto;
+export function alEscribirValorMiles(texto: string, anterior: string, inputType?: string): string {
+  if (texto.includes(',') || /[^\d.]/.test(texto)) return texto;
   const pegado = inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
-  if (pegado && texto.includes('.') && !agrupacionMilesValida(texto.trim())) return texto;
-  const digitos = texto.replace(/\./g, '');
-  if (!digitos) return '';
-  if (!/^\d+$/.test(digitos)) return texto;
-  return formatearMiles(digitos);
+  if (pegado && texto.includes('.') && !agrupacionMilesValida(texto)) return texto;
+  if (contarPuntos(texto) > contarPuntos(anterior)) return texto;
+  const anteriorPropio = anterior.includes('.') && anterior !== formatearMiles(anterior);
+  if (anteriorPropio && texto.includes('.')) return texto;
+  return formatearMiles(texto);
 }
 
 export function validarValorMiles(texto: string): ValidacionValorMiles {
