@@ -189,6 +189,25 @@ function conValorNormal(campos: Record<string, string>): Record<string, string> 
   return { ...campos, [CampoComprobante.VALOR_TOTAL]: Number.isInteger(pesos) ? String(pesos) : pesos.toFixed(2) };
 }
 
+/**
+ * Épica #15136: SOAT, impuesto y derecho toman el valor de la extracción especializada. Manda lo que la persona
+ * escribió; sin especializada (o sin valor en ella) se completa con la general. `valorTotal` es la misma clave en las tres.
+ */
+function valorParaElDueno(
+  general: ExtraccionComprobante,
+  propia: Record<string, CampoExtraido> | null,
+  { valor, userId, enGeneral, enEspecializada }: { valor: string | null; userId: number; enGeneral: boolean; enEspecializada: boolean },
+): Record<string, CampoExtraido> {
+  const base = propia ?? {};
+  const clave = CampoComprobante.VALOR_TOTAL;
+  if (!valor || enEspecializada) return base;
+  const leido = general[clave];
+  const dePersona = enGeneral || Boolean(leido?.confirmadoPor && !base[clave]?.confirmadoPor);
+  if (!dePersona && base[clave]?.valor) return base;
+  if (dePersona) return confirmar(base as Extraccion, { [clave]: valor }, userId) as Record<string, CampoExtraido>;
+  return { ...base, [clave]: { ...leido!, valor } };
+}
+
 /** Bug #15217: las causas de motivo, con lo guardado en la fila y la placa del trámite leída de la base. */
 async function causasDe(ej: Ejecutor, c: FilaLeida, body: AplicarBody, automatico: boolean): Promise<CausaMotivo[]> {
   const seguro = lecturaSeguraDe(c);
@@ -380,7 +399,13 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
   const hijo = paginas && !opciones.reutilizarSoporteAplicadoId ? await subirHijo(soporte, paginas, body.tramiteId) : null;
 
   const cruce = esSugerido ? (c.cruce ?? CruceComprobante.MANUAL) : CruceComprobante.MANUAL;
-  const argsBase = { tramiteId: body.tramiteId, extraccionDestino: extraccionDestino ?? {}, motivo: body.motivo ?? null, fechaPago: fechaPagoDe(lectura.fechaDocumento), ctx };
+  // El dueño lee SU extracción: se le pasa con el valor que queda en el comprobante (la fila guarda la suya intacta).
+  const paraElDueno = valorParaElDueno(extraccion, extraccionDestino, {
+    valor: lectura.valor, userId: ctx.userId,
+    enGeneral: universales[CampoComprobante.VALOR_TOTAL] !== undefined || opciones.valor !== undefined,
+    enEspecializada: destino[CampoComprobante.VALOR_TOTAL] !== undefined,
+  });
+  const argsBase = { tramiteId: body.tramiteId, extraccionDestino: paraElDueno, motivo: body.motivo ?? null, fechaPago: fechaPagoDe(lectura.fechaDocumento), ctx };
   let args: PagoArgs | null = null;
   let bolsa: DescuentoBolsaDto | null = null;
   return {
