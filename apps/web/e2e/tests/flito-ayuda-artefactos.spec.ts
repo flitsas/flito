@@ -234,7 +234,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
       '01-compuerta.png', '02-mapeo-de-conceptos.png', '03-editar-concepto.png', '04-terceros.png', '05-sincronizar-terceros.png'] },
     siigo_operacion: { version: '1.7', fecha: '2026-11-25', diagrama: 'camino-caso-detenido.svg', capturas: [
       '01-bandeja.png', '02-ver-caso.png', '03-reintentar-varios.png'] },
-    flito_comprobantes: { version: '1.15', fecha: '2026-12-23', diagrama: 'camino-comprobante.svg', capturas: [
+    flito_comprobantes: { version: '1.17', fecha: '2026-12-28', diagrama: 'camino-comprobante.svg', capturas: [
       '01-cargar.png', '02-cola.png', '03-asociar.png'] },
     flito_conciliacion: { version: '1.7', fecha: '2026-11-25', diagrama: 'ciclo-boleta.svg', capturas: [
       '01-cargar-boleta.png', '02-bandeja.png', '03-detalle-sin-cuadrar.png', '04-conciliar.png', '05-comprobante-pse.png'] },
@@ -325,7 +325,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
-    flito_revisiones: { version: '1.8', fecha: '2026-11-25', diagrama: 'resolver-o-descartar.svg', capturas: [
+    flito_revisiones: { version: '1.9', fecha: '2026-12-28', diagrama: 'resolver-o-descartar.svg', capturas: [
       '01-cola-y-documento.png', '02-revisar-campos.png', '04-reintentar-lectura.png', '03-constancia.png'] },
     flito_bitacora: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-movimientos.png'] },
     flito_comparendos: { version: '1.7', fecha: '2026-11-25', diagrama: 'ciclo-monitoreo.svg', capturas: [

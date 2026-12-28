@@ -737,9 +737,9 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(lectura.locator('form').getByText('Alta', { exact: true })).toHaveCount(1); // la del tipo, en la cabecera
     await expect(lectura.getByText('Leído: Recibo de impuesto')).toBeVisible();
     await expect(lectura.locator('label', { hasText: 'Tipo de documento' })).toHaveCount(0);
-    const valor = dialog.getByLabel('Valor', { exact: true });
-    await expect(valor).toHaveValue('312000');
-    await expect(valor).toHaveAccessibleDescription('Pesos, sin puntos ni signo');
+    const valor = dialog.getByLabel(/^Valor/);
+    await expect(valor).toHaveValue('312.000');
+    await expect(valor).toHaveAccessibleDescription('El punto separa los miles: 236.700. Se guarda 312000. En pantalla: 312.000.');
     await expect(dialog.getByLabel('Número de documento')).toHaveValue('2026-00123');
     await expect(lectura.getByText('Baja', { exact: true })).toHaveCount(1);
     await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(1);
@@ -812,12 +812,12 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(select.locator('option[value="impuesto"]')).toHaveText('Impuesto · ya pagado');
     await expect(select.locator('option[disabled]')).toHaveCount(0);
     // Valor: existe editable (vacío, «Sin lectura») con pago y desaparece con documentación (D3).
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveCount(1);
+    await expect(dialog.getByLabel(/^Valor/)).toHaveCount(1);
     await dialog.getByRole('radio', { name: 'Documentación del trámite' }).check();
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel(/^Valor/)).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Adjuntar' })).toBeVisible();
     await dialog.getByRole('radio', { name: 'Comprobante de pago' }).check();
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel(/^Valor/)).toHaveValue('');
   });
 
   /** Mutantes: GET con query o sin debounce (más de un POST); resultados delante de los sugeridos; tratar la respuesta vieja. */
@@ -879,7 +879,7 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     await expect.poll(() => aplicar.bodies.length).toBe(1);
     expect(aplicar.bodies[0]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: true });
     await expect(dialog).toHaveCount(0);
-    await expect(toast(page)).toHaveText('Comprobante aplicado a FLIT-10250 · Impuesto.');
+    await expect(toast(page)).toHaveText('Se guardó 312.000. El número es 312000. Comprobante aplicado a FLIT-10250 · Impuesto.');
     await expect.poll(() => gets.length).toBeGreaterThan(antes);
     await expect(page.getByRole('heading', { level: 1, name: 'Finanzas — Comprobantes' })).toBeFocused();
 
@@ -887,9 +887,9 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     await dialog.getByLabel('Número de documento').fill('2026-00999'); // leído con confianza baja
     await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await dialog.getByLabel('Número de documento').fill('2026-00123');
-    await dialog.getByLabel('Valor', { exact: true }).fill('312.000'); // el mismo valor escrito de otra forma
+    await dialog.getByLabel(/^Valor/).fill('312.000'); // el mismo valor escrito de otra forma
     await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
-    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await dialog.getByLabel(/^Valor/).fill('350000');
     const motivo = dialog.getByLabel('¿Por qué cambias lo leído?');
     await expect(motivo).toHaveAttribute('maxlength', '500');
     await expect(motivo).toHaveAccessibleDescription(/Queda en la auditoría del comprobante\. No escribas datos personales/);
@@ -947,7 +947,7 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     const aplicar = await mockPost(page, RUTA_APLICAR, (body) => (body.motivo ? aplicado200(body)
       : { status: 400, body: { error: 'Falta el motivo', codigo: 'motivo_requerido', causas: ['sin_sello', 'cambia_dato'] } }));
     const dialog = await abrirCon(page, null);
-    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await dialog.getByLabel(/^Valor/).fill('350000');
     await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     const motivo = dialog.getByLabel('No vimos el sello de pago. ¿Por qué lo aplicas como pago?');
@@ -992,10 +992,10 @@ test.describe('HU #12634 · AC3 — validación al pulsar, no botón muerto', ()
     await dialog.getByRole('listbox').getByRole('option').first().click();
     await dialog.getByRole('combobox', { name: 'Concepto' }).selectOption('impuesto');
     await primaria.click();
-    await expect(alerts).toHaveText(['Escribe el valor pagado: sin valor no se puede aplicar un pago.']);
-    await expect(dialog.getByLabel('Valor', { exact: true })).toBeFocused();
+    await expect(alerts).toHaveText(['El valor debe ser mayor que cero.']);
+    await expect(dialog.getByLabel(/^Valor/)).toBeFocused();
     expect(aplicar.bodies).toHaveLength(0);
-    await dialog.getByLabel('Valor', { exact: true }).fill('312000');
+    await dialog.getByLabel(/^Valor/).fill('312000');
     await primaria.click();
     await expect(dialog.getByRole('button', { name: 'Aplicando…' })).toBeDisabled();
     release();
@@ -1022,7 +1022,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     });
     const rojo = await dangerInk(page);
     let dialog = await abrirPanel(page);
-    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await dialog.getByLabel(/^Valor/).fill('350000');
     await dialog.getByLabel('¿Por qué cambias lo leído?').fill('Valor corregido');
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     let alerta = dialog.getByRole('alert');
@@ -1030,7 +1030,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(alerta).not.toHaveClass(/text-red/);
     expect(await alerta.evaluate((el) => getComputedStyle(el).color)).not.toBe(rojo);
     await expect(dialog.getByRole('button', { name: 'Aplicar' })).toBeEnabled();
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveValue('350000');
+    await expect(dialog.getByLabel(/^Valor/)).toHaveValue('350.000');
     await alerta.getByRole('button', { name: 'Adjuntar como documentación' }).click();
     await expect.poll(() => aplicar.bodies.length).toBe(2);
     expect(aplicar.bodies[1]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: false, campos: { valorTotal: '350000' }, motivo: 'Valor corregido' });
@@ -1115,7 +1115,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(dialog).toHaveCount(0);
     expect(descartar.bodies).toEqual([{ motivo: 'Duplicado del anterior' }]);
     expect(aplicar.bodies).toHaveLength(3);
-    await expect(toast(page)).toHaveText('Comprobante aplicado a FLIT-10250 · Impuesto.');
+    await expect(toast(page)).toHaveText('Se guardó 312.000. El número es 312000. Comprobante aplicado a FLIT-10250 · Impuesto.');
 
     dialog = await abrirPanel(page);
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
@@ -1145,9 +1145,9 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(alerta).toHaveText('Revisa los datos marcados. Confirmar campos exige motivo');
 
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Escribe el valor pagado: sin valor no se puede aplicar un pago.');
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-    await expect(dialog.getByLabel('Valor', { exact: true })).toBeFocused();
+    await expect(dialog.getByRole('alert')).toHaveText('El valor debe ser mayor que cero.');
+    await expect(dialog.getByLabel(/^Valor/)).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByLabel(/^Valor/)).toBeFocused();
 
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     await expect(dialog.getByRole('alert')).toHaveText('No se pudo aplicar. Vuelve a intentarlo. Se cayó');

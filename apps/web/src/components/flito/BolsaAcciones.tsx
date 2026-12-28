@@ -12,6 +12,8 @@ import {
 } from '@operaciones/shared-types';
 import { api, bolsasCompaniaApi, errorMessage } from '../../lib/api';
 import { descargarCsv, errorBolsa, etiquetaPeriodo, fechaHora, hoyColombia, pesos } from '../../lib/bolsas';
+import { toastValorGuardado, validarValorMiles } from '../../lib/valorMiles';
+import CampoValorMiles from '../flit/CampoValorMiles';
 import Campo from './BolsaCampo';
 import FlitModal from '../flit/FlitModal';
 import FlitOrganismoCombobox from '../flit/FlitOrganismoCombobox';
@@ -212,17 +214,17 @@ export function ModalRecarga({
   const [error, setError] = useState<ErrorAccion>(null);
   const [duplicado, setDuplicado] = useState<RespuestaRecarga | null>(null);
 
-  const valorNum = Number(valor);
-  const valorInvalido = valor.trim() === '' || !Number.isFinite(valorNum) || valorNum <= 0;
-  const puedeGuardar = !valorInvalido && archivo !== null && !enviando && companiaId !== null && bolsaId !== null;
+  const valorOk = validarValorMiles(valor);
+  const valorInvalido = !valorOk.ok;
+  const puedeGuardar = valorOk.ok && archivo !== null && !enviando && companiaId !== null && bolsaId !== null;
 
   async function guardar() {
-    if (!puedeGuardar || !archivo || companiaId === null || bolsaId === null) return;
+    if (!puedeGuardar || !archivo || !valorOk.ok || companiaId === null || bolsaId === null) return;
     setEnviando(true);
     setError(null);
     try {
       const form = new FormData();
-      form.append('valor', String(valorNum));
+      form.append('valor', String(valorOk.valor));
       form.append('fecha', fecha);
       if (observacion.trim()) form.append('observacion', observacion.trim());
       form.append('soporte', archivo);
@@ -236,7 +238,7 @@ export function ModalRecarga({
         onRefrescar();
         return;
       }
-      toast.success(`Recarga de ${pesos(r.movimiento.valor)} registrada. Saldo: ${pesos(r.saldo)}.`);
+      toast.success(toastValorGuardado(r.movimiento.valor));
       onRefrescar();
       onClose();
     } catch (e) {
@@ -278,9 +280,8 @@ export function ModalRecarga({
         {intro}
         {selector}
         <Campo etiqueta="Valor de la recarga *"
-          error={valor.trim() !== '' && valorInvalido ? 'El valor de la recarga debe ser mayor que cero.' : null}>
-          <input type="number" min="1" step="1" className={flitInp} value={valor} required
-            onChange={(e) => setValor(e.target.value)} placeholder="Ej. 5000000" />
+          error={valor.trim() !== '' && valorInvalido ? valorOk.mensaje : null}>
+          <CampoValorMiles valor={valor} onCambio={setValor} required />
         </Campo>
 
         <Campo etiqueta="Fecha" ayuda="Determina el periodo contable al que se imputa la entrada.">
