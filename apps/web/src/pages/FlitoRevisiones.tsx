@@ -16,10 +16,11 @@ import {
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import CampoValorMiles from '../components/flit/CampoValorMiles';
 import { FlitCard, FlitField, flitInp } from '../components/flit/flitPageKit';
-import { rotuloValorMiles, textoValorMilesInicial, validarValorMiles } from '../lib/valorMiles';
+import { rotuloValorMiles, textoValorMilesInicial, toastValorGuardado, validarValorMiles } from '../lib/valorMiles';
 import StatusChip from '../components/flit/StatusChip';
 import GradientButton from '../components/flit/GradientButton';
 import Pestanas from '../components/flit/Pestanas';
+import { toastOk } from '../components/flit/ToastFlito';
 import InlineAlert from '../components/flit/InlineAlert';
 import { Girador, Vacio } from '../components/flit/Cargador';
 import { Icono } from '../components/flit/kit/Icono';
@@ -249,15 +250,18 @@ function Formulario({ revision, soloLectura, onResuelta, onActualizada }: {
   const enviar = async () => {
     setError(null);
     const camposEnvio = { ...valores };
+    let valorGuardado: number | null = null;
     if (modo === 'resolver' && (valores.valorTotal ?? '').trim() !== '') {
       const v = validarValorMiles(valores.valorTotal ?? '');
       if (!v.ok) { setError(v.mensaje); return; }
       camposEnvio.valorTotal = String(v.valor);
+      valorGuardado = v.valor;
     }
     setEnviando(true);
     try {
       if (modo === 'resolver') await api.post(`/flito/revisiones/${revision.id}/resolver`, { registroId, campos: camposEnvio, motivo });
       else await api.post(`/flito/revisiones/${revision.id}/descartar`, { motivo });
+      if (valorGuardado !== null) toastOk(toastValorGuardado(valorGuardado), { duracionMs: 8_000 });
       onResuelta();
     } catch (e) { setError(errorMessage(e)); }
     finally { setEnviando(false); }
