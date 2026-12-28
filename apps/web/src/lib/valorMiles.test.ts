@@ -21,23 +21,60 @@ describe('formatearMiles', () => {
   });
 });
 
+/** Teclea al final, carácter a carácter, encadenando el valor anterior como hace el campo. */
+const teclear = (teclas: string, inicial = '') =>
+  [...teclas].reduce((valor, tecla) => alEscribirValorMiles(valor + tecla, valor, 'insertText'), inicial);
+const borrar = (valor: string) => alEscribirValorMiles(valor.slice(0, -1), valor, 'deleteContentBackward');
+const pegar = (texto: string, anterior = '') => alEscribirValorMiles(texto, anterior, 'insertFromPaste');
+
 describe('alEscribirValorMiles', () => {
   it('formatea al ir escribiendo dígitos', () => {
-    assert.equal(alEscribirValorMiles('2'), '2');
-    assert.equal(alEscribirValorMiles('2367'), '2.367');
-    assert.equal(alEscribirValorMiles('236700'), '236.700');
-    assert.equal(alEscribirValorMiles('236.'), '236');
+    assert.equal(teclear('2'), '2');
+    assert.equal(teclear('2367'), '2.367');
+    assert.equal(teclear('236700'), '236.700');
+    assert.equal(teclear('1234567'), '1.234.567');
+  });
+  it('teclear 236.70 conserva el punto escrito y se rechaza al validar', () => {
+    assert.equal(teclear('236.'), '236.');
+    const valor = teclear('236.70');
+    assert.equal(valor, '236.70');
+    assert.deepEqual(validarValorMiles(valor), { ok: false, mensaje: MSG_VALOR_AGRUPACION });
+    assert.equal(pistaValorMiles(valor), null);
+  });
+  it('teclear con los puntos en su sitio queda válido', () => {
+    assert.equal(teclear('236.700'), '236.700');
+    assert.deepEqual(validarValorMiles(teclear('236.700')), { ok: true, valor: 236700 });
+    assert.equal(teclear('1.234.567'), '1.234.567');
+    assert.deepEqual(validarValorMiles(teclear('1.234.567')), { ok: true, valor: 1234567 });
+  });
+  it('un punto escrito sobre los que puso el campo no se reinterpreta', () => {
+    assert.equal(teclear('.00', teclear('2367')), '2.367.00');
+  });
+  it('añadir y borrar dígitos sobre 236.700 reagrupa', () => {
+    assert.equal(teclear('0', '236.700'), '2.367.000');
+    assert.equal(borrar('236.700'), '23.670');
+    assert.equal(borrar(borrar('236.700')), '2.367');
+  });
+  it('quien borra su punto mal puesto recupera el formato', () => {
+    let valor = teclear('236.70');
+    while (valor !== '236') valor = borrar(valor);
+    assert.equal(teclear('700', valor), '236.700');
+  });
+  it('completar un valor mal agrupado lo deja válido', () => {
+    assert.equal(teclear('0', '236.70'), '236.700');
   });
   it('un pegado con agrupación inválida no se reformatea', () => {
-    assert.equal(alEscribirValorMiles('236.70', 'insertFromPaste'), '236.70');
+    assert.equal(pegar('236.70'), '236.70');
+    assert.equal(pegar('236.70', '236.700'), '236.70');
   });
   it('un pegado válido o solo dígitos sí se formatea', () => {
-    assert.equal(alEscribirValorMiles('236700', 'insertFromPaste'), '236.700');
-    assert.equal(alEscribirValorMiles('236.700', 'insertFromPaste'), '236.700');
+    assert.equal(pegar('236700'), '236.700');
+    assert.equal(pegar('236.700'), '236.700');
+    assert.equal(pegar('236700', '236.70'), '236.700');
   });
   it('coma u otros caracteres se dejan para validar al guardar', () => {
-    assert.equal(alEscribirValorMiles('236,700'), '236,700');
-    assert.equal(alEscribirValorMiles('abc'), 'abc');
+    assert.equal(teclear('236,700'), '236,700');
+    assert.equal(teclear('abc'), 'abc');
   });
 });
 
