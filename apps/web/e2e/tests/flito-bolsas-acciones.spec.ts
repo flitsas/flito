@@ -148,7 +148,7 @@ test.describe('FLITO — Bolsas · registrar y cerrar', () => {
     await expect(guardar).toBeDisabled();
 
     await page.getByLabel('Valor de la recarga *').fill('0');
-    await expect(page.getByText('El valor de la recarga debe ser mayor que cero.')).toBeVisible();
+    await expect(page.getByText('El valor debe ser mayor que cero.')).toBeVisible();
     await expect(guardar).toBeDisabled();
 
     // Con valor válido pero sin comprobante sigue bloqueado: una entrada sin soporte no es auditable.
