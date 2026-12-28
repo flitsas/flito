@@ -92,7 +92,10 @@ describe('flito-derechos-sitti-sesion — iniciar / estado / cancelar', () => {
 
     expect(r.jobId).toBe('22222222-2222-2222-2222-222222222222');
     expect(r.status).toBe('starting');
-    expect(r.novncPath).toContain('/drive/sesion/vnc');
+    // La iframe abre el visor directamente y el WebSocket cuelga del prefijo de la cookie.
+    expect(r.novncPath).toBe(
+      '/api/flito/derechos/drive/sesion/vnc/vnc.html?autoconnect=1&resize=scale&path=api/flito/derechos/drive/sesion/vnc/websockify',
+    );
     expect(r.cookieHeader).toMatch(/HttpOnly/);
     expect(r.cookieHeader).toMatch(/SameSite=Strict/);
     expect(r.cookieHeader).not.toMatch(/FedAuth|rtFa|storage_state/i);
@@ -167,7 +170,14 @@ describe('flito-derechos-sitti-sesion — iniciar / estado / cancelar', () => {
     expect(await estadoSesion()).toEqual({ status: 'idle' });
   });
 
-  it('cancelar sin job → 404', async () => {
+  it('cancelar sin job en memoria pide al sidecar el job en curso (API reiniciada)', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { status: 'cancelled' }));
+    await expect(cancelarSesion()).resolves.toEqual({ status: 'cancelled' });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://sitti-session.test:8080/v1/jobs/current/cancel');
+  });
+
+  it('cancelar sin job ni en la API ni en el sidecar → 404', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(404, {}));
     await expect(cancelarSesion()).rejects.toMatchObject({ status: 404 });
   });
 });
@@ -202,6 +212,34 @@ describe('flito-derechos-sitti-sesion — ticket en request', () => {
       query: {},
       headers: {},
       user: { sub: 11 },
+    } as never)).toThrow(SittiSesionError);
+  });
+
+  it('el ticket de un job anterior no vale con otro job activo', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(201, { jobId: '88888888-8888-8888-8888-888888888888', status: 'starting' }))
+      .mockResolvedValueOnce(jsonResponse(201, { jobId: '99999999-9999-9999-9999-999999999999', status: 'starting' }));
+    const anterior = await iniciarSesion(11);
+    _resetSittiSesionStateForTests();
+    await iniciarSesion(12);
+
+    expect(() => assertTicketForVnc({
+      query: {},
+      headers: { cookie: `sitti_novnc_ticket=${anterior.ticket}` },
+    } as never)).toThrow(expect.objectContaining({ code: 'SittiTicketStale' }));
+  });
+
+  it('un ticket bien firmado no vale sin job activo (cancelado o API reiniciada)', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, {
+      jobId: '66666666-6666-6666-6666-666666666666',
+      status: 'starting',
+    }));
+    const started = await iniciarSesion(11);
+    _resetSittiSesionStateForTests();
+
+    expect(() => assertTicketForVnc({
+      query: {},
+      headers: { cookie: `sitti_novnc_ticket=${started.ticket}` },
     } as never)).toThrow(SittiSesionError);
   });
 });

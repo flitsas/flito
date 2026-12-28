@@ -237,8 +237,6 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #15156: renovar sesión SITTI; reutiliza `derechos.drive.procesar` (AC6).
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/iniciar', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/estado', codigo: 'derechos.drive.procesar' },
-  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/vnc', codigo: 'derechos.drive.procesar' },
-  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/vnc/*', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/cancelar', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/candidatos/:placa', codigo: 'derechos.candidatos.ver' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/soporte/:id', codigo: 'derechos.soporte.descargar' },

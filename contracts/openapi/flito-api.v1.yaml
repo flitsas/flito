@@ -30197,11 +30197,8 @@ paths:
       tags:
         - flito-derechos
       summary: GET /api/flito/derechos/drive/sesion/vnc
-      description: "Proxy noVNC (HTTP). Ticket en cookie HttpOnly (preferido) o query `ticket`. Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
-      security:
-        - bearerAuth: []
-      x-flit-funciones:
-        - derechos.drive.procesar
+      description: "Fuente: apps/api/src/modules/flito-derechos/flito-derechos-sitti-visor.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
       parameters:
         - name: ticket
           in: query
@@ -30217,8 +30214,8 @@ paths:
               schema:
                 type: string
                 format: binary
-        "401":
-          description: No autenticado.
+        "404":
+          description: No encontrado.
           content:
             application/json:
               schema:
@@ -30228,35 +30225,6 @@ paths:
                     type: string
                 required:
                   - error
-        "403":
-          description: Sin permisos.
-          content:
-            application/json:
-              schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      funcion:
-                        type: string
-                      motivo:
-                        type: string
-                        enum:
-                          - sin_funcion
-                          - sin_modulo
-                          - no_reconocida
-                          - no_resuelto
-                    required:
-                      - error
-                      - funcion
-                      - motivo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -30290,33 +30258,23 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      code:
-                        type: string
-                    required:
-                      - error
-                      - code
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
   "/api/flito/derechos/drive/sesion/vnc/*":
     get:
       operationId: get-api-flito-derechos-drive-sesion-vnc
       tags:
         - flito-derechos
       summary: "GET /api/flito/derechos/drive/sesion/vnc/*"
-      description: "Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path). Fuente: apps/api/src/modules/flito-derechos/flito-derechos.routes.ts. Exige la función: derechos.drive.procesar."
-      security:
-        - bearerAuth: []
-      x-flit-funciones:
-        - derechos.drive.procesar
+      description: "Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path). Fuente: apps/api/src/modules/flito-derechos/flito-derechos-sitti-visor.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
       parameters:
         - name: ticket
           in: query
@@ -30332,8 +30290,8 @@ paths:
               schema:
                 type: string
                 format: binary
-        "401":
-          description: No autenticado.
+        "404":
+          description: No encontrado.
           content:
             application/json:
               schema:
@@ -30343,35 +30301,6 @@ paths:
                     type: string
                 required:
                   - error
-        "403":
-          description: Sin permisos.
-          content:
-            application/json:
-              schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      funcion:
-                        type: string
-                      motivo:
-                        type: string
-                        enum:
-                          - sin_funcion
-                          - sin_modulo
-                          - no_reconocida
-                          - no_resuelto
-                    required:
-                      - error
-                      - funcion
-                      - motivo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -30405,22 +30334,15 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      code:
-                        type: string
-                    required:
-                      - error
-                      - code
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
   /api/flito/derechos/facetas:
     get:
       operationId: get-api-flito-derechos-facetas

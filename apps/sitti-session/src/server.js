@@ -88,8 +88,11 @@ const MIME = {
 };
 
 async function serveStatic(req, res, urlPath) {
-  const rel = decodeURIComponent(urlPath.replace(/^\/novnc\/?/, '') || 'index.html');
-  if (rel.includes('..')) {
+  let rel = null;
+  try {
+    rel = decodeURIComponent(urlPath.replace(/^\/novnc\/?/, '') || 'index.html');
+  } catch { /* `%` mal formado */ }
+  if (rel === null || rel.includes('..')) {
     res.writeHead(400);
     res.end('bad path');
     return;
@@ -119,8 +122,22 @@ async function serveStatic(req, res, urlPath) {
   }
 }
 
+/** Sin `Host` del cliente como base; una ruta imposible de parsear (`//[`) devuelve null. */
+function parseUrl(raw) {
+  try {
+    return new URL(raw || '/', 'http://localhost');
+  } catch {
+    return null;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const url = parseUrl(req.url);
+  if (!url) {
+    res.writeHead(400);
+    res.end('bad path');
+    return;
+  }
   const { pathname } = url;
 
   if (pathname === '/v1/health' && req.method === 'GET') {
@@ -182,7 +199,9 @@ const server = http.createServer(async (req, res) => {
     const cancelMatch = pathname.match(/^\/v1\/jobs\/([^/]+)\/cancel$/);
     if (cancelMatch && req.method === 'POST') {
       try {
-        const view = await jobs.cancelJob(cancelMatch[1]);
+        // `current`: el job en curso, para un API que ya no recuerda su id (reinicio).
+        const id = cancelMatch[1] === 'current' ? jobs.getCurrent()?.jobId : cancelMatch[1];
+        const view = await jobs.cancelJob(id);
         json(res, 200, view);
       } catch (e) {
         if (e.code === 'NOT_FOUND') {
@@ -203,7 +222,13 @@ const server = http.createServer(async (req, res) => {
 
 // Upgrade WS: reenvío a websockify local si está corriendo (noVNC).
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url || '/', 'http://localhost');
+  // Sin listener, un reset de cualquiera de los dos lados tumbaría el proceso.
+  socket.on('error', () => socket.destroy());
+  const url = parseUrl(req.url);
+  if (!url) {
+    socket.destroy();
+    return;
+  }
   if (!url.pathname.startsWith('/novnc') && !url.pathname.includes('websockify')) {
     socket.destroy();
     return;
@@ -217,12 +242,16 @@ server.on('upgrade', (req, socket, head) => {
     headers: req.headers,
   });
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
+    upSocket.on('error', () => socket.destroy());
+    upSocket.on('close', () => socket.destroy());
+    socket.on('close', () => upSocket.destroy());
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\n`
       + Object.entries(upRes.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')
       + '\r\n\r\n',
     );
     if (upHead?.length) socket.write(upHead);
+    if (head?.length) upSocket.write(head);
     upSocket.pipe(socket);
     socket.pipe(upSocket);
   });
@@ -233,7 +262,6 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
   });
   upstream.end();
-  if (head?.length) upstream.write(head);
 });
 
 if (!TOKEN) {

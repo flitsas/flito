@@ -228,8 +228,6 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // (admin-only; AC6 auditor observa, no ejecuta; sin función nueva ni siembra).
   op(`${DER} POST /drive/sesion/iniciar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} GET /drive/sesion/estado`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
-  op(`${DER} GET /drive/sesion/vnc`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
-  op(`${DER} GET /drive/sesion/vnc/*`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} POST /drive/sesion/cancelar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} GET /candidatos/:placa`, 'derechos.candidatos.ver', 'Ver los trámites candidatos de una placa', 'Consultar a qué trámites podría corresponder un recibo por su placa.'),
   op(`${DER} GET /soporte/:id`, 'derechos.soporte.descargar', 'Descargar el soporte de un derecho', 'Abrir el archivo del recibo de derechos.'),

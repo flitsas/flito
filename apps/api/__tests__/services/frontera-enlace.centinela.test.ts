@@ -415,8 +415,6 @@ const RUTAS_13426: [string, Decision][] = [
   // Épica #15156: renovar sesión SITTI (misma frontera que Drive · Medellín).
   ['POST /api/flito/derechos/drive/sesion/iniciar',                            'soloSinEnlace'],
   ['GET /api/flito/derechos/drive/sesion/estado',                              'soloSinEnlace'],
-  ['GET /api/flito/derechos/drive/sesion/vnc',                                 'soloSinEnlace'],
-  ['GET /api/flito/derechos/drive/sesion/vnc/*',                               'soloSinEnlace'],
   ['POST /api/flito/derechos/drive/sesion/cancelar',                           'soloSinEnlace'],
   ['GET /api/flito/derechos/candidatos/:placa',                                'soloSinEnlace'],
   ['GET /api/flito/derechos/soporte/:id',                                      'filtra'],

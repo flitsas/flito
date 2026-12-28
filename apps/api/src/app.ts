@@ -33,6 +33,7 @@ import flitoSoatIncompletasRoutes from './modules/flito-soat/flito-soat-incomple
 import flitoSoatDocumentosRoutes from './modules/flito-soat/flito-soat-documentos.routes.js';
 import flitoImpuestosRoutes from './modules/flito-impuestos/flito-impuestos.routes.js';
 import flitoDerechosRoutes from './modules/flito-derechos/flito-derechos.routes.js';
+import flitoDerechosSittiVisorRoutes from './modules/flito-derechos/flito-derechos-sitti-visor.routes.js';
 import flitoLiquidacionRoutes from './modules/flito-liquidacion/flito-liquidacion.routes.js';
 import flitoRevisionesRoutes from './modules/flito-revisiones/flito-revisiones.routes.js';
 import flitoLotesRoutes from './modules/flito-lotes/flito-lotes.routes.js'; // Épica #14782 (ADR-0057)
@@ -316,6 +317,8 @@ export function createApp() {
   app.use('/api/flito/soat', conAlcance('soat', flitoSoatRoutes));
   app.use('/api/flito/impuestos', conAlcance('impuestos', flitoSoportesCambioRouter('impuesto'))); // Épica #14783
   app.use('/api/flito/impuestos', conAlcance('impuestos', flitoImpuestosRoutes));
+  // Épica #15156: visor noVNC, sin sesión (lo autoriza su ticket). ANTES del router del módulo, que exige Bearer.
+  app.use('/api/flito/derechos', flitoDerechosSittiVisorRoutes);
   app.use('/api/flito/derechos', conAlcance('derechos', flitoDerechosRoutes));
   app.use('/api/flito/liquidacion', flitoLiquidacionRoutes);
   app.use('/api/flito/revisiones', flitoRevisionesRoutes);
