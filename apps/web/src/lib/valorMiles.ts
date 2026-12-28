@@ -63,6 +63,14 @@ export function toastValorGuardado(entero: number): string {
   return `Se guardó ${formatearMiles(entero)}. El número es ${entero}.`;
 }
 
+const CONCEPTOS_CON_AVISO = ['soat', 'impuesto', 'derecho'];
+
+/** Antepone «Se guardó …» a `resto` en SOAT, impuesto o derecho con valor válido; si no, deja `resto` igual. */
+export function avisoConValorGuardado(concepto: string, texto: string | undefined, resto: string): string {
+  const v = validarValorMiles(texto ?? '');
+  return CONCEPTOS_CON_AVISO.includes(concepto) && v.ok ? `${toastValorGuardado(v.valor)} ${resto}` : resto;
+}
+
 /** Pista en vivo bajo el campo cuando el texto ya es un entero válido. */
 export function pistaValorMiles(texto: string): string | null {
   const v = validarValorMiles(texto);

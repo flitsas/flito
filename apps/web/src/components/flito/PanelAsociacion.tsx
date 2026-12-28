@@ -43,7 +43,7 @@ import StatusChip from '../flit/StatusChip';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
 import CampoValorMiles from '../flit/CampoValorMiles';
 import { flitInp } from '../flit/flitPageKit';
-import { rotuloValorMiles, textoValorMilesInicial, validarValorMiles } from '../../lib/valorMiles';
+import { avisoConValorGuardado, rotuloValorMiles, textoValorMilesInicial, validarValorMiles } from '../../lib/valorMiles';
 import ComboboxTramite, { type Sugerido } from './ComboboxTramite';
 import { MotivosRapidos } from './comprobantes/DialogoDescartar';
 import type { FocoDetalle } from './comprobantes/useAplicarFila';
@@ -366,7 +366,8 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     try {
       const r = await aplicarComprobante(detalle.id, body);
       const servicio = tipo ? { nombre: tipo.nombre, valor: valorEscrito(valores.valorTotal), yaAsignado: asignadosTramite.includes(tipo.id) } : undefined;
-      onResuelto(toastAplicado(r.comprobante, ep, tramite.idFlit, concepto, servicio), alertasSaldo(r.comprobante));
+      const aviso = toastAplicado(r.comprobante, ep, tramite.idFlit, concepto, servicio);
+      onResuelto(ep ? avisoConValorGuardado(r.comprobante.concepto ?? concepto, valores.valorTotal, aviso) : aviso, alertasSaldo(r.comprobante));
     } catch (e) {
       manejarError(e);
     } finally {

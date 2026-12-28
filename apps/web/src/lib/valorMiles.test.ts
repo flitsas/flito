@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   MSG_VALOR_AGRUPACION, MSG_VALOR_CARACTERES, MSG_VALOR_CERO, MSG_VALOR_COMA,
   alEscribirValorMiles, agrupacionMilesValida, formatearMiles, rotuloValorMiles,
-  pistaValorMiles, textoValorMilesInicial, toastValorGuardado, validarValorMiles,
+  pistaValorMiles, textoValorMilesInicial, toastValorGuardado, validarValorMiles, avisoConValorGuardado,
 } from './valorMiles.ts';
 
 describe('formatearMiles', () => {
@@ -105,6 +105,21 @@ describe('validarValorMiles', () => {
 describe('copy', () => {
   it('el toast de éxito usa el valor real', () => {
     assert.equal(toastValorGuardado(236700), 'Se guardó 236.700. El número es 236700.');
+  });
+  it('antepone el aviso en SOAT, impuesto y derecho y conserva el texto', () => {
+    for (const concepto of ['soat', 'impuesto', 'derecho']) {
+      assert.equal(
+        avisoConValorGuardado(concepto, '236.700', 'Comprobante aplicado.'),
+        'Se guardó 236.700. El número es 236700. Comprobante aplicado.',
+      );
+    }
+  });
+  it('no toca el aviso de otros conceptos ni con un valor inválido', () => {
+    for (const concepto of ['tramite_digital', 'logistica', 'servicios_adicionales']) {
+      assert.equal(avisoConValorGuardado(concepto, '236.700', 'Aplicado.'), 'Aplicado.');
+    }
+    assert.equal(avisoConValorGuardado('impuesto', '236.70', 'Aplicado.'), 'Aplicado.');
+    assert.equal(avisoConValorGuardado('impuesto', undefined, 'Aplicado.'), 'Aplicado.');
   });
   it('la pista en vivo nombra entero y pantalla', () => {
     assert.equal(pistaValorMiles('236700'), 'Se guarda 236700. En pantalla: 236.700.');
