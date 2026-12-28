@@ -41,7 +41,9 @@ import { ADMISION_TITULO, MAX_SUGERIDAS, causasDe, preguntaMotivo, toastAplicado
 import Placa, { formatoPlaca } from '../flit/Placa';
 import StatusChip from '../flit/StatusChip';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
+import CampoValorMiles from '../flit/CampoValorMiles';
 import { flitInp } from '../flit/flitPageKit';
+import { rotuloValorMiles, textoValorMilesInicial, validarValorMiles } from '../../lib/valorMiles';
 import ComboboxTramite, { type Sugerido } from './ComboboxTramite';
 import { MotivosRapidos } from './comprobantes/DialogoDescartar';
 import type { FocoDetalle } from './comprobantes/useAplicarFila';
@@ -50,7 +52,7 @@ import type { FocoDetalle } from './comprobantes/useAplicarFila';
 export const MSG_ES_PAGO = 'Di si es un comprobante de pago o documentación.';
 export const MSG_TRAMITE = 'Elige el trámite al que pertenece.';
 export const MSG_CONCEPTO = 'Elige el concepto.';
-export const MSG_VALOR = 'Escribe el valor pagado: sin valor no se puede aplicar un pago.';
+export const MSG_VALOR = 'El valor debe ser mayor que cero.';
 export const MSG_MOTIVO = 'Escribe el motivo (mínimo 5 caracteres).';
 export const MSG_TIPO_SERVICIO = 'Elige el tipo de servicio para aplicar este pago.';
 export const RAZON_SIN_TIPO = 'Elige el tipo de servicio para aplicar.';
@@ -63,7 +65,7 @@ const COPY_NO_APLICAR = 'Tu usuario puede ver este comprobante pero no aplicarlo
 const COPY_SIN_BUSCAR_NI_SUGERIDOS = 'No hay trámites sugeridos para este documento y tu usuario no puede buscar trámites. Pídele a un administrador la función “Buscar trámites para un comprobante”, o descarta el comprobante.';
 const COPY_NOTA_DESCARTE = 'El documento queda como descartado y su archivo deja de contar como duplicado: se podrá volver a cargar.';
 const COPY_FALLO = 'No se pudo aplicar. Vuelve a intentarlo.';
-const AYUDA_VALOR = 'Pesos, sin puntos ni signo';
+const AYUDA_VALOR = 'El punto separa los miles: 236.700.';
 // UI Kit 2026: error de campo naranja con aviso-alerta 14 px delante; fallo de la petición en rojo; ayuda gris AA.
 const ERROR_CAMPO = 'flex items-start gap-1 text-xs text-[color:var(--kit-naranja-texto)]';
 const AvisoIcono = () => <img src="/kit/aviso-alerta.svg" alt="" aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />;
@@ -87,8 +89,11 @@ type Respuesta =
 type Clave = 'esPago' | 'tramite' | 'concepto' | 'servicioTipo' | 'valorTotal' | 'motivo';
 
 const esPagoSa = (esPago: boolean | null, concepto: ConceptoCosto | '') => esPago === true && concepto === 'servicios_adicionales';
-/** «95000» / «95.000» → 95000; lo escrito en el campo Valor, para el toast. */
-const valorEscrito = (v: string | undefined) => Number((v ?? '').replace(/\D/g, '')) || 0;
+/** Lo escrito en el campo Valor, para el toast: entero COP. */
+const valorEscrito = (v: string | undefined) => {
+  const r = validarValorMiles(v ?? '');
+  return r.ok ? r.valor : 0;
+};
 
 const CAMPO_VALOR_VACIO: CampoComprobanteDto = { campo: 'valorTotal', valor: null, confianza: 0, confiable: false, nivel: null, confirmadoPor: null };
 
@@ -147,7 +152,9 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
   const impuestoSinSello = conceptoInicial === 'impuesto' && !!detalle.resolucion?.seguro.sinSello && tramite?.admite?.impuesto !== 'sin_registro';
   const [esPago, setEsPago] = useState<boolean | null>(foco || errorInicial || (revision && impuestoSinSello) ? true : detalle.esPago);
   const [concepto, setConcepto] = useState<ConceptoCosto | ''>(conceptoInicial);
-  const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(detalle.campos.map((c) => [c.campo, c.valor ?? ''])));
+  const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(
+    detalle.campos.map((c) => [c.campo, c.campo === 'valorTotal' ? textoValorMilesInicial(c.valor) : (c.valor ?? '')]),
+  ));
   const [motivo, setMotivo] = useState(inicial?.motivo ?? '');
   /** Causas que devolvió un 400 `motivo_requerido`; valen para la decisión enviada y se sueltan al cambiarla. */
   const [causasApi, setCausasApi] = useState<CausaMotivo[]>([]);
@@ -194,7 +201,13 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
 
   const camposTodos = detalle.campos.some((c) => c.campo === 'valorTotal') ? detalle.campos : [...detalle.campos, CAMPO_VALOR_VACIO];
   const camposVisibles = camposTodos.filter((c) => !CAMPOS_OCULTOS.has(c.campo) && esCampoEditable(c.campo) && !(c.campo === 'valorTotal' && esPago === false));
-  const delta = deltaCampos(camposTodos, valores);
+  const valoresApi = (() => {
+    const o = { ...valores };
+    const v = validarValorMiles(o.valorTotal ?? '');
+    if (v.ok) o.valorTotal = String(v.valor);
+    return o;
+  })();
+  const delta = deltaCampos(camposTodos, valoresApi);
 
   const seguro = detalle.resolucion?.seguro ?? null;
   const causas = causasDe(seguro, { tramite, concepto, esPago, campos: detalle.campos, cambios: delta });
@@ -240,7 +253,10 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
     if (!tramite) e.tramite = MSG_TRAMITE;
     if (!concepto) e.concepto = MSG_CONCEPTO;
     if (faltaTipo) e.servicioTipo = MSG_TIPO_SERVICIO;
-    if (esPago === true && !(valores.valorTotal ?? '').trim()) e.valorTotal = MSG_VALOR;
+    if (esPago === true) {
+      const v = validarValorMiles(valores.valorTotal ?? '');
+      if (!v.ok) e.valorTotal = v.mensaje;
+    }
     if (motivoMontado && motivo.trim().length < MOTIVO_MIN) e.motivo = MSG_MOTIVO;
     return e;
   };
@@ -516,12 +532,18 @@ export default function PanelAsociacion({ detalle, children, onResuelto, onActua
             return (
               <div key={c.campo} className="min-w-0 space-y-1">
                 <div className="flex min-h-6 items-center justify-between gap-2">
-                  <label htmlFor={inputId} className={ROTULO}>{esValor ? 'Valor' : labelCampo(c.campo)}</label>
+                  <label htmlFor={inputId} className={ROTULO}>{esValor ? rotuloValorMiles(concepto) : labelCampo(c.campo)}</label>
                   <ChipDuda campo={c} />
                 </div>
-                <input id={inputId} ref={esValor ? refs.valorTotal : undefined} className={flitInp} value={valores[c.campo] ?? ''}
-                  inputMode={esValor ? 'numeric' : undefined} aria-describedby={describedBy} aria-invalid={esValor && errores.valorTotal ? true : undefined}
-                  onChange={(e) => { setValores((v) => ({ ...v, [c.campo]: e.target.value })); setRespuesta(null); }} />
+                {esValor ? (
+                  <CampoValorMiles id={inputId} inputRef={refs.valorTotal} valor={valores[c.campo] ?? ''}
+                    aria-describedby={describedBy} aria-invalid={!!errores.valorTotal}
+                    onCambio={(texto) => { setValores((v) => ({ ...v, [c.campo]: texto })); setRespuesta(null); }} />
+                ) : (
+                  <input id={inputId} className={flitInp} value={valores[c.campo] ?? ''}
+                    aria-describedby={describedBy}
+                    onChange={(e) => { setValores((v) => ({ ...v, [c.campo]: e.target.value })); setRespuesta(null); }} />
+                )}
                 {esValor && <p id={ayudaId} className={AYUDA}>{AYUDA_VALOR}</p>}
                 {esValor && alerta('valorTotal')}
               </div>
