@@ -13,7 +13,7 @@ import https from 'node:https';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Request, Response } from 'express';
-import { env } from '../../config/env.js';
+import { corsOrigins, env } from '../../config/env.js';
 import { withLock } from '../../shared/utils/lock.js';
 import { loggerFor } from '../../shared/logger.js';
 
@@ -410,83 +410,125 @@ export function proxyNovncHttp(req: Request, res: Response): void {
 }
 
 /**
+ * La cookie `SameSite=Strict` también viaja desde un subdominio hermano: el WebSocket exige además un
+ * `Origin` de `CORS_ORIGIN` o del mismo nombre de host pedido. Se compara sin puerto porque el nginx
+ * web reenvía `Host $host`, que lo quita.
+ */
+function origenPermitido(req: IncomingMessage): boolean {
+  const { origin, host } = req.headers;
+  if (!origin) return false;
+  if (corsOrigins.includes(origin)) return true;
+  try {
+    return new URL(origin).hostname === new URL(`http://${host}`).hostname;
+  } catch {
+    return false;
+  }
+}
+
+function rechazar(socket: Duplex, estado: string) {
+  if (socket.writable) socket.end(`HTTP/1.1 ${estado}\r\nConnection: close\r\n\r\n`);
+}
+
+/** 401/503 si la cookie (o query) `ticket` no es del job activo: misma regla que el GET HTTP. */
+function estadoDeRechazo(req: IncomingMessage, u: URL): string | null {
+  try {
+    assertTicketForVnc({
+      query: Object.fromEntries(u.searchParams),
+      headers: { cookie: req.headers.cookie || '' },
+    } as unknown as Request);
+    return null;
+  } catch (e) {
+    return e instanceof SittiSesionError && e.status === 401 ? '401 Unauthorized' : '503 Service Unavailable';
+  }
+}
+
+function proxyUpgrade(server: Server, req: IncomingMessage, socket: Duplex, head: Buffer) {
+  const u = new URL(req.url || '/', 'http://localhost');
+  if (!u.pathname.startsWith(`${NOVNC_PATH}/`)) {
+    // Sin otro handler de upgrade, el socket quedaría colgado.
+    if (server.listenerCount('upgrade') === 1) socket.destroy();
+    return;
+  }
+  if (!origenPermitido(req)) {
+    log.warn({ origin: req.headers.origin ?? null }, 'WebSocket noVNC desde un origen no permitido');
+    rechazar(socket, '403 Forbidden');
+    return;
+  }
+  const rechazo = estadoDeRechazo(req, u);
+  if (rechazo) {
+    rechazar(socket, rechazo);
+    return;
+  }
+
+  const cfg = requireSessionConfig();
+  const target = new URL(`/novnc/${u.pathname.slice(NOVNC_PATH.length + 1)}`, cfg.base);
+  const lib = target.protocol === 'https:' ? https : http;
+  const headers = { ...req.headers, host: target.host };
+  delete headers.authorization;
+  delete headers.cookie;
+
+  const up = lib.request({
+    protocol: target.protocol,
+    hostname: target.hostname,
+    port: target.port || (target.protocol === 'https:' ? 443 : 80),
+    path: target.pathname,
+    method: 'GET',
+    headers,
+  });
+
+  up.on('upgrade', (upRes, upSocket, upHead) => {
+    // Pudo cancelarse o empezar otro job mientras el sidecar respondía.
+    const tarde = estadoDeRechazo(req, u);
+    if (tarde) {
+      upSocket.destroy();
+      rechazar(socket, tarde);
+      return;
+    }
+    visores.add(socket);
+    upSocket.on('error', () => socket.destroy());
+    upSocket.on('close', () => socket.destroy());
+    socket.on('close', () => {
+      visores.delete(socket);
+      upSocket.destroy();
+    });
+    const lines = [`HTTP/1.1 101 Switching Protocols`];
+    for (const [k, v] of Object.entries(upRes.headers)) {
+      if (Array.isArray(v)) v.forEach((x) => lines.push(`${k}: ${x}`));
+      else if (v) lines.push(`${k}: ${v}`);
+    }
+    socket.write(lines.join('\r\n') + '\r\n\r\n');
+    if (upHead.length) socket.write(upHead);
+    if (head.length) upSocket.write(head);
+    upSocket.pipe(socket);
+    socket.pipe(upSocket);
+  });
+  up.on('response', (r) => {
+    log.warn({ status: r.statusCode }, 'sidecar no aceptó el WebSocket');
+    r.resume();
+    rechazar(socket, '502 Bad Gateway');
+  });
+  up.on('error', (e) => {
+    log.warn({ err: e.message }, 'proxy noVNC WS falló');
+    rechazar(socket, '502 Bad Gateway');
+  });
+  up.end();
+}
+
+/**
  * Proxy WebSocket (upgrade) hacia websockify/noVNC del sidecar.
  * Llamar una vez con el `http.Server` de Express tras `listen`.
  */
 export function attachSittiSesionWsProxy(server: Server): void {
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
-    const u = new URL(req.url || '/', 'http://localhost');
-    if (!u.pathname.startsWith(`${NOVNC_PATH}/`)) {
-      // Sin otro handler de upgrade, el socket quedaría colgado.
-      if (server.listenerCount('upgrade') === 1) socket.destroy();
-      return;
-    }
-    // Sin listener, un reset del cliente tumbaría el proceso.
+    // Primero: sin listener, un reset del cliente tumbaría el proceso.
     socket.on('error', () => socket.destroy());
-
-    // Ticket (cookie o query) del job activo: misma regla que el GET HTTP.
-    let cfg: ReturnType<typeof requireSessionConfig>;
+    // Llega sin autenticar: una excepción aquí (`new URL('//[')`) no puede tumbar la API.
     try {
-      cfg = requireSessionConfig();
-      assertTicketForVnc({
-        query: Object.fromEntries(u.searchParams),
-        headers: { cookie: req.headers.cookie || '' },
-      } as unknown as Request);
+      proxyUpgrade(server, req, socket, head);
     } catch (e) {
-      const estado = e instanceof SittiSesionError && e.status === 401
-        ? '401 Unauthorized'
-        : '503 Service Unavailable';
-      socket.end(`HTTP/1.1 ${estado}\r\nConnection: close\r\n\r\n`);
-      return;
+      log.warn({ err: e instanceof Error ? e.message : 'upgrade' }, 'upgrade noVNC descartado');
+      socket.destroy();
     }
-
-    const target = new URL(`/novnc/${u.pathname.slice(NOVNC_PATH.length + 1)}`, cfg.base);
-    const lib = target.protocol === 'https:' ? https : http;
-    const headers = { ...req.headers, host: target.host };
-    delete headers.authorization;
-    delete headers.cookie;
-
-    const up = lib.request({
-      protocol: target.protocol,
-      hostname: target.hostname,
-      port: target.port || (target.protocol === 'https:' ? 443 : 80),
-      path: target.pathname,
-      method: 'GET',
-      headers,
-    });
-
-    const fallar = () => {
-      if (socket.writable) socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
-    };
-    up.on('upgrade', (upRes, upSocket, upHead) => {
-      visores.add(socket);
-      upSocket.on('error', () => socket.destroy());
-      upSocket.on('close', () => socket.destroy());
-      socket.on('close', () => {
-        visores.delete(socket);
-        upSocket.destroy();
-      });
-      const lines = [`HTTP/1.1 101 Switching Protocols`];
-      for (const [k, v] of Object.entries(upRes.headers)) {
-        if (Array.isArray(v)) v.forEach((x) => lines.push(`${k}: ${x}`));
-        else if (v) lines.push(`${k}: ${v}`);
-      }
-      socket.write(lines.join('\r\n') + '\r\n\r\n');
-      if (upHead.length) socket.write(upHead);
-      if (head.length) upSocket.write(head);
-      upSocket.pipe(socket);
-      socket.pipe(upSocket);
-    });
-    up.on('response', (r) => {
-      log.warn({ status: r.statusCode }, 'sidecar no aceptó el WebSocket');
-      r.resume();
-      fallar();
-    });
-    up.on('error', (e) => {
-      log.warn({ err: e.message }, 'proxy noVNC WS falló');
-      fallar();
-    });
-    up.end();
   });
 }
 

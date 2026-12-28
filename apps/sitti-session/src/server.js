@@ -88,8 +88,11 @@ const MIME = {
 };
 
 async function serveStatic(req, res, urlPath) {
-  const rel = decodeURIComponent(urlPath.replace(/^\/novnc\/?/, '') || 'index.html');
-  if (rel.includes('..')) {
+  let rel = null;
+  try {
+    rel = decodeURIComponent(urlPath.replace(/^\/novnc\/?/, '') || 'index.html');
+  } catch { /* `%` mal formado */ }
+  if (rel === null || rel.includes('..')) {
     res.writeHead(400);
     res.end('bad path');
     return;
@@ -119,8 +122,22 @@ async function serveStatic(req, res, urlPath) {
   }
 }
 
+/** Sin `Host` del cliente como base; una ruta imposible de parsear (`//[`) devuelve null. */
+function parseUrl(raw) {
+  try {
+    return new URL(raw || '/', 'http://localhost');
+  } catch {
+    return null;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const url = parseUrl(req.url);
+  if (!url) {
+    res.writeHead(400);
+    res.end('bad path');
+    return;
+  }
   const { pathname } = url;
 
   if (pathname === '/v1/health' && req.method === 'GET') {
@@ -205,13 +222,17 @@ const server = http.createServer(async (req, res) => {
 
 // Upgrade WS: reenvío a websockify local si está corriendo (noVNC).
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url || '/', 'http://localhost');
+  // Sin listener, un reset de cualquiera de los dos lados tumbaría el proceso.
+  socket.on('error', () => socket.destroy());
+  const url = parseUrl(req.url);
+  if (!url) {
+    socket.destroy();
+    return;
+  }
   if (!url.pathname.startsWith('/novnc') && !url.pathname.includes('websockify')) {
     socket.destroy();
     return;
   }
-  // Sin listener, un reset de cualquiera de los dos lados tumbaría el proceso.
-  socket.on('error', () => socket.destroy());
   const targetPort = Number(process.env.WEBSOCKIFY_PORT || 5900);
   const upstream = http.request({
     host: '127.0.0.1',

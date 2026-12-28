@@ -215,6 +215,20 @@ describe('flito-derechos-sitti-sesion — ticket en request', () => {
     } as never)).toThrow(SittiSesionError);
   });
 
+  it('el ticket de un job anterior no vale con otro job activo', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(201, { jobId: '88888888-8888-8888-8888-888888888888', status: 'starting' }))
+      .mockResolvedValueOnce(jsonResponse(201, { jobId: '99999999-9999-9999-9999-999999999999', status: 'starting' }));
+    const anterior = await iniciarSesion(11);
+    _resetSittiSesionStateForTests();
+    await iniciarSesion(12);
+
+    expect(() => assertTicketForVnc({
+      query: {},
+      headers: { cookie: `sitti_novnc_ticket=${anterior.ticket}` },
+    } as never)).toThrow(expect.objectContaining({ code: 'SittiTicketStale' }));
+  });
+
   it('un ticket bien firmado no vale sin job activo (cancelado o API reiniciada)', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(201, {
       jobId: '66666666-6666-6666-6666-666666666666',
