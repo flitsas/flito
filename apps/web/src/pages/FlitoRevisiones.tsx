@@ -14,7 +14,9 @@ import {
   COPY_REINTENTO, mensajeReintento, normLlave, reintentarLecturaRevision, useCandidatosRevision,
 } from '../lib/revisiones';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
+import CampoValorMiles from '../components/flit/CampoValorMiles';
 import { FlitCard, FlitField, flitInp } from '../components/flit/flitPageKit';
+import { rotuloValorMiles, textoValorMilesInicial, validarValorMiles } from '../lib/valorMiles';
 import StatusChip from '../components/flit/StatusChip';
 import GradientButton from '../components/flit/GradientButton';
 import Pestanas from '../components/flit/Pestanas';
@@ -135,7 +137,9 @@ function Formulario({ revision, soloLectura, onResuelta, onActualizada }: {
 
   useEffect(() => {
     const iniciales: Record<string, string> = {};
-    for (const [clave, campo] of Object.entries(revision.extraccion)) if (campo?.valor) iniciales[clave] = campo.valor;
+    for (const [clave, campo] of Object.entries(revision.extraccion)) {
+      if (campo?.valor) iniciales[clave] = clave === 'valorTotal' ? textoValorMilesInicial(campo.valor) : campo.valor;
+    }
     setValores(iniciales);
     setMotivo(''); setModo('idle'); setError(null);
     api.get<string[]>(`/flito/revisiones/campos/${modulo}`).then(setClaves).catch(() => setClaves([]));
@@ -219,7 +223,16 @@ function Formulario({ revision, soloLectura, onResuelta, onActualizada }: {
 
   // ¿El revisor ya corrigió algún campo? Entonces reintentar le pide confirmación antes de pisarlo.
   const editado = Object.keys({ ...valores, ...revision.extraccion })
-    .some((k) => (valores[k] ?? '') !== (revision.extraccion[k]?.valor ?? ''));
+    .some((k) => {
+      const a = valores[k] ?? '';
+      const b = revision.extraccion[k]?.valor ?? '';
+      if (k === 'valorTotal') {
+        const va = validarValorMiles(a);
+        const vb = validarValorMiles(b);
+        if (va.ok && vb.ok) return va.valor !== vb.valor;
+      }
+      return a !== b;
+    });
   const reintentar = async () => {
     setConfirmarReintento(false); setAvisoLectura(null); setLeyendo(true);
     try {
@@ -234,9 +247,16 @@ function Formulario({ revision, soloLectura, onResuelta, onActualizada }: {
   };
 
   const enviar = async () => {
-    setError(null); setEnviando(true);
+    setError(null);
+    const camposEnvio = { ...valores };
+    if (modo === 'resolver' && (valores.valorTotal ?? '').trim() !== '') {
+      const v = validarValorMiles(valores.valorTotal ?? '');
+      if (!v.ok) { setError(v.mensaje); return; }
+      camposEnvio.valorTotal = String(v.valor);
+    }
+    setEnviando(true);
     try {
-      if (modo === 'resolver') await api.post(`/flito/revisiones/${revision.id}/resolver`, { registroId, campos: valores, motivo });
+      if (modo === 'resolver') await api.post(`/flito/revisiones/${revision.id}/resolver`, { registroId, campos: camposEnvio, motivo });
       else await api.post(`/flito/revisiones/${revision.id}/descartar`, { motivo });
       onResuelta();
     } catch (e) { setError(errorMessage(e)); }
@@ -328,7 +348,11 @@ function Formulario({ revision, soloLectura, onResuelta, onActualizada }: {
           return (
             <div key={clave} className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-sm font-medium" htmlFor={`c-${clave}`}>{labelCampo(modulo, clave)}</label>
+                <label className="text-sm font-medium" htmlFor={`c-${clave}`}>
+                  {clave === 'valorTotal'
+                    ? rotuloValorMiles(modulo === 'impuestos' || modulo === 'factura_venta' ? 'impuesto' : modulo === 'derechos' ? 'derecho' : modulo)
+                    : labelCampo(modulo, clave)}
+                </label>
                 {/* El chip no puede decir siempre "no confiable": desde que existe el motivo
                     cruce_ambiguo, a esta cola llegan documentos con lecturas perfectamente
                     confiables cuyo problema es a QUÉ trámite pertenecen, no qué dicen. */}
@@ -338,9 +362,14 @@ function Formulario({ revision, soloLectura, onResuelta, onActualizada }: {
                     </StatusChip>
                   : <StatusChip tone="neutral">Sin lectura</StatusChip>}
               </div>
-              <input id={`c-${clave}`} className={flitInp} disabled={inactivo}
-                value={valores[clave] ?? ''} placeholder="Escribe el valor correcto"
-                onChange={(e) => setValores((v) => ({ ...v, [clave]: e.target.value }))} />
+              {clave === 'valorTotal' ? (
+                <CampoValorMiles id={`c-${clave}`} disabled={inactivo} valor={valores[clave] ?? ''}
+                  onCambio={(texto) => setValores((v) => ({ ...v, [clave]: texto }))} />
+              ) : (
+                <input id={`c-${clave}`} className={flitInp} disabled={inactivo}
+                  value={valores[clave] ?? ''} placeholder="Escribe el valor correcto"
+                  onChange={(e) => setValores((v) => ({ ...v, [clave]: e.target.value }))} />
+              )}
             </div>
           );
         })}
