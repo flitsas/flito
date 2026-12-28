@@ -879,7 +879,7 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     await expect.poll(() => aplicar.bodies.length).toBe(1);
     expect(aplicar.bodies[0]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: true });
     await expect(dialog).toHaveCount(0);
-    await expect(toast(page)).toHaveText('Comprobante aplicado a FLIT-10250 · Impuesto.');
+    await expect(toast(page)).toHaveText('Se guardó 312.000. El número es 312000. Comprobante aplicado a FLIT-10250 · Impuesto.');
     await expect.poll(() => gets.length).toBeGreaterThan(antes);
     await expect(page.getByRole('heading', { level: 1, name: 'Finanzas — Comprobantes' })).toBeFocused();
 
@@ -1115,7 +1115,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(dialog).toHaveCount(0);
     expect(descartar.bodies).toEqual([{ motivo: 'Duplicado del anterior' }]);
     expect(aplicar.bodies).toHaveLength(3);
-    await expect(toast(page)).toHaveText('Comprobante aplicado a FLIT-10250 · Impuesto.');
+    await expect(toast(page)).toHaveText('Se guardó 312.000. El número es 312000. Comprobante aplicado a FLIT-10250 · Impuesto.');
 
     dialog = await abrirPanel(page);
     await dialog.getByRole('button', { name: 'Aplicar' }).click();

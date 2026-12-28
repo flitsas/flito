@@ -10,7 +10,7 @@ consultas:
   - qué leyó FLITO del comprobante
   - por qué me pide un motivo
   - cómo reviso los pendientes uno tras otro
-version: 1.16
+version: 1.17
 fecha: 2026-12-28
 ---
 ## Qué es
@@ -74,7 +74,7 @@ En el detalle puede cambiar todo lo leído:
 3. Elija el **Concepto**. Junto a cada opción verá si ese trámite lo admite o por qué no (**ya pagado**, **liquidado**, **no gestionado**, **sin registro**, **ya documentado**, **estado no permitido**). **Sin registro** quiere decir que FLITO no tiene el impuesto de ese trámite: regístrelo en el detalle del trámite o adjunte el documento como documentación. En un pago de **Servicios adicionales**, elija además el **Tipo de servicio** del catálogo activo: al aplicar, ese servicio queda asignado al trámite con el valor del comprobante. Si el tipo ya estaba asignado a mano, la lista lo marca **Ya asignado · se actualizará el valor** y el comprobante corrige ese valor. Si ya lo pagó otro comprobante, lo marca **Ya tiene un comprobante aplicado** y no se puede elegir: un tipo lleva un solo comprobante por trámite. Sin tipo, **Aplicar** no se habilita.
 4. Revise los datos leídos y corrija lo que haga falta. En un pago, el valor (soporte, SOAT o impuesto) es obligatorio: el punto separa los miles (`236.700`); en documentación no se pide.
 5. Si aparece la pregunta del motivo, respóndala: es por las mismas razones de arriba. Si lo adjunta como documentación, también se le pregunta cuando usa una placa distinta o cambia un concepto o un dato leído con seguridad.
-6. Pulse **Aplicar** (pago) o **Adjuntar** (documentación). Si falta algo, FLITO se lo marca y no envía nada. Al terminar, la cola se actualiza y verá el mensaje **Comprobante aplicado a …** o **Documentación adjuntada a …**.
+6. Pulse **Aplicar** (pago) o **Adjuntar** (documentación). Si falta algo, FLITO se lo marca y no envía nada. Al terminar, la cola se actualiza y verá el mensaje **Comprobante aplicado a …** o **Documentación adjuntada a …**. Si es un pago de SOAT, impuesto o soporte, el mensaje empieza con el valor guardado, por ejemplo **Se guardó 236.700. El número es 236700.**
 7. Si el trámite no admite ese pago (por ejemplo, ya está pagado), FLITO se lo dice y le ofrece **Adjuntar como documentación**: el documento queda en el trámite sin contar como pago. Si ya había otro comprobante con ese valor, **Reemplazar** le pide un motivo, descarta el anterior y aplica este.
 8. Para sacar un documento de la cola, pulse **Descartar** (también está en el menú **⋮** de la fila), elija un motivo o escríbalo (mínimo 5 caracteres) y confirme. El archivo deja de contar como duplicado: se podrá volver a cargar.
 
