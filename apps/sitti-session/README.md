@@ -37,7 +37,7 @@ docker build -t ghcr.io/flitsas/flito/sitti-session:local -f apps/sitti-session/
 |---|---|---|
 | `POST` | `/v1/jobs` | body `{ loginUrl, storageStatePath, timeoutSec? }` → 201 / 409 |
 | `GET` | `/v1/jobs/:id` | status |
-| `POST` | `/v1/jobs/:id/cancel` | mata Chromium |
+| `POST` | `/v1/jobs/:id/cancel` | mata Chromium; `:id` = `current` cancela el job en curso |
 | `GET` | `/v1/health` | `{ ok, busy }` (sin auth para probes) |
 | `GET` | `/novnc/…` + WS | solo vía proxy del API |
 

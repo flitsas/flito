@@ -26,15 +26,16 @@ import {
 } from '../../services/sittiDrive.js';
 import type { ArchivoPlano } from '../../shared/archivos/expandir-zip.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
-import { drFlitGestionLimiter, sittiSesionLimiter } from '../../shared/middleware/rateLimiter.js';
+import { drFlitGestionLimiter, sittiCancelarLimiter, sittiSesionLimiter } from '../../shared/middleware/rateLimiter.js';
 import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import type { ResultadoGestion, TarjetaDerechoGestion } from '@operaciones/shared-types';
 import {
-  iniciarSesion, estadoSesion, cancelarSesion, proxyNovncHttp, SittiSesionError,
+  iniciarSesion, estadoSesion, cancelarSesion, SittiSesionError,
 } from './flito-derechos-sitti-sesion.service.js';
 
 const router = Router();
+
 router.use(authMiddleware);
 
 // `financiera` sale de aquí (HU #10979): los derechos de tránsito los gestiona Operaciones, que es
@@ -220,7 +221,7 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
 
 // ── Sesión OneDrive SITTI (Épica #15156, ADR-0067) ───────────────────────────
 // Renovar cookies FedAuth vía sidecar noVNC. Auth + derechos.drive.procesar
-// (admin-only; AC6 auditor observa, no ejecuta); sin Chromium en API.
+// (admin-only; AC6 auditor observa, no ejecuta); sin Chromium en API. El visor (con ticket), en `-sitti-visor.routes.ts`.
 const cancelarSesionSchema = z.object({ jobId: z.string().uuid().optional() });
 
 router.post(
@@ -271,47 +272,11 @@ router.get(
   },
 );
 
-// Proxy noVNC (HTTP). Ticket en cookie HttpOnly (preferido) o query `ticket`.
-router.get(
-  '/drive/sesion/vnc',
-  soloSinEnlace(),
-  exigirFuncion('derechos.drive.procesar'),
-  (req: Request, res: Response) => {
-    try {
-      proxyNovncHttp(req, res);
-    } catch (e) {
-      if (e instanceof SittiSesionError) {
-        res.status(e.status).json({ error: e.message, code: e.code });
-        return;
-      }
-      handleError(res, e);
-    }
-  },
-);
-
-// Express 4: el splat queda en `req.params[0]` (assets noVNC bajo el mismo path).
-router.get(
-  '/drive/sesion/vnc/*',
-  soloSinEnlace(),
-  exigirFuncion('derechos.drive.procesar'),
-  (req: Request, res: Response) => {
-    try {
-      proxyNovncHttp(req, res);
-    } catch (e) {
-      if (e instanceof SittiSesionError) {
-        res.status(e.status).json({ error: e.message, code: e.code });
-        return;
-      }
-      handleError(res, e);
-    }
-  },
-);
-
 router.post(
   '/drive/sesion/cancelar',
   soloSinEnlace(),
   exigirFuncion('derechos.drive.procesar'),
-  sittiSesionLimiter,
+  sittiCancelarLimiter,
   async (req: Request, res: Response) => {
     const parsed = cancelarSesionSchema.safeParse(req.body ?? {});
     if (!parsed.success) {

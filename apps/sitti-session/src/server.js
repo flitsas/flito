@@ -182,7 +182,9 @@ const server = http.createServer(async (req, res) => {
     const cancelMatch = pathname.match(/^\/v1\/jobs\/([^/]+)\/cancel$/);
     if (cancelMatch && req.method === 'POST') {
       try {
-        const view = await jobs.cancelJob(cancelMatch[1]);
+        // `current`: el job en curso, para un API que ya no recuerda su id (reinicio).
+        const id = cancelMatch[1] === 'current' ? jobs.getCurrent()?.jobId : cancelMatch[1];
+        const view = await jobs.cancelJob(id);
         json(res, 200, view);
       } catch (e) {
         if (e.code === 'NOT_FOUND') {
@@ -208,6 +210,8 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
+  // Sin listener, un reset de cualquiera de los dos lados tumbaría el proceso.
+  socket.on('error', () => socket.destroy());
   const targetPort = Number(process.env.WEBSOCKIFY_PORT || 5900);
   const upstream = http.request({
     host: '127.0.0.1',
@@ -217,12 +221,16 @@ server.on('upgrade', (req, socket, head) => {
     headers: req.headers,
   });
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
+    upSocket.on('error', () => socket.destroy());
+    upSocket.on('close', () => socket.destroy());
+    socket.on('close', () => upSocket.destroy());
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\n`
       + Object.entries(upRes.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')
       + '\r\n\r\n',
     );
     if (upHead?.length) socket.write(upHead);
+    if (head?.length) upSocket.write(head);
     upSocket.pipe(socket);
     socket.pipe(upSocket);
   });
@@ -233,7 +241,6 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
   });
   upstream.end();
-  if (head?.length) upstream.write(head);
 });
 
 if (!TOKEN) {

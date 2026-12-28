@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures';
-import { loginAs, OPERACIONES_USER } from '../helpers/auth';
+import { funcionesDe, loginAs, OPERACIONES_USER } from '../helpers/auth';
 
 // FLITO — Derechos de tránsito (HU #10951). Carga de recibos, resultado clasificado por canasta y
 // bandeja de los que aún no cruzan con un trámite. El backend está mockeado: lo que se verifica
@@ -301,5 +301,73 @@ test.describe('FLITO — Derechos · Drive de la secretaría', () => {
     // La otra pestaña sigue funcionando: un Drive caído no puede tumbar el listado de registrados.
     await page.getByRole('tab', { name: /Registrados/ }).click();
     await expect(page.getByRole('cell', { name: 'QTP701' })).toBeVisible();
+  });
+});
+
+test.describe('FLITO — Derechos · Renovar acceso con otra renovación en curso', () => {
+  // `cancelar` = respuesta del POST cancelar; `iniciar` queda ocupado hasta que alguien descarta.
+  async function abrirModalOcupado(page: import('@playwright/test').Page, cancelar: { status: number; body: object }) {
+    const pedidos: string[] = [];
+    await loginAs(page, { ...OPERACIONES_USER, funciones: [...funcionesDe(OPERACIONES_USER), 'derechos.drive.procesar'] });
+    await mockListas(page);
+    await page.route(/\/api\/flito\/derechos\/drive\/archivos/, (route) => route.fulfill({
+      status: 503, contentType: 'application/json',
+      body: JSON.stringify({ error: 'La sesión de OneDrive SITTI caducó.', code: 'SessionExpiredError' }),
+    }));
+    await page.route(/\/api\/flito\/derechos\/drive\/sesion\/iniciar/, (route) => {
+      pedidos.push('iniciar');
+      if (pedidos.includes('cancelar {}') && cancelar.status === 200) {
+        return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({
+          jobId: 'j2', status: 'starting', expiresAt: '2030-01-01T00:00:00Z',
+          novncPath: '/api/flito/derechos/drive/sesion/vnc/vnc.html?autoconnect=1',
+        }) });
+      }
+      return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({
+        error: 'Ya hay una renovación de acceso en curso. Espere o cancele la actual.', code: 'SittiSesionBusy',
+      }) });
+    });
+    await page.route(/\/api\/flito\/derechos\/drive\/sesion\/cancelar/, (route) => {
+      pedidos.push(`cancelar ${route.request().postData()}`);
+      return route.fulfill({ status: cancelar.status, contentType: 'application/json', body: JSON.stringify(cancelar.body) });
+    });
+    await page.route(/\/api\/flito\/derechos\/drive\/sesion\/(estado|vnc)/, (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'awaiting_login' }),
+    }));
+
+    await page.goto('/flito/derechos');
+    await page.getByRole('tab', { name: /Drive · Medellín/ }).click();
+    await page.getByRole('button', { name: 'Renovar acceso' }).click();
+    const modal = page.getByRole('dialog', { name: 'Renovar acceso a OneDrive' });
+    await expect(modal.getByText('Ya hay una renovación de acceso en curso')).toBeVisible();
+    return { modal, pedidos };
+  }
+
+  test('descartar la sesión anterior abre una nueva', async ({ page }) => {
+    const { modal, pedidos } = await abrirModalOcupado(page, { status: 200, body: { status: 'cancelled' } });
+    await expect(modal.getByText(/se le cerrará/)).toBeVisible();
+    // En desarrollo StrictMode monta dos veces: se compara contra lo pedido antes del clic.
+    const antes = pedidos.length;
+    await modal.getByRole('button', { name: 'Descartar y abrir una nueva' }).click();
+
+    await expect(modal.locator('iframe')).toHaveAttribute('src', '/api/flito/derechos/drive/sesion/vnc/vnc.html?autoconnect=1');
+    expect(pedidos.slice(antes)).toEqual(['cancelar {}', 'iniciar']);
+  });
+
+  test('si no se puede descartar lo dice y deja volver a intentarlo', async ({ page }) => {
+    const { modal } = await abrirModalOcupado(page, { status: 429, body: { error: 'Demasiadas solicitudes' } });
+    await modal.getByRole('button', { name: 'Descartar y abrir una nueva' }).click();
+
+    await expect(modal.getByText(/No se pudo descartar la sesión anterior\. Demasiadas solicitudes/)).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Descartar y abrir una nueva' })).toBeEnabled();
+  });
+
+  test('si ya no hay nada que descartar (404) ofrece reintentar', async ({ page }) => {
+    const { modal, pedidos } = await abrirModalOcupado(page, { status: 404, body: { error: 'No hay renovación en curso' } });
+    await modal.getByRole('button', { name: 'Descartar y abrir una nueva' }).click();
+
+    await expect(modal.getByText(/No había ninguna sesión que descartar/)).toBeVisible();
+    const antes = pedidos.length;
+    await modal.getByRole('button', { name: 'Reintentar' }).click();
+    await expect.poll(() => pedidos.slice(antes)).toEqual(['iniciar']);
   });
 });

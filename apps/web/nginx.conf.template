@@ -4,6 +4,17 @@
 # Las variables propias de nginx ($host, $uri, ...) NO se tocan porque envsubst
 # solo reemplaza variables de entorno definidas.
 
+# Épica #15156: WebSocket del visor noVNC a través de `/api/`. Solo `Upgrade: websocket` cambia las
+# cabeceras; el resto viaja como antes (`Connection: close`, el defecto de nginx, y sin `Upgrade`).
+map $http_upgrade $ws_upgrade {
+    default "";
+    ~*^websocket$ websocket;
+}
+map $http_upgrade $ws_connection {
+    default close;
+    ~*^websocket$ upgrade;
+}
+
 # HU #14280 (ADR-0036): la ruta que se escribe en el access log. Sale de `$uri` (sin query, y ya
 # decodificada y normalizada: `//` o `%2F` no esquivan estas reglas) y enmascara los segmentos con
 # token, documento, placa o VIN. `~*` porque Express no distingue mayúsculas. Gana la primera que
@@ -69,6 +80,8 @@ server {
         proxy_pass http://${API_HOST}:${API_PORT};
         proxy_http_version 1.1;
         proxy_set_header Host $host;
+        proxy_set_header Upgrade $ws_upgrade;
+        proxy_set_header Connection $ws_connection;
         # IP real del cliente (Bug #12953 — «bloqueo general por intentos de ingreso»).
         # Hay dos saltos: proxy del HOST (TLS, pone X-Forwarded-For) → este nginx → api, y la
         # api confía en UN salto (`trust proxy = 1` en apps/api/src/app.ts). Con el
