@@ -220,6 +220,8 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/eliminar',
       // Bug #15126: `tramites.soportes.registrar_manual` nace en el árbol (0375;
       // `accion.tramites.registrar_soportes_manual`, solo `admin`); no se siembra.
+      // Bug #15272: `tramites.excel.exportar` nace en el árbol (0396); no se siembra.
+      'flito-tramites/flito-tramites.routes.ts POST /exportar',
       'flito-tramites/flito-tramites.routes.ts POST /:id/soat-manual',
       'flito-tramites/flito-tramites.routes.ts POST /:id/impuesto-manual',
       // Épica #14706 (addendum 2026-12-11 de ADR-0059): las cuatro mutaciones del MFA propio piden `perfil.mfa.gestionar`,

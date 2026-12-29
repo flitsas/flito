@@ -271,6 +271,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/reemplazar', codigo: 'tramites.soportes.cambiar' },
   { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/eliminar', codigo: 'tramites.soportes.cambiar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/desbloquear-autogestion', codigo: 'tramites.autogestion.desbloquear' },
+  // Bug #15272: export a Excel; nace en el árbol (`accion.tramites.exportar`, 0396).
+  { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/exportar', codigo: 'tramites.excel.exportar' },
   // Bug #15126: carga manual de contingencia; nace en el árbol (`accion.tramites.registrar_soportes_manual`, 0375).
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/soat-manual', codigo: 'tramites.soportes.registrar_manual' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/impuesto-manual', codigo: 'tramites.soportes.registrar_manual' },

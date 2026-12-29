@@ -283,6 +283,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
   // Épica #14713: la factura de venta de FLIT desde el trámite, con o sin impuesto; es uno más de sus documentos.
   op(`${TRA} GET /:id/factura-venta`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
+  // Bug #15272: nace en el árbol, absorbida por `accion.tramites.exportar` (solo `admin`, 0396).
+  op(`${TRA} POST /exportar`, 'tramites.excel.exportar', 'Exportar trámites a Excel', 'Descargar en Excel la información base de los trámites, con los datos personales de compradores y gestor.'),
   op(`${TRA} POST /soportes/zip`, 'tramites.soportes.descargar', 'Descargar soportes de trámites en ZIP', 'Bajar en un solo archivo los soportes de los trámites seleccionados.'),
   op(`${TRA} POST /crear-empresa`, 'tramites.empresa.crear', 'Crear una empresa cliente', 'Dar de alta la compañía a la que se le van a radicar trámites.'),
   op(`${TRA} POST /demo`, 'tramites.demo.sembrar', 'Sembrar datos de demostración', 'Crear trámites de ejemplo para mostrar el producto.'),

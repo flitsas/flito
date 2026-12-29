@@ -85,11 +85,18 @@ export interface FiltrosExportCola {
 export interface ColaExportable {
   /** Ruta del POST, sin `/api`. */
   ruta: string;
-  /** Prefijo del nombre del archivo que pone el servidor: `soat_…` / `impuestos_…`. */
-  prefijo: 'soat' | 'impuestos';
+  /** Prefijo del nombre del archivo que pone el servidor: `soat_…` / `impuestos_…` / `tramites_…`. */
+  prefijo: 'soat' | 'impuestos' | 'tramites';
   /** Cómo se nombra la cola en el anuncio sr-only: «Preparando el archivo de SOAT.» */
   nombreCola: string;
+  /** Frase del aviso de éxito. Sin ella, la de SOAT e Impuestos. */
+  textoListo?: (nombre: string) => string;
+  /** Copys propios sobre los de las colas (Bug #15272: trámites). */
+  redacciones?: Partial<RedaccionesExport>;
 }
+
+/** Cuerpo del POST: los filtros sueltos (SOAT, Impuestos) o envueltos en `filtros` (trámites). */
+export type CuerpoExport = FiltrosExportCola | { filtros: Record<string, string> };
 
 export const COLA_SOAT: ColaExportable = {
   ruta: '/flito/soat/export', prefijo: 'soat', nombreCola: 'SOAT',
@@ -158,7 +165,7 @@ export function esNombreDeExport(prefijo: string, nombre: string, extension = 'x
  */
 export async function exportarCola(
   cola: ColaExportable,
-  filtros: FiltrosExportCola,
+  filtros: CuerpoExport,
   alLeerCabeceras?: (leer: (cabecera: string) => string | null) => void,
 ): Promise<string> {
   return api.downloadPostNamed(
@@ -308,7 +315,7 @@ export interface EstadoExport {
  * instante del clic**, y las páginas arman ese objeto en cada render (identidad nueva cada vez). Con
  * la `ref`, la identidad del objeto deja de importar y no hay forma de mandar un filtro viejo.
  */
-export function useExportCola(cola: ColaExportable, filtros: FiltrosExportCola): EstadoExport {
+export function useExportCola(cola: ColaExportable, filtros: CuerpoExport): EstadoExport {
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<AvisoExport | null>(null);
   const enVuelo = useRef(false);
@@ -327,8 +334,11 @@ export function useExportCola(cola: ColaExportable, filtros: FiltrosExportCola):
     })
       .then((nombre) => setAviso(sinConfirmar > 0
         ? { tono: 'aviso', reintentable: false, texto: `Archivo descargado: ${nombre}. El Excel incluye la columna Prenda. ${textoDireccionesSinConfirmar(sinConfirmar)}` }
-        : { tono: 'ok', reintentable: false, texto: `Archivo descargado: ${nombre}. El Excel incluye la columna Prenda.` }))
-      .catch((e) => setAviso(avisoDeError(e)))
+        : {
+          tono: 'ok', reintentable: false,
+          texto: cola.textoListo?.(nombre) ?? `Archivo descargado: ${nombre}. El Excel incluye la columna Prenda.`,
+        }))
+      .catch((e) => setAviso(avisoDeError(e, cola.redacciones)))
       .finally(() => {
         enVuelo.current = false;
         setOcupado(false);

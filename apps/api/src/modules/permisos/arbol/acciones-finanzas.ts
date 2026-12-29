@@ -208,6 +208,8 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL: ReadonlySet<string> = new Set([
   'tramites.lotes.generar', 'tramites.lotes.ver',
   // Bug #15126: la absorbe `accion.tramites.registrar_soportes_manual` (0375); no se siembra.
   'tramites.soportes.registrar_manual',
+  // Bug #15272: la absorbe `accion.tramites.exportar` (0396); no se siembra.
+  'tramites.excel.exportar',
 ]);
 export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   'accion.bolsas.cargar_documentos', 'accion.bolsas.ver_documentos', ...ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION,
@@ -226,6 +228,7 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   'accion.impuestos.editar_clases_bajo_cilindraje', // Épica #14713 (0330)
   'accion.tramites.generar_lote_entrega', 'accion.tramites.ver_lotes_entrega', // Épica #14782 (0340)
   'accion.tramites.registrar_soportes_manual', // Bug #15126 (0375)
+  'accion.tramites.exportar', // Bug #15272 (0396)
 ]);
 
 /** El área de esta HU sobre `OPERACIONES_DECLARADAS` (AC6 de cobertura), por prefijo del código. */

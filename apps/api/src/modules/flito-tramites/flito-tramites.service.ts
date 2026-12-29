@@ -728,6 +728,15 @@ export const conteoBase = () => conJoinsListado(db.select({
 export const idsListado = () => conJoinsListado(db.select({ id: flitoTramites.id }).from(flitoTramites).$dynamic());
 
 /**
+ * Orden del listado y del export (Bug #15272). Se ordena por la fecha de FLIT con created_at de respaldo, igual que la
+ * columna que se muestra; el desempate por id evita que dos trámites con la misma fecha bailen entre páginas.
+ */
+export function ordenDelListado(orden?: OrdenListado): SQL[] {
+  const clave = sql`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`;
+  return orden === 'antiguos' ? [asc(clave), asc(flitoTramites.id)] : [desc(clave), desc(flitoTramites.id)];
+}
+
+/**
  * Listado paginado de la tabla unificada. Filtros y paginación se resuelven EN SQL (LIMIT/OFFSET +
  * COUNT); el cliente ya no descarga todos los trámites. Devuelve la página + el total para paginar.
  */
@@ -743,16 +752,8 @@ export async function listar(filtros: FiltrosListado = {}, alcance: AlcanceResue
   const countRows = await conteoBase().where(and(...conds));
   const total = Number(countRows[0]?.total ?? 0);
 
-  // Se ordena por la fecha de FLIT con created_at de respaldo, igual que la columna que se muestra:
-  // ordenar por un valor distinto del que el usuario lee es una fuente segura de desconcierto.
-  // El desempate por id evita que dos trámites con la misma fecha bailen entre páginas.
-  const clave = sql`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`;
-  const orden = filtros.orden === 'antiguos'
-    ? [asc(clave), asc(flitoTramites.id)]
-    : [desc(clave), desc(flitoTramites.id)];
-
   const rows = await proyeccion().where(and(...conds))
-    .orderBy(...orden).limit(pageSize).offset((page - 1) * pageSize);
+    .orderBy(...ordenDelListado(filtros.orden)).limit(pageSize).offset((page - 1) * pageSize);
   const marca = String(countRows[0]?.marca ?? '');
   if (rows.length === 0) return { items: [], total, page, pageSize, marca };
 
