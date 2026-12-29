@@ -13,13 +13,13 @@ vi.mock('../../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
 }));
 const svc = vi.hoisted(() => ({
-  obtener: vi.fn(), iniciar: vi.fn(), callback: vi.fn(), desconectar: vi.fn(), editar: vi.fn(),
+  obtener: vi.fn(), iniciar: vi.fn(), arrancar: vi.fn(), callback: vi.fn(), desconectar: vi.fn(), editar: vi.fn(),
   listarRem: vi.fn(), guardarRem: vi.fn(), admin: vi.fn(), guardarAjenos: vi.fn(), historial: vi.fn(),
 }));
 vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.service.js', async (orig) => {
   const real = await orig<typeof import('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.service.js')>();
   return {
-    ...real, obtenerConexionPropia: svc.obtener, iniciarConexion: svc.iniciar, procesarCallback: svc.callback,
+    ...real, obtenerConexionPropia: svc.obtener, iniciarConexion: svc.iniciar, arrancarNavegador: svc.arrancar, procesarCallback: svc.callback,
     desconectarPropia: svc.desconectar, editarConexionPropia: svc.editar, listarRemitentesPropios: svc.listarRem,
     guardarRemitentesPropios: svc.guardarRem, listarConexionesAdmin: svc.admin, guardarRemitentesAjenos: svc.guardarAjenos,
     listarHistorialPropio: svc.historial,
@@ -56,7 +56,8 @@ beforeEach(async () => {
   cfg.estadoEntorno.mockReset();
   cfg.estadoEntorno.mockResolvedValue(ENTORNO);
   svc.obtener.mockResolvedValue(DTO);
-  svc.iniciar.mockResolvedValue('https://login.microsoftonline.com/t/oauth2/v2.0/authorize?x=1');
+  svc.iniciar.mockResolvedValue({ url: 'https://api.ejemplo.test/api/flito/outlook/oauth/arrancar', boleto: 'B'.repeat(43) });
+  svc.arrancar.mockResolvedValue({ ok: true, urlEntra: 'https://login.microsoftonline.com/t/oauth2/v2.0/authorize?x=1', nonce: 'nonce-prueba' });
   svc.callback.mockResolvedValue({ ok: true });
   svc.desconectar.mockResolvedValue(undefined);
   svc.editar.mockResolvedValue(DTO);
@@ -121,10 +122,10 @@ describe('conexión y OAuth', () => {
     expect((await llamar(todo, 'get', '/conexion')).body).toEqual({ conexion: null, entorno: ENTORNO });
   });
 
-  it('POST /oauth/iniciar devuelve `{url}`', async () => {
+  it('POST /oauth/iniciar devuelve `{url, boleto}` del salto', async () => {
     const r = await llamar(todo, 'post', '/oauth/iniciar', {});
     expect(r.status).toBe(200);
-    expect(r.body.url).toMatch(/^https:\/\/login\.microsoftonline\.com\//);
+    expect(r.body).toEqual({ url: 'https://api.ejemplo.test/api/flito/outlook/oauth/arrancar', boleto: 'B'.repeat(43) });
     expect(svc.iniciar).toHaveBeenCalledWith(9101);
   });
 
@@ -273,7 +274,7 @@ describe('GET /oauth/callback (excepción pública: autentica el state)', () => 
     const r = await request(app).get(`${BASE}/oauth/callback?code=abc&state=${'A'.repeat(43)}`).redirects(0);
     expect(r.status).toBe(302);
     expect(r.headers.location).toBe(`${spa()}/flito/comprobantes/outlook?conectado=1`);
-    expect(svc.callback).toHaveBeenCalledWith({ code: 'abc', state: 'A'.repeat(43) });
+    expect(svc.callback).toHaveBeenCalledWith({ code: 'abc', state: 'A'.repeat(43) }, undefined);
   });
 
   it('fallo → 302 con ?error=<código corto>; jamás JSON ni detalle', async () => {
@@ -295,5 +296,42 @@ describe('GET /oauth/callback (excepción pública: autentica el state)', () => 
     expect(r.status).toBe(302);
     expect(r.headers.location).toMatch(/error=state_invalido$/);
     expect(svc.callback).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /oauth/arrancar (excepción pública: Origin de la SPA + boleto → cookie y 303 a Entra)', () => {
+  const spa = () => env.PUBLIC_URL.replace(/\/+$/, '');
+  const arrancar = (origin: string | null, cuerpo: Record<string, string> = { boleto: 'B'.repeat(43) }) => {
+    const p = request(app).post(`${BASE}/oauth/arrancar`).type('form');
+    if (origin !== null) p.set('Origin', origin);
+    return p.send(cuerpo).redirects(0);
+  };
+
+  it('con el Origin de la SPA pone la cookie HttpOnly/Secure/SameSite=Lax y redirige a Entra, sin JWT', async () => {
+    const r = await arrancar(new URL(env.PUBLIC_URL).origin);
+    expect(r.status).toBe(303);
+    expect(r.headers.location).toMatch(/^https:\/\/login\.microsoftonline\.com\//);
+    const cookie = String(r.headers['set-cookie']);
+    expect(cookie).toContain('=nonce-prueba;');
+    expect(cookie).toContain('Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax');
+    expect(cookie).not.toContain('Domain=');
+    expect(svc.arrancar).toHaveBeenCalledWith('B'.repeat(43));
+  });
+
+  it.each([['ajeno', 'https://atacante.example'], ['hermano', 'https://api.ejemplo.test'], ['null', 'null'], ['ausente', null]])(
+    'Origin %s → 303 state_invalido, sin cookie y sin llegar al servicio', async (_n, origin) => {
+      const r = await arrancar(origin);
+      expect(r.headers.location).toBe(`${spa()}/flito/comprobantes/outlook?error=state_invalido`);
+      expect(r.headers['set-cookie']).toBeUndefined();
+      expect(svc.arrancar).not.toHaveBeenCalled();
+    });
+
+  it('sin boleto o con claves de más → 303 state_invalido; no hay GET (no sirve como enlace)', async () => {
+    const origin = new URL(env.PUBLIC_URL).origin;
+    for (const cuerpo of [{}, { boleto: 'x', otra: 'y' }] as Record<string, string>[]) {
+      expect((await arrancar(origin, cuerpo)).headers.location).toMatch(/error=state_invalido$/);
+    }
+    expect(svc.arrancar).not.toHaveBeenCalled();
+    expect((await request(app).get(`${BASE}/oauth/arrancar?boleto=${'B'.repeat(43)}`).redirects(0)).status).toBe(401);
   });
 });

@@ -2,10 +2,12 @@
 // Montado en `/api/flito/outlook` SIN `conAlcance`: cerrado a todo enlace. Diseño: docs/diseno/epica-15147-ingesta-outlook-comprobantes.md.
 //
 // RN-OUT-A · Toda ruta exige sesión (`authMiddleware`) y su operación (`exigirFuncion`, ítem `pagina.flito_comprobantes_outlook`,
-//   0379, solo `admin` por defecto), con UNA EXCEPCIÓN PÚBLICA EXPLÍCITA: `GET /oauth/callback`. Allí llega el navegador
-//   desde Entra, sin JWT, y la autenticación es el `state` opaco que guardó `POST /oauth/iniciar` (Redis, 10 min, un solo
-//   uso, atado al usuario). Va ANTES del `authMiddleware` y con su propio freno por IP. Responde SIEMPRE con un 302 a la
-//   SPA (`?conectado=1` o `?error=<código corto>`), nunca con JSON ni con el detalle.
+//   0379, solo `admin` por defecto), con DOS EXCEPCIONES PÚBLICAS EXPLÍCITAS, ambas navegaciones del navegador sin JWT, antes
+//   del `authMiddleware`, con freno por IP y que solo redirigen (nunca JSON ni detalle):
+//   - `POST /oauth/arrancar` (formulario desde la SPA, en el host del `redirect_uri`): exige `Origin` de `PUBLIC_URL` y el
+//     boleto que dio `POST /oauth/iniciar`; pone la cookie del nonce y redirige a Entra.
+//   - `GET /oauth/callback`: exige el `state` (Redis, 10 min, un solo uso, atado al usuario) Y la cookie de ese navegador.
+//     Redirige a la SPA (`?conectado=1` o `?error=<código corto>`).
 // RN-OUT-B · El token jamás sale del API: ninguna respuesta lo lleva y ningún log lo registra. Buzón y remitentes (cuasi-PII)
 //   viajan en el cuerpo; nada en la URL salvo el id opaco de la conexión.
 // RN-OUT-C · Respuestas `Cache-Control: no-store`. Los cuerpos no se loguean.
@@ -16,7 +18,7 @@
 //
 // Errores: 400 (cuerpo, query o params; remitentes con `indices`) · 403 (sin la operación) · 404 `CONEXION_NO_ENCONTRADA` ·
 // 503 `no_disponible` (falta configuración del ambiente o Redis). La lógica vive en `flito-outlook-ingesta.service.ts`.
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import type { z } from 'zod';
 import { env } from '../../config/env.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -34,12 +36,15 @@ import {
 import { estadoEntorno, guardarConfigGlobal, obtenerConfigGlobal } from './flito-outlook-ingesta.config.js';
 import {
   editarConexionBodySchema, guardarConfigBodySchema, guardarRemitentesBodySchema, paramsConexionSchema,
-  queryAdminConexionesSchema, queryCallbackSchema, queryHistorialSchema,
+  queryAdminConexionesSchema, cuerpoArrancarSchema, queryCallbackSchema, queryHistorialSchema,
 } from './flito-outlook-ingesta.esquemas.js';
 import {
-  desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, iniciarConexion,
+  arrancarNavegador, desconectarPropia, editarConexionPropia, guardarRemitentesAjenos, guardarRemitentesPropios, iniciarConexion,
   listarConexionesAdmin, listarHistorialPropio, listarRemitentesPropios, obtenerConexionPropia, procesarCallback,
 } from './flito-outlook-ingesta.service.js';
+import {
+  cabeceraBorrarCookieNonce, cabeceraCookieNonce, leerCookieNonce, origenDeLaWeb,
+} from './flito-outlook-ingesta.oauth.js';
 
 const router = Router();
 
@@ -52,12 +57,26 @@ router.use((_req: Request, res: Response, next) => {
   next();
 });
 
-// ── EXCEPCIÓN PÚBLICA EXPLÍCITA (RN-OUT-A): sin JWT, autentica por `state`. ─────────────────────────────────────────
+// ── EXCEPCIONES PÚBLICAS EXPLÍCITAS (RN-OUT-A): sin JWT. ────────────────────────────────────────────────────────────
+router.post('/oauth/arrancar', outlookCallbackLimiter, express.urlencoded({ extended: false, limit: '1kb' }), async (req: Request, res: Response) => {
+  const body = cuerpoArrancarSchema.safeParse(req.body);
+  const resultado = body.success && origenDeLaWeb(req.headers.origin)
+    ? await arrancarNavegador(body.data.boleto)
+    : { ok: false as const, codigo: 'state_invalido' as ErrorCallbackOutlook };
+  if (!resultado.ok) {
+    res.redirect(303, destinoSpa(`error=${resultado.codigo}`));
+    return;
+  }
+  res.setHeader('Set-Cookie', cabeceraCookieNonce(resultado.nonce));
+  res.redirect(303, resultado.urlEntra);
+});
+
 router.get('/oauth/callback', outlookCallbackLimiter, async (req: Request, res: Response) => {
   const q = queryCallbackSchema.safeParse(req.query);
   const resultado = q.success
-    ? await procesarCallback(q.data)
+    ? await procesarCallback(q.data, leerCookieNonce(req.headers.cookie))
     : { ok: false as const, codigo: 'state_invalido' as ErrorCallbackOutlook };
+  res.setHeader('Set-Cookie', cabeceraBorrarCookieNonce());
   res.redirect(302, destinoSpa(resultado.ok ? 'conectado=1' : `error=${resultado.codigo}`));
 });
 
@@ -102,10 +121,10 @@ router.get('/conexion', exigirFuncion('outlook_ingesta.conexion.ver'), async (re
   }
 });
 
-/** → `RespuestaIniciarOauthOutlook` (`{ url }`). 503 si falta configuración o Redis. */
+/** → `RespuestaIniciarOauthOutlook` (`{ url, boleto }`). 503 si falta configuración o Redis. */
 router.post('/oauth/iniciar', exigirFuncion('outlook_ingesta.conexion.conectar'), outlookIniciarLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const cuerpo: RespuestaIniciarOauthOutlook = { url: await iniciarConexion(userId(req)) };
+    const cuerpo: RespuestaIniciarOauthOutlook = await iniciarConexion(userId(req));
     res.json(cuerpo);
   } catch (err) {
     responderError(err, res, next);

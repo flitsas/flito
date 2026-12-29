@@ -20,6 +20,7 @@ import { hasPage } from '../lib/permissions';
 import { outlookApi } from '../lib/outlookApi';
 import {
   COPY_ERROR_CALLBACK, COPY_ERROR_CALLBACK_GENERICO, ETIQUETA_ESTADO, TONO_ESTADO, errorDeIntervalo, esNoDisponible, hace, indicesInvalidos,
+  irAAutorizar,
 } from '../lib/outlook';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import PageContentSkeleton from '../components/flit/PageContentSkeleton';
@@ -130,10 +131,7 @@ export default function FlitoComprobantesOutlook() {
   const iniciarOauth = async () => {
     setRedirigiendo(true);
     try {
-      const { url } = await outlookApi.iniciarOauth();
-      // Solo se navega a una URL https (la de Entra); cualquier otra cosa no es la autorización esperada.
-      if (new URL(url).protocol !== 'https:') throw new Error('url');
-      window.location.assign(url);
+      irAAutorizar(await outlookApi.iniciarOauth());
     } catch (e) {
       setRedirigiendo(false);
       if (esNoDisponible(e)) { setNoDisponible(true); return; }
