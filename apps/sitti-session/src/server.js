@@ -167,6 +167,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const view = await jobs.startJob({
           loginUrl: body.loginUrl,
+          verifyUrl: body.verifyUrl,
           storageStatePath: body.storageStatePath,
           timeoutSec: body.timeoutSec,
         });

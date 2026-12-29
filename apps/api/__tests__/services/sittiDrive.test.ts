@@ -22,6 +22,7 @@ const {
   listSittiPdfs,
   downloadSittiPdf,
   SessionExpiredError,
+  SittiNoAccessError,
   InvalidPdfDownloadError,
 } = await import('../../src/services/sittiDrive.js');
 const { env } = await import('../../src/config/env.js');
@@ -159,6 +160,28 @@ describe('sittiDrive — listado y descarga (fetch mock)', () => {
   it('listSittiPdfs con 401 → SessionExpiredError', async () => {
     const fetchImpl = vi.fn(async () => new Response('', { status: 401 }));
     await expect(listSittiPdfs({ fetchImpl: fetchImpl as never })).rejects.toThrow(SessionExpiredError);
+  });
+
+  it('listSittiPdfs con 403 → SittiNoAccessError (no es sesión caducada)', async () => {
+    const fetchImpl = vi.fn(async () => new Response('', { status: 403 }));
+    const error = await listSittiPdfs({ fetchImpl: fetchImpl as never }).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(SittiNoAccessError);
+    expect((error as Error).name).toBe('SittiNoAccessError');
+    expect((error as Error).message).toMatch(/no tiene permiso/);
+  });
+
+  it('listSittiPdfs redirigido a login → SessionExpiredError', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302 }));
+    await expect(listSittiPdfs({ fetchImpl: fetchImpl as never })).rejects.toThrow(SessionExpiredError);
+  });
+
+  it.each([
+    ['metadatos', undefined],
+    ['contenido', 'x.pdf'],
+  ])('downloadSittiPdf con 403 en %s → SittiNoAccessError', async (_fase, name) => {
+    const fetchImpl = vi.fn(async () => new Response('', { status: 403 }));
+    await expect(downloadSittiPdf('file-1', { fetchImpl: fetchImpl as never, name }))
+      .rejects.toThrow(SittiNoAccessError);
   });
 
   it('downloadSittiPdf valida %PDF y usa content URL', async () => {

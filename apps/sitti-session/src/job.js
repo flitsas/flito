@@ -1,7 +1,18 @@
-import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
 import { atomicWriteJson, assertWritablePath } from './atomic-write.js';
 import { hasValidSharepointCookies, isSharepointHost } from './cookies.js';
+import {
+  assertVerifyUrl, isAccessDeniedPage, probeFolderStatus, redactUrls,
+} from './verify.js';
+
+/** Vueltas seguidas en la página de denegado antes de fallar: descarta redirecciones de paso. */
+const DENIED_POLLS = 4;
+
+/** Playwright se carga solo al capturar: los tests inyectan `launch` y no lo necesitan. */
+async function launchChromium(options) {
+  const { chromium } = await import('playwright');
+  return chromium.launch(options);
+}
 
 /** @typedef {'starting'|'awaiting_login'|'succeeded'|'failed'|'cancelled'} JobStatus */
 
@@ -13,6 +24,8 @@ export function createJobManager(opts) {
     defaultTimeoutSec = 900,
     allowedPathPrefixes = ['/data'],
     log = console,
+    launch = launchChromium,
+    pause = sleep,
   } = opts;
 
   /** @type {{
@@ -21,6 +34,7 @@ export function createJobManager(opts) {
    *   updatedAt: string,
    *   errorCode?: string,
    *   loginUrl: string,
+   *   verifyUrl?: string,
    *   storageStatePath: string,
    *   timeoutSec: number,
    *   cancelRequested: boolean,
@@ -51,7 +65,7 @@ export function createJobManager(opts) {
     return Boolean(current && (current.status === 'starting' || current.status === 'awaiting_login'));
   }
 
-  async function startJob({ loginUrl, storageStatePath, timeoutSec }) {
+  async function startJob({ loginUrl, verifyUrl, storageStatePath, timeoutSec }) {
     if (busy()) {
       const err = new Error('Ya hay una captura en curso');
       err.code = 'BUSY';
@@ -62,6 +76,7 @@ export function createJobManager(opts) {
       err.code = 'VALIDATION';
       throw err;
     }
+    if (verifyUrl) assertVerifyUrl(verifyUrl, loginUrl);
     const resolvedPath = assertWritablePath(
       storageStatePath || process.env.SITTI_STORAGE_STATE_PATH || '/data/sitti_storage_state.json',
       allowedPathPrefixes,
@@ -77,15 +92,16 @@ export function createJobManager(opts) {
       status: 'starting',
       updatedAt: new Date().toISOString(),
       loginUrl,
+      verifyUrl: verifyUrl || undefined,
       storageStatePath: resolvedPath,
       timeoutSec: ttl,
       cancelRequested: false,
     };
 
     current.runPromise = runCapture(current).catch((e) => {
-      log.warn({ jobId: id, err: e?.message, code: e?.code }, 'job captura terminó con error');
+      log.warn({ jobId: id, err: redactUrls(e?.message), code: e?.code }, 'job captura terminó con error');
       if (current?.id === id && current.status !== 'cancelled' && current.status !== 'succeeded') {
-        stamp('failed', e?.code === 'TIMEOUT' ? 'TIMEOUT' : 'CAPTURE_FAILED');
+        stamp('failed', ['TIMEOUT', 'NO_ACCESS'].includes(e?.code) ? e.code : 'CAPTURE_FAILED');
       }
     });
 
@@ -94,7 +110,7 @@ export function createJobManager(opts) {
 
   async function runCapture(job) {
     log.info({ jobId: job.id }, 'captura SITTI: abriendo Chromium');
-    const browser = await chromium.launch({
+    const browser = await launch({
       headless: false,
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
     });
@@ -112,18 +128,32 @@ export function createJobManager(opts) {
 
       const deadline = Date.now() + job.timeoutSec * 1000;
       let captured = false;
+      let deniedPolls = 0;
       while (Date.now() < deadline) {
         if (job.cancelRequested) {
           stamp('cancelled');
           return;
         }
         const url = page.url();
+        const onSharepoint = isSharepointHost(url);
+        // Sin `verifyUrl` (API anterior) bastan host y cookies, como antes.
+        const probe = onSharepoint && job.verifyUrl
+          ? await probeFolderStatus(context, job.verifyUrl)
+          : undefined;
+        // 401/403/404 sobre la página de denegado; sin respuesta, 429 o 5xx no cuentan.
+        deniedPolls = isAccessDeniedPage(url) && [401, 403, 404].includes(probe) ? deniedPolls + 1 : 0;
+        if (deniedPolls >= DENIED_POLLS) {
+          const err = new Error('La cuenta no tiene permiso sobre la carpeta');
+          err.code = 'NO_ACCESS';
+          throw err;
+        }
         if (
-          isSharepointHost(url)
+          onSharepoint
+          && (!job.verifyUrl || probe === 200)
           && await hasValidSharepointCookies(context, job.loginUrl)
         ) {
           // PoC: breve espera para que SharePoint asiente cookies.
-          await sleep(4000);
+          await pause(4000);
           if (job.cancelRequested) {
             stamp('cancelled');
             return;
@@ -135,7 +165,7 @@ export function createJobManager(opts) {
           captured = true;
           break;
         }
-        await sleep(1500);
+        await pause(1500);
       }
       if (!captured && job.status !== 'cancelled') {
         const err = new Error('Tiempo agotado esperando el inicio de sesión');

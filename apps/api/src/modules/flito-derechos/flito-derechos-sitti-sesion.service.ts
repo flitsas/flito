@@ -16,6 +16,7 @@ import type { Request, Response } from 'express';
 import { corsOrigins, env } from '../../config/env.js';
 import { withLock } from '../../shared/utils/lock.js';
 import { loggerFor } from '../../shared/logger.js';
+import { MSG_SITTI_SIN_PERMISO, sittiChildrenUrl } from '../../services/sittiDrive.js';
 
 const log = loggerFor('sitti-sesion');
 
@@ -35,6 +36,8 @@ const MSG_SIDECAR = 'No se pudo iniciar la renovación de acceso. Avise a operac
 const MSG_BUSY = 'Ya hay una renovación de acceso en curso. Espere o cancele la actual.';
 const MSG_CONFIG = 'La renovación de acceso no está disponible. Avise a operaciones.';
 const MSG_TICKET = 'Acceso a la ventana de renovación no válido o expirado.';
+const MSG_NO_ACCESS =
+  'La cuenta con la que inició sesión no tiene permiso sobre la carpeta de recibos. Cierre esta ventana y vuelva a «Renovar acceso» con una cuenta autorizada.';
 
 export type SesionStatus =
   | 'idle'
@@ -81,12 +84,33 @@ function requireSessionConfig() {
   const base = env.SITTI_SESSION_URL?.replace(/\/$/, '');
   const token = env.SITTI_SESSION_INTERNAL_TOKEN;
   const ticketSecret = env.SITTI_SESSION_TICKET_SECRET;
-  const loginUrl = env.SITTI_BASE_SITE_URL?.replace(/\/$/, '');
+  const siteUrl = env.SITTI_BASE_SITE_URL?.replace(/\/$/, '');
   const storageStatePath = env.SITTI_STORAGE_STATE_PATH;
-  if (!base || !token || !ticketSecret || !loginUrl || !storageStatePath) {
+  if (!base || !token || !ticketSecret || !siteUrl || !storageStatePath) {
     throw new SittiSesionError(MSG_CONFIG, 503, 'SittiSesionConfigError');
   }
-  return { base, token, ticketSecret, loginUrl, storageStatePath };
+  const loginUrl = resolveLoginUrl(siteUrl);
+  // Sin drive o carpeta no hay qué verificar: el sidecar se queda con host y cookies.
+  const verifyUrl = env.SITTI_DRIVE_ID && env.SITTI_FLIT_FOLDER_ITEM_ID
+    ? sittiChildrenUrl(siteUrl, env.SITTI_DRIVE_ID, env.SITTI_FLIT_FOLDER_ITEM_ID, 1)
+    : undefined;
+  return { base, token, ticketSecret, loginUrl, verifyUrl, storageStatePath };
+}
+
+/** Las cookies capturadas se envían al host de la base: el login tiene que ser en ese mismo. */
+function resolveLoginUrl(siteUrl: string): string {
+  const override = env.SITTI_LOGIN_URL;
+  if (!override) return siteUrl;
+  let ok = false;
+  try {
+    const u = new URL(override);
+    ok = u.protocol === 'https:' && u.host === new URL(siteUrl).host;
+  } catch { /* URL mal formada */ }
+  if (!ok) {
+    log.warn('SITTI_LOGIN_URL descartada: debe ser https y del mismo host que SITTI_BASE_SITE_URL');
+    throw new SittiSesionError(MSG_CONFIG, 503, 'SittiSesionConfigError');
+  }
+  return override;
 }
 
 type TicketClaims = { jobId: string; sub: number; exp: number; nonce: string };
@@ -196,6 +220,7 @@ export async function iniciarSesion(userId: number): Promise<{
       method: 'POST',
       body: JSON.stringify({
         loginUrl: cfg.loginUrl,
+        verifyUrl: cfg.verifyUrl,
         storageStatePath: cfg.storageStatePath,
         timeoutSec: TICKET_TTL_SEC,
       }),
@@ -289,13 +314,13 @@ export async function estadoSesion(): Promise<{
       };
     }
     const st = mapSidecarStatus(body.status);
-    if (st === 'succeeded' || st === 'failed' || st === 'cancelled') {
-      // Conservamos jobId para que la UI pueda refrescar; no limpiamos aún.
-    }
+    // El `jobId` se conserva tras terminar para que la UI pueda refrescar.
     return {
       status: st,
       jobId: job.jobId,
-      message: publicMessageForStatus(st),
+      message: st === 'failed' && body.errorCode === 'NO_ACCESS'
+        ? MSG_NO_ACCESS
+        : publicMessageForStatus(st),
     };
   } catch (e) {
     if (e instanceof SittiSesionError) {
@@ -538,4 +563,6 @@ export const PUBLIC_MSG = {
   MSG_BUSY,
   MSG_CONFIG,
   MSG_TICKET,
+  MSG_NO_ACCESS,
+  MSG_SITTI_SIN_PERMISO,
 };

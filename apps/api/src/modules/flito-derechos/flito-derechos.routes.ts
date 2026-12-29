@@ -22,7 +22,7 @@ import {
   archivosDelDrive, procesarArchivoDrive, registroProcesados, ProcesadorError,
 } from './flito-derechos-drive.service.js';
 import {
-  InvalidPdfDownloadError, SessionExpiredError, SittiConfigError,
+  InvalidPdfDownloadError, SessionExpiredError, SittiConfigError, SittiNoAccessError,
 } from '../../services/sittiDrive.js';
 import type { ArchivoPlano } from '../../shared/archivos/expandir-zip.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -164,8 +164,8 @@ router.get('/drive/archivos', soloSinEnlace(), exigirFuncion('derechos.drive.lis
   try {
     res.json(await archivosDelDrive());
   } catch (e) {
-    // OneDrive SITTI caído, sin config o sesión expirada: mensaje de usuario (sin env/paths).
-    if (e instanceof SessionExpiredError || e instanceof SittiConfigError) {
+    // OneDrive SITTI caído, sin config, sin permiso o sesión expirada: mensaje de usuario (sin env/paths).
+    if (e instanceof SessionExpiredError || e instanceof SittiNoAccessError || e instanceof SittiConfigError) {
       res.status(503).json({ error: e.message, code: e.name });
       return;
     }
@@ -205,7 +205,7 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
     res.json(r);
   } catch (e) {
     if (e instanceof ProcesadorError) { res.status(e.status).json({ error: e.message }); return; }
-    if (e instanceof SessionExpiredError || e instanceof SittiConfigError) {
+    if (e instanceof SessionExpiredError || e instanceof SittiNoAccessError || e instanceof SittiConfigError) {
       res.status(503).json({ error: e.message, code: e.name });
       return;
     }

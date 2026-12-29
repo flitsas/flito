@@ -128,6 +128,9 @@ const envSchema = z.object({
   SITTI_DRIVE_ID: z.string().min(1).optional(),
   SITTI_FLIT_FOLDER_ITEM_ID: z.string().min(1).optional(),
   SITTI_STORAGE_STATE_PATH: z.string().min(1).optional(),
+  // URL que abre el navegador remoto al renovar (p. ej. la carpeta compartida, para cuentas
+  // invitadas sin acceso a la raíz). Sin ella, SITTI_BASE_SITE_URL. https y mismo host que la base.
+  SITTI_LOGIN_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
   // Cuántas carpetas mensuales aplanar al listar (más recientes primero). Default 3.
   SITTI_MESES_LISTADO: z.coerce.number().int().min(1).max(24).default(3),
   // Sidecar renovación sesión UI (Épica #15156, ADR-0067). Opcionales: sin ellas el Drive

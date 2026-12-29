@@ -35,11 +35,18 @@ docker build -t ghcr.io/flitsas/flito/sitti-session:local -f apps/sitti-session/
 
 | Método | Path | Notas |
 |---|---|---|
-| `POST` | `/v1/jobs` | body `{ loginUrl, storageStatePath, timeoutSec? }` → 201 / 409 |
+| `POST` | `/v1/jobs` | body `{ loginUrl, verifyUrl?, storageStatePath, timeoutSec? }` → 201 / 400 / 409 |
 | `GET` | `/v1/jobs/:id` | status |
 | `POST` | `/v1/jobs/:id/cancel` | mata Chromium; `:id` = `current` cancela el job en curso |
 | `GET` | `/v1/health` | `{ ok, busy }` (sin auth para probes) |
 | `GET` | `/novnc/…` + WS | solo vía proxy del API |
+
+## Cuándo un job termina bien
+
+- Con `verifyUrl` (https y mismo host que `loginUrl`; si no, **400**): solo si esa consulta responde **200** con las cookies del navegador. Sin 200 no se escribe el `storage_state` (se conserva el anterior) y el job sigue esperando.
+- Si además la página se queda en `AccessDenied.aspx` varias vueltas con 401/403/404 en la consulta: `failed` con `errorCode: NO_ACCESS`.
+- Sin `verifyUrl` (API anterior): comportamiento previo, bastan host `sharepoint.com` y alguna cookie de sesión; no hay `NO_ACCESS`.
+- Tests: `npm test` (`node --test`, navegador falso). CI no los ejecuta.
 
 ## GitOps (DEV) — pendiente tarhos
 

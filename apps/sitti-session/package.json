@@ -6,6 +6,7 @@
   "description": "Sidecar Chromium+noVNC para renovar storage_state SITTI (Épica #15156, ADR-0067). No va en el pod API.",
   "scripts": {
     "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
     "dev": "node --watch src/server.js"
   },
   "engines": {
