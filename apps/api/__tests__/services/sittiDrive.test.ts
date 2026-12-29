@@ -116,7 +116,7 @@ describe('sittiDrive — listado y descarga (fetch mock)', () => {
   });
 
   it('listSittiPdfs aplana PDFs de carpetas mensuales y ignora no-PDF', async () => {
-    const fetchImpl = vi.fn(async (url: string) => {
+    const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) => {
       const u = String(url);
       if (u.includes('/items/folder-flit/children')) {
         return jsonResp({
@@ -155,6 +155,10 @@ describe('sittiDrive — listado y descarga (fetch mock)', () => {
     expect(out.map((f) => f.id)).toEqual(['pdf-1', 'pdf-2']);
     expect(out[0].modificadoPor).toBe('Alejandra');
     expect(out.every((f) => f.name.endsWith('.pdf'))).toBe(true);
+    // Sin identificarse como navegador, SharePoint responde 403 (Épica #15156).
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect((init?.headers as Record<string, string>)['User-Agent']).toMatch(/^Mozilla\/5\.0 /);
+    }
   });
 
   it('listSittiPdfs con 401 → SessionExpiredError', async () => {
@@ -182,6 +186,17 @@ describe('sittiDrive — listado y descarga (fetch mock)', () => {
     const fetchImpl = vi.fn(async () => new Response('', { status: 403 }));
     await expect(downloadSittiPdf('file-1', { fetchImpl: fetchImpl as never, name }))
       .rejects.toThrow(SittiNoAccessError);
+  });
+
+  it('metadatos y contenido se piden identificados como navegador', async () => {
+    const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) => (String(url).includes('/content')
+      ? new Response(Buffer.from('%PDF-1.4'), { status: 200 })
+      : jsonResp({ name: 'x.pdf' })));
+    await downloadSittiPdf('pdf-ua', { fetchImpl: fetchImpl as never });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect((init?.headers as Record<string, string>)['User-Agent']).toMatch(/^Mozilla\/5\.0 /);
+    }
   });
 
   it('downloadSittiPdf valida %PDF y usa content URL', async () => {
