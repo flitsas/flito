@@ -139,7 +139,7 @@ export const ESTADOS_FLIT_ANULADOS = MOTIVOS_DESCARTE;
  * El `COALESCE` es obligatorio: sin él un `flit_estado` nulo daría `NULL`. Exige `flito_tramites` en el `FROM`.
  */
 export const LIQUIDACION_VIGENTE = sql`(${TRAMITE_VIVO()} AND COALESCE(lower(${T.flitEstado}), '') NOT IN ${[...ESTADOS_FLIT_ANULADOS]})`;
-/** Épica #14707: un trámite muerto no se cuenta en los conteos de trámites (sí sigue en `wip`, que ya lo excluye). */
+/** Épica #14707: un trámite muerto no entra en conteos, tasas ni tiempos de trámites (`wip` ya lo excluye con EN_CURSO). */
 const VIVO = TRAMITE_VIVO();
 /**
  * Épica #14707: un SOAT/impuesto `descartado` no existe en FLITO, ni en los conteos ni en las SUMAS de lo pagado: el
@@ -237,7 +237,7 @@ export const CATALOGO_SQL: Record<MetricaTorreId, DefMetricaSql> = {
     desde: DESDE_TRAMITES, dims: DIMS_TRAMITE, fijas: [VIVO], forma: 'conteo', fechas: { aprobacion: POR_APROBACION },
   },
   tiempo_creacion_aprobacion: {
-    desde: DESDE_TRAMITES, dims: DIMS_TRAMITE, fijas: [], forma: 'tiempo', valor: HORAS_CICLO,
+    desde: DESDE_TRAMITES, dims: DIMS_TRAMITE, fijas: [VIVO], forma: 'tiempo', valor: HORAS_CICLO,
     requiere: sql`${T.fechaCreacionFlit} IS NOT NULL`,
     fechas: { aprobacion: { ...POR_APROBACION, campoFecha: 'fecha_creacion_flit → fecha_aprobacion' } },
   },
