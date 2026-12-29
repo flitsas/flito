@@ -44,6 +44,7 @@ export function Footer({ onClose, submitting, label }: { onClose: () => void; su
 export const EMAIL_COPY = {
   vacio: 'Escriba el correo del usuario.',
   formato: 'Escriba un correo válido, por ejemplo nombre@empresa.com.',
+  ingreso: 'La persona puede ingresar con su usuario o con este correo.',
   duplicado: 'Ese correo ya está registrado en otro usuario.',
   sinCorreo: 'Este usuario no tiene correo. Es obligatorio para guardar.',
 } as const;
@@ -86,7 +87,7 @@ export function CampoEmail({ id, valor, onCambio, error, onError, inputRef, ayud
   /** Ayuda persistente (p. ej. «Este usuario no tiene correo…» al editar). */
   ayuda?: string;
 }) {
-  const describe = [ayuda ? `${id}-ayuda` : null, error ? `${id}-error` : null].filter(Boolean).join(' ') || undefined;
+  const describe = [`${id}-ingreso`, ayuda ? `${id}-ayuda` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
   return (
     <div>
       <Field label="Email">
@@ -95,6 +96,7 @@ export function CampoEmail({ id, valor, onCambio, error, onError, inputRef, ayud
           onBlur={() => onError(errorEmail(valor))}
           aria-invalid={error ? true : undefined} aria-describedby={describe} className={inputCls} />
       </Field>
+      <p id={`${id}-ingreso`} className="mt-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{EMAIL_COPY.ingreso}</p>
       {ayuda && <p id={`${id}-ayuda`} className="mt-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{ayuda}</p>}
       {error && (
         <p id={`${id}-error`} role="alert" className="mt-1 text-xs font-medium text-[color:var(--kit-naranja-texto)]">{error}</p>

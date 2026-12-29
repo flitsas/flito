@@ -102,7 +102,7 @@ export default function CreateForm({ companias, proveedores, organismos, rolesCa
         <CampoEmail id="crear-usuario-email" valor={f.email} onCambio={(email) => setF({ ...f, email })}
           error={errorCorreo} onError={setErrorCorreo} inputRef={correoRef} />
         <Field label="Contraseña">
-          <input required type="password" minLength={8} pattern={PASSWORD_PATTERN} title={PASSWORD_TITLE}
+          <input required type="password" autoComplete="new-password" minLength={8} pattern={PASSWORD_PATTERN} title={PASSWORD_TITLE}
             value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} className={inputCls} />
           <p className="mt-1 text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{PASSWORD_TITLE}</p>
         </Field>

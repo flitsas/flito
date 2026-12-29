@@ -17,7 +17,7 @@ const SESSION_END_MESSAGE: Record<SessionEndReason, string> = {
 // descarga quien tiene un desafío pendiente: van en `lazy()` para no pesar en el chunk de /login.
 const DesafioIngreso = lazy(() => import('./login/DesafioIngreso'));
 
-const AVISO_VENCIDO = 'Pasó demasiado tiempo. Vuelve a ingresar tu usuario y contraseña.';
+const AVISO_VENCIDO = 'Pasó demasiado tiempo. Vuelve a ingresar tu usuario o correo y tu contraseña.';
 
 // Ingreso del UI Kit 2026, versión «sobria» (bloque final de ui-kit-2026.css; Ingreso de flit develop):
 // a la izquierda el panel de tinta (en los dos temas) con el avance real de una operación en un panel blanco;
@@ -135,11 +135,12 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="grid gap-[18px]" noValidate>
             <div className="campo">
-              <label htmlFor="login-username">Usuario</label>
+              <label htmlFor="login-username">Usuario o correo</label>
               <div className="control-icono">
                 <GlifoSvg glifo={G.persona} size={18} className="i" />
                 <input id="login-username" name="username" type="text" autoComplete="username" value={username}
-                  onChange={(e) => setUsername(e.target.value)} required placeholder="nombre.usuario" className="control" />
+                  autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                  onChange={(e) => setUsername(e.target.value)} required placeholder="usuario o tu@correo.com" className="control" />
               </div>
             </div>
 

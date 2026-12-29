@@ -309,7 +309,7 @@ describe('PATCH /:id/password — cambio de contraseña', () => {
 
   it('cambio propio: argon2.verify de currentPassword falla → 401', async () => {
     selectMock.mockReturnValueOnce(chain([{
-      id: 1, passwordHash: 'oldhash', role: 'admin', active: true,
+      id: 1, username: 'propio', passwordHash: 'oldhash', role: 'admin', active: true,
     }]));
     argonVerifyMock.mockResolvedValueOnce(false);
     const token = await testToken({ sub: 1, role: 'admin' });
@@ -323,7 +323,7 @@ describe('PATCH /:id/password — cambio de contraseña', () => {
 
   it('cambio propio: success → hash + update + audit', async () => {
     selectMock.mockReturnValueOnce(chain([{
-      id: 1, passwordHash: 'oldhash', role: 'admin', active: true,
+      id: 1, username: 'propio', passwordHash: 'oldhash', role: 'admin', active: true,
     }]));
     argonVerifyMock.mockResolvedValueOnce(true);
     updateMock.mockReturnValueOnce({
@@ -343,7 +343,7 @@ describe('PATCH /:id/password — cambio de contraseña', () => {
 
   it('admin cambia password de OTRO: NO requiere currentPassword (no llama verify)', async () => {
     selectMock.mockReturnValueOnce(chain([{
-      id: 9, passwordHash: 'hold', role: 'proveedor', active: true,
+      id: 9, username: 'Ajeno.Uno', passwordHash: 'hold', role: 'proveedor', active: true,
     }]));
     updateMock.mockReturnValueOnce({
       set: () => ({ where: () => Promise.resolve(undefined) }),
@@ -355,6 +355,23 @@ describe('PATCH /:id/password — cambio de contraseña', () => {
       .send({ currentPassword: 'irrelevant', newPassword: STRONG_PWD });
     expect(r.status).toBe(200);
     expect(argonVerifyMock).not.toHaveBeenCalled();
+  });
+
+  it('Bug #15273: cambiar la contraseña desbloquea la cuenta', async () => {
+    const { registerFailed, checkLockout } = await import('../../src/modules/auth/loginLockout.js');
+    for (let i = 0; i < 5; i++) await registerFailed('Bloqueado.15273');
+    expect((await checkLockout('bloqueado.15273')).locked).toBe(true);
+    selectMock.mockReturnValueOnce(chain([{
+      id: 9, username: 'Bloqueado.15273', passwordHash: 'hold', role: 'proveedor', active: true,
+    }]));
+    updateMock.mockReturnValueOnce({ set: () => ({ where: () => Promise.resolve(undefined) }) });
+    const token = await testToken({ sub: 1, role: 'admin' });
+    const app = await buildApp();
+    const r = await request(app).patch('/api/users/9/password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ currentPassword: 'n-a', newPassword: STRONG_PWD });
+    expect(r.status).toBe(200);
+    expect((await checkLockout('bloqueado.15273')).locked).toBe(false);
   });
 });
 
@@ -1677,7 +1694,7 @@ describe('HU #12171 — permisos_auditoria: antes/después de cada cambio, en la
 
   it('contraseña (PATCH /:id/password): el HECHO queda, sin valores; el correo es el del ACTOR, no el del titular (mutación 3 del AC6)', async () => {
     const TITULAR_EMAIL = 'titular@ejemplo.test';
-    selectMock.mockReturnValueOnce(chain([{ id: 9, passwordHash: 'hold', role: 'proveedor', active: true, email: TITULAR_EMAIL, username: 'titular' }]));
+    selectMock.mockReturnValueOnce(chain([{ id: 9, username: 'Ajeno.Uno', passwordHash: 'hold', role: 'proveedor', active: true, email: TITULAR_EMAIL, username: 'titular' }]));
     updateMock.mockReturnValueOnce({ set: () => ({ where: () => Promise.resolve(undefined) }) });
     eventos.length = 0;
     const r = await request(await buildApp()).patch('/api/users/9/password').set('Authorization', await cabeceraActor())

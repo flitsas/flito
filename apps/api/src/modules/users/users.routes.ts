@@ -13,6 +13,7 @@ import { BloqueoAdministracionError } from '../../shared/permisos-anti-bloqueo.j
 import { nodoRevocado } from '../permisos/arbol/expansion.js';
 import { arbolDeUsuario, UsuarioNoEncontradoError } from '../permisos/permisos-arbol.service.js';
 import { audit } from '../../shared/middleware/audit.js';
+import { clearLockout } from '../auth/loginLockout.js';
 import { sendExcel } from '../../shared/utils/excel.js';
 import { errorPg } from '../../shared/utils/pg-error.js';
 import {
@@ -141,6 +142,8 @@ router.patch('/:id/password', authMiddleware, passwordChangeLimiter, async (req:
         const newHash = await argon2.hash(parsed.data.newPassword);
         // HU #12171: el hash y la fila del historial (`password`, sin valores) entran en una transacción.
         await restablecerContrasena(id, user.role, newHash, actorDeRequest(req));
+        // Bug #15273: con la contraseña nueva, los fallos con la anterior no deben seguir bloqueando la cuenta.
+        await clearLockout(user.username);
         await audit(req, { action: 'update', resource: 'user', resourceId: String(id), detail: 'Contraseña actualizada' });
         res.json({ ok: true });
     }

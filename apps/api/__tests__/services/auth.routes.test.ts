@@ -108,14 +108,14 @@ describe('POST /api/auth/login — validación zod', () => {
 });
 
 describe('POST /api/auth/login — lockout', () => {
-  it('cuenta bloqueada (locked=true) → 429 con remainingMins', async () => {
+  it('cuenta bloqueada (locked=true) → 429 con remainingMins, sin verificar la contraseña', async () => {
+    selectMock.mockReturnValueOnce(chain([])); // Bug #15273: primero se resuelve la cuenta
     checkLockoutMock.mockResolvedValueOnce({ locked: true, remainingMins: 12 });
     const app = await buildApp();
     const r = await request(app).post('/api/auth/login').send({ username: 'u', password: 'p' });
     expect(r.status).toBe(429);
     expect(r.body.error).toMatch(/12 minutos/);
-    // No tocó BD
-    expect(selectMock).not.toHaveBeenCalled();
+    expect(argonVerifyMock).not.toHaveBeenCalled();
   });
 });
 
@@ -143,7 +143,9 @@ describe('POST /api/auth/login — usuario no existe / inactive', () => {
     const app = await buildApp();
     const r = await request(app).post('/api/auth/login').send({ username: 'u', password: 'p' });
     expect(r.status).toBe(401);
-    expect(argonVerifyMock).not.toHaveBeenCalled(); // ni siquiera verifica password
+    // Verifica contra el hash ficticio (tiempo parejo), nunca contra el de la cuenta inactiva.
+    expect(argonVerifyMock).toHaveBeenCalledTimes(1);
+    expect(argonVerifyMock.mock.calls[0][0]).not.toBe('h');
     expect(registerFailedMock).toHaveBeenCalled();
   });
 });
@@ -364,7 +366,9 @@ describe('POST /api/auth/login — compañía inactiva (HU #13945)', () => {
     const app = await buildApp();
     const r = await request(app).post('/api/auth/login').send({ username: 'operador', password: 'OK' });
     expect(r.status).toBe(401);
-    expect(argonVerifyMock).not.toHaveBeenCalled();
+    // Solo contra el hash ficticio (tiempo parejo), nunca contra el de la cuenta inactiva.
+    expect(argonVerifyMock).toHaveBeenCalledTimes(1);
+    expect(argonVerifyMock.mock.calls[0][0]).not.toBe('h');
   });
 });
 
@@ -416,6 +420,8 @@ describe('POST /api/auth/login — proveedor SOAT inactivo (HU #13958)', () => {
     const app = await buildApp();
     const r = await request(app).post('/api/auth/login').send({ username: 'gestorsoat', password: 'OK' });
     expect(r.status).toBe(401);
-    expect(argonVerifyMock).not.toHaveBeenCalled();
+    // Solo contra el hash ficticio (tiempo parejo), nunca contra el de la cuenta inactiva.
+    expect(argonVerifyMock).toHaveBeenCalledTimes(1);
+    expect(argonVerifyMock.mock.calls[0][0]).not.toBe('h');
   });
 });
