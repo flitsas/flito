@@ -696,6 +696,46 @@ describe('HU #12630 — POST /:id/aplicar con esPago=true: SOAT / impuesto / der
     } finally { vi.useRealTimers(); }
   });
 
+  // ── Épica #15136 · el valor que queda en el comprobante es el que recibe el dueño ──
+  it.each([
+    ['sin lectura especializada', null, {}, '350000'],
+    ['escrito a mano sin lectura especializada', null, { valorTotal: '1.234.567' }, '1234567'],
+    ['escrito a mano sobre lo que leyó el OCR especializado', destinoImpuesto(), { valorTotal: '1.234.567' }, '1234567'],
+    ['escrito en el campo especializado: manda ese', destinoImpuesto(), { valorTotal: '1.234.567', 'destino.valorTotal': '500000' }, '500000'],
+  ])('impuesto, valor %s', async (_caso, extraccionDestino, campos, esperado) => {
+    const app = await buildApp();
+    armarPago({ extraccionDestino, tipoDocumento: 'recibo_impuesto' }, {});
+    const res = await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(pago({ concepto: 'impuesto', campos, motivo: 'Valor confirmado contra el recibo' }));
+    expect(res.status).toBe(200);
+    expect(espia.updatesEn(T_IMP)[0]!.datos).toMatchObject({ valorPagado: esperado });
+    expect(espia.updatesEn(T_COMP)[0]!.datos).toMatchObject({ valor: esperado });
+  });
+
+  it('SOAT y derecho reciben el valor escrito aunque no haya lectura especializada', async () => {
+    const app = await buildApp();
+    armarPago({ extraccionDestino: null }, { soatId: 'soat-1', soatEstado: 'solicitado' });
+    await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(pago({ campos: { valorTotal: '1.234.567' } })).expect(200);
+    expect(marcarPagadoMock.mock.calls[0]![1]).toMatchObject({ valorTotal: expect.objectContaining({ valor: '1234567', confirmadoPor: '7' }) });
+    // La fila no inventa una lectura especializada que el OCR no hizo.
+    expect((espia.updatesEn(T_COMP)[0]!.datos as { extraccionDestino: unknown }).extraccionDestino).toBeNull();
+
+    armarPago({ concepto: 'derecho', extraccionDestino: null }, { flitEstado: 'aprobado' });
+    await request(app).post(`${BASE}/${ID}/aplicar`).set('Authorization', await auth()).send(pago({ concepto: 'derecho', campos: { valorTotal: '98.000' } })).expect(200);
+    expect(registrarDerechoMock.mock.calls[0]![1]).toMatchObject({ valorTotal: expect.objectContaining({ valor: '98000' }) });
+  });
+
+  const CTX = { userId: 7, username: 'u', role: 'admin' } as never;
+  it.each([
+    ['reclasificar: el valor de la columna manda sobre la especializada anterior', undefined, { valor: '350000.00' }, '350000.00'],
+    ['una confirmación previa en la general manda sobre el OCR especializado', '3', {}, '350000'],
+  ])('%s', async (_caso, confirmadoPor, opciones, esperado) => {
+    const e = extraccion();
+    if (confirmadoPor) e[CampoComprobante.VALOR_TOTAL] = { ...campo('350000', 1), confirmadoPor } as never;
+    armarPago({ extraccion: e, extraccionDestino: destinoImpuesto(), tipoDocumento: 'recibo_impuesto' }, {});
+    await aplicar(ID, pago({ concepto: 'impuesto', motivo: 'Valor confirmado contra el recibo' }), CTX, opciones);
+    expect(espia.updatesEn(T_IMP)[0]!.datos).toMatchObject({ valorPagado: esperado });
+  });
+
   // ── AC3 · derecho ──
   it('AC3 — derecho: trámite aprobado sin derecho → registrarDesdeRevision(tramiteId, extraccionDestino, soporteAplicadoId, ctx con role) TRAS el commit del comprobante; el hijo del consolidado va con tipo derecho_tramite', async () => {
     const app = await buildApp();

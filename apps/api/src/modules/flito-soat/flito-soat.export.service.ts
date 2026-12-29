@@ -51,6 +51,7 @@ import {
   comun, conJoinsCola, condicionesCola, ORIGEN_CLIENTE,
   type FiltrosCola, type SoatCtx,
 } from './flito-soat.service.js';
+import { textoExcelPrenda, tienePrendaDeLista } from '../flito-tramites/flito-prenda.js';
 
 /**
  * Filtros que admite el export: los mismos de la cola SIN paginación.
@@ -287,6 +288,7 @@ interface TramiteDeSoat {
   tipo: unknown;
   /** Bug #14491: `flito_tramites.fuente` (`flit` | `flit2`). */
   fuente: string;
+  tienePrenda: boolean | null;
   /** Bug #14491: `tipoDocumento` de los compradores del crudo de FLIT 2, por `orden`; NULL en FLIT 1. */
   tiposDocumentoFlit2: unknown;
 }
@@ -321,6 +323,7 @@ async function tramitesDe(ids: string[]): Promise<TramiteDeSoat[]> {
     ...RAW,
     fuente: flitoTramites.fuente,
     tiposDocumentoFlit2: expresionTiposDocumentoFlit2(flitoTramites.flitRaw, flitoTramites.fuente),
+    tienePrenda: flitoTramites.tienePrenda,
   }).from(flitoTramites).where(inArray(flitoTramites.soatId, ids));
 }
 
@@ -627,6 +630,9 @@ async function ensamblarFilas(filas: FilaConsulta[], conPropietario: boolean): P
       // el trámite y el canal escriben la misma columna. Sin dato, la celda va vacía.
       numeroMotor: celdaTexto(f.numMotor),
       numeroSerie: celdaTexto(f.numSerie),
+      prenda: textoExcelPrenda(tienePrendaDeLista(
+        tramites.filter((t) => t.soatId === f.id).map((t) => t.tienePrenda),
+      )),
     };
     return conPropietario ? fila : sinTitular(fila);
   });

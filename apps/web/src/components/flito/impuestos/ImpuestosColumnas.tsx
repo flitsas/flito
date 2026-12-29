@@ -15,6 +15,7 @@ import AntiguedadPill from '../../flit/AntiguedadPill';
 import ChipSinGestion from '../../flit/ChipSinGestion';
 import ChipEstadoImpuesto from './ChipEstadoImpuesto';
 import { ChipDocumentos, fecha, pesos, type ImpuestoItem } from '../ImpuestoCola';
+import CeldaPrenda from '../CeldaPrenda';
 
 const TENUE = 'text-[color:var(--color-text-tertiary)]';
 
@@ -79,6 +80,10 @@ export function columnasImpuestos({ seleccion, accionCertificacion, acciones, ve
         </div>
       ),
     },
+    ...(ver('prenda') ? [{
+      key: 'prenda', header: 'Prenda', className: 'w-16',
+      render: (f: ImpuestoItem) => <CeldaPrenda tienePrenda={f.tienePrenda} />,
+    }] : []),
     { key: 'compania', header: 'Compañía', render: (f) => <span className="text-sm">{f.companiaNombre}</span> },
     // Épica 14821: concesión tras compañía; franja de acción en la cabecera (no solo color).
     ...(ver('concesion') ? [{

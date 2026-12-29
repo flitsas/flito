@@ -272,6 +272,7 @@ describe('AC6 — GET / (cola)', () => {
       diferenciaAceptada: false, sugerenciaConcepto: null, paginas: [2, 3], archivo: { nombre: 'lote.pdf', contentType: 'application/pdf' },
       createdAt: '2026-09-15T12:00:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
       subidoPorNombre: 'fin@flitsas.io', aplicadoPorNombre: null, descartadoPorNombre: null,
+      origenCarga: 'manual', correoRemitente: null, correoAsunto: null, // Épica #15147: origen NULL en BD → 'manual'
       reintentoAutomatico: false, otroReciboIgual: false, resolucion: expect.objectContaining({ falta: expect.any(String), espera: false, candidatos: expect.any(Array) }),
     });
     expect(res.headers['cache-control']).toBe('no-store'); // Bug #15217: la fila trae placas de otros trámites

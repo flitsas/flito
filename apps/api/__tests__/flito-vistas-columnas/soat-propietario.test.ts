@@ -8,7 +8,7 @@ const impuestos = TABLAS_VISTAS['flito-impuestos'];
 
 describe('catálogo flito-soat: columna Propietario', () => {
   it('lista vehículo, concesión y propietario, en ese orden', () => {
-    expect(soat.columnas.map((c) => c.clave)).toEqual(['vehiculo', 'concesion', 'propietario']);
+    expect(soat.columnas.map((c) => c.clave)).toEqual(['vehiculo', 'prenda', 'concesion', 'propietario']);
   });
 
   it('propietario es PII, con la etiqueta «Propietario» y sin función adicional (la tabla basta)', () => {
@@ -18,7 +18,7 @@ describe('catálogo flito-soat: columna Propietario', () => {
   });
 
   it('la vista del sistema NO incluye propietario (opt-in)', () => {
-    expect(soat.columnasSistema).toEqual(['vehiculo', 'concesion']);
+    expect(soat.columnasSistema).toEqual(['vehiculo', 'prenda', 'concesion']);
   });
 });
 

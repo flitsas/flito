@@ -80,6 +80,15 @@ describe('HU #14280: la plantilla no escribe datos de la URL', () => {
     expect(PLANTILLA.indexOf('error_log /var/log/nginx/error.log crit;')).toBeGreaterThan(server);
   });
 
+  it('Épica #15156: `/api/` deja pasar el WebSocket del visor y no toca las demás peticiones', () => {
+    const api = PLANTILLA.slice(PLANTILLA.indexOf('location /api/ {'), PLANTILLA.indexOf('location /assets/ {'));
+    expect(api).toContain('proxy_set_header Upgrade $ws_upgrade;');
+    expect(api).toContain('proxy_set_header Connection $ws_connection;');
+    // Sin `Upgrade: websocket`: cabecera `Upgrade` vacía (no viaja) y `Connection: close`, el defecto de nginx.
+    expect(PLANTILLA).toMatch(/map \$http_upgrade \$ws_upgrade \{\s+default "";\s+~\*\^websocket\$ websocket;/);
+    expect(PLANTILLA).toMatch(/map \$http_upgrade \$ws_connection \{\s+default close;\s+~\*\^websocket\$ upgrade;/);
+  });
+
   it('Referrer-Policy vive en `location /`, sin otro add_header que la pise', () => {
     const desde = PLANTILLA.slice(PLANTILLA.indexOf('location / {'));
     let profundidad = 0;

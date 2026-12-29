@@ -81,6 +81,14 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
   saAsignacionPrevia: boolean('sa_asignacion_previa'),
   saValorPrevio: numeric('sa_valor_previo', { precision: 14, scale: 2 }),
   /**
+   * Épica #15147 (0378): cómo llegó. 'manual' | 'correo' (`OrigenCargaComprobante`); NULL en las filas históricas
+   * (la UI las trata como «Carga manual»). El remitente y el asunto son cuasi-PII (se proyectan con `logPiiAccess`) y
+   * solo existen con origen 'correo' (CHECK). La escritura llega con `cargarLote(…, meta?)` en el PR 2.
+   */
+  origenCarga: varchar('origen_carga', { length: 20 }),
+  correoRemitente: varchar('correo_remitente', { length: 320 }),
+  correoAsunto: varchar('correo_asunto', { length: 500 }),
+  /**
    * Bug #15217 (0393): si el sistema puede volver a intentarlo solo. 'habilitado' lo pone la carga; 'bloqueado', desaplicar
    * (nunca más se aplica solo). NULL = anterior a la 0393: queda fuera del reintento. Sin DEFAULT a propósito.
    */
@@ -155,6 +163,10 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
   saPrevioChk: check('flito_comprobantes_sa_previo_chk',
     sql`(${t.saAsignacionPrevia} IS NULL OR (${t.servicioTipoId} IS NOT NULL AND ${t.esPago} = true AND ${t.concepto} = 'servicios_adicionales'))
       AND (${t.saValorPrevio} IS NOT NULL) = COALESCE(${t.saAsignacionPrevia}, false)`),
+  origenChk: check('flito_comprobantes_origen_chk',
+    sql`${t.origenCarga} IS NULL OR ${t.origenCarga} IN ('manual', 'correo')`),
+  correoChk: check('flito_comprobantes_correo_chk',
+    sql`${t.origenCarga} IS NOT DISTINCT FROM 'correo' OR (${t.correoRemitente} IS NULL AND ${t.correoAsunto} IS NULL)`),
   autoEstadoChk: check('flito_comprobantes_auto_estado_chk',
     sql`${t.autoEstado} IS NULL OR ${t.autoEstado} IN ('habilitado', 'bloqueado')`),
   paginasChk: check('flito_comprobantes_paginas_chk',

@@ -391,6 +391,7 @@ test.describe('HU #12612 · AC4 — la cola agrupada por carga con filtros', () 
     await expect(consolidado).toContainText('p. 3-4');
     await expect(consolidado).toContainText('Sin identificar');
     await expect(consolidado).toContainText(`…${VIN_COMPLETO.slice(-6)}`);
+    await expect(consolidado).not.toContainText('Por correo');
     await expect(consolidado.locator('td[data-etiqueta="Valor"]')).toHaveText('—');
     await expect(consolidado.getByRole('button', { name: 'Ver consolidado.pdf p. 3-4' })).toBeVisible();
     await expect(consolidado).toContainText('El documento cruza con más de un trámite');
@@ -434,8 +435,8 @@ test.describe('HU #12612 · AC4 — la cola agrupada por carga con filtros', () 
 });
 
 test.describe('HU #12612 · AC5 — detalle: visor y datos leídos con confianza', () => {
-  /** Mutantes: `paginaInicial` ignorada → scrollTop 0; derivar el nivel en el front → «Baja» con confianza 0.9 se pintaría «Alta». */
-  test('«Ver» (aplicado) abre el visor en la página del documento, la cabecera de 3 líneas y los chips por nivel; sin Asociar/Aplicar/Descartar', async ({ page }) => {
+  /** Mutantes: el visor ignora `paginas` → dos imágenes; derivar el nivel en el front → «Baja» con confianza 0.9 se pintaría «Alta». */
+  test('«Ver» (aplicado) abre el visor con la página del documento, la cabecera de 3 líneas y los chips por nivel; sin Asociar/Aplicar/Descartar', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER);
     const APLICADO = { estado: 'aplicado', motivoPendiente: null, aplicadoEn: '2026-09-16T16:00:00.000Z', aplicadoAutomaticamente: true, paginas: [2], archivo: { nombre: 'dos.pdf', contentType: 'application/pdf' } };
     await mockCola(page, { items: [fila(APLICADO)], total: 1, page: 1, pageSize: 50 });
@@ -446,9 +447,8 @@ test.describe('HU #12612 · AC5 — detalle: visor y datos leídos con confianza
     const dialog = page.getByRole('dialog', { name: 'Comprobante · dos.pdf · p. 2' });
     await expect(dialog).toBeVisible();
     const paginas = dialog.locator('img[alt*=" — página "]');
-    await expect(paginas).toHaveCount(2);
-    const visor = dialog.locator('[data-pagina="2"]').locator('xpath=ancestor::div[contains(@class,"overflow-auto")][1]');
-    await expect.poll(() => visor.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(paginas).toHaveCount(1);
+    await expect(paginas).toHaveAttribute('alt', /página 2 de 2$/);
     const original = dialog.getByRole('link', { name: 'Abrir el archivo original ↗' });
     await expect(original).toHaveAttribute('target', '_blank');
     await expect(original).toHaveAttribute('rel', 'noopener');
@@ -519,6 +519,55 @@ test.describe('HU #12612 · AC5 — detalle: visor y datos leídos con confianza
     modo = 200;
     await dialog.getByRole('button', { name: 'Reintentar' }).click();
     await expect(dialog.getByRole('region', { name: 'Lectura' })).toContainText('Leído: Recibo de impuesto');
+  });
+});
+
+/** Escaneo sintético en blanco y negro (CCITTFax): cuatro páginas, cada una con un bloque negro. */
+const PDF_CCITT = fileURLToPath(new URL('../fixtures/escaneo-ccitt-cuatro-paginas.pdf', import.meta.url));
+
+test.describe('Bug #15238 · vista previa del detalle', () => {
+  async function abrirDetalle(page: Page, paginas: number[] | null) {
+    await loginAs(page, FINANCIERA_USER);
+    const APLICADO = { estado: 'aplicado', motivoPendiente: null, aplicadoEn: '2026-09-16T16:00:00.000Z', paginas, archivo: { nombre: 'escaneo.pdf', contentType: 'application/pdf' } };
+    await mockCola(page, { items: [fila(APLICADO)], total: 1, page: 1, pageSize: 50 });
+    await mockDetalle(page, detalle(APLICADO));
+    await page.route(/\/api\/flito\/comprobantes\/[0-9a-f-]+\/archivo$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/pdf', path: PDF_CCITT }));
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: /^Ver escaneo\.pdf/ }).click();
+    return page.getByRole('dialog', { name: /Comprobante · escaneo\.pdf/ });
+  }
+
+  /** Fracción de píxeles oscuros de cada página pintada: 0 es una hoja en blanco. */
+  const tinta = (imagenes: Locator) => imagenes.evaluateAll((els) => Promise.all(els.map(async (el) => {
+    const img = el as HTMLImageElement;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 100; canvas.height = 130;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, 100, 130);
+    const px = ctx.getImageData(0, 0, 100, 130).data;
+    let oscuros = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 128) oscuros += 1;
+    return oscuros / (px.length / 4);
+  })));
+
+  test('un escaneo CCITTFax se ve con su contenido, no en blanco; sin `paginas` se pintan todas', async ({ page }) => {
+    const dialog = await abrirDetalle(page, null);
+    const imagenes = dialog.locator('img[alt*=" — página "]');
+    await expect(imagenes).toHaveCount(4);
+    for (const fraccion of await tinta(imagenes)) expect(fraccion).toBeGreaterThan(0.1);
+  });
+
+  test('un documento de un consolidado pinta solo sus páginas (no contiguas) y «Abrir el archivo original» es el PDF completo', async ({ page }) => {
+    const dialog = await abrirDetalle(page, [2, 4]);
+    const imagenes = dialog.locator('img[alt*=" — página "]');
+    await expect(imagenes).toHaveCount(2);
+    await expect(imagenes.nth(0)).toHaveAttribute('alt', /página 2 de 4$/);
+    await expect(imagenes.nth(1)).toHaveAttribute('alt', /página 4 de 4$/);
+    const href = await dialog.getByRole('link', { name: 'Abrir el archivo original ↗' }).getAttribute('href');
+    const bytes = await page.evaluate(async (url) => (await (await fetch(url)).blob()).size, href!);
+    expect(bytes).toBe(readFileSync(PDF_CCITT).length);
   });
 });
 
@@ -688,9 +737,9 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(lectura.locator('form').getByText('Alta', { exact: true })).toHaveCount(1); // la del tipo, en la cabecera
     await expect(lectura.getByText('Leído: Recibo de impuesto')).toBeVisible();
     await expect(lectura.locator('label', { hasText: 'Tipo de documento' })).toHaveCount(0);
-    const valor = dialog.getByLabel('Valor', { exact: true });
-    await expect(valor).toHaveValue('312000');
-    await expect(valor).toHaveAccessibleDescription('Pesos, sin puntos ni signo');
+    const valor = dialog.getByLabel(/^Valor/);
+    await expect(valor).toHaveValue('312.000');
+    await expect(valor).toHaveAccessibleDescription('El punto separa los miles: 236.700. Se guarda 312000. En pantalla: 312.000.');
     await expect(dialog.getByLabel('Número de documento')).toHaveValue('2026-00123');
     await expect(lectura.getByText('Baja', { exact: true })).toHaveCount(1);
     await expect(lectura.getByText('Sin lectura', { exact: true })).toHaveCount(1);
@@ -763,12 +812,12 @@ test.describe('HU #12634 · AC1 — tres decisiones pre-llenadas con confianza',
     await expect(select.locator('option[value="impuesto"]')).toHaveText('Impuesto · ya pagado');
     await expect(select.locator('option[disabled]')).toHaveCount(0);
     // Valor: existe editable (vacío, «Sin lectura») con pago y desaparece con documentación (D3).
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveCount(1);
+    await expect(dialog.getByLabel(/^Valor/)).toHaveCount(1);
     await dialog.getByRole('radio', { name: 'Documentación del trámite' }).check();
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel(/^Valor/)).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Adjuntar' })).toBeVisible();
     await dialog.getByRole('radio', { name: 'Comprobante de pago' }).check();
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel(/^Valor/)).toHaveValue('');
   });
 
   /** Mutantes: GET con query o sin debounce (más de un POST); resultados delante de los sugeridos; tratar la respuesta vieja. */
@@ -830,7 +879,7 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     await expect.poll(() => aplicar.bodies.length).toBe(1);
     expect(aplicar.bodies[0]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: true });
     await expect(dialog).toHaveCount(0);
-    await expect(toast(page)).toHaveText('Comprobante aplicado a FLIT-10250 · Impuesto.');
+    await expect(toast(page)).toHaveText('Se guardó 312.000. El número es 312000. Comprobante aplicado a FLIT-10250 · Impuesto.');
     await expect.poll(() => gets.length).toBeGreaterThan(antes);
     await expect(page.getByRole('heading', { level: 1, name: 'Finanzas — Comprobantes' })).toBeFocused();
 
@@ -838,9 +887,9 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     await dialog.getByLabel('Número de documento').fill('2026-00999'); // leído con confianza baja
     await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await dialog.getByLabel('Número de documento').fill('2026-00123');
-    await dialog.getByLabel('Valor', { exact: true }).fill('312.000'); // el mismo valor escrito de otra forma
+    await dialog.getByLabel(/^Valor/).fill('312.000'); // el mismo valor escrito de otra forma
     await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
-    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await dialog.getByLabel(/^Valor/).fill('350000');
     const motivo = dialog.getByLabel('¿Por qué cambias lo leído?');
     await expect(motivo).toHaveAttribute('maxlength', '500');
     await expect(motivo).toHaveAccessibleDescription(/Queda en la auditoría del comprobante\. No escribas datos personales/);
@@ -898,7 +947,7 @@ test.describe('HU #12634 · AC2 (Bug #15217) — motivo solo cuando hace falta',
     const aplicar = await mockPost(page, RUTA_APLICAR, (body) => (body.motivo ? aplicado200(body)
       : { status: 400, body: { error: 'Falta el motivo', codigo: 'motivo_requerido', causas: ['sin_sello', 'cambia_dato'] } }));
     const dialog = await abrirCon(page, null);
-    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await dialog.getByLabel(/^Valor/).fill('350000');
     await expect(dialog.getByLabel(/¿Por qué/)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     const motivo = dialog.getByLabel('No vimos el sello de pago. ¿Por qué lo aplicas como pago?');
@@ -943,10 +992,10 @@ test.describe('HU #12634 · AC3 — validación al pulsar, no botón muerto', ()
     await dialog.getByRole('listbox').getByRole('option').first().click();
     await dialog.getByRole('combobox', { name: 'Concepto' }).selectOption('impuesto');
     await primaria.click();
-    await expect(alerts).toHaveText(['Escribe el valor pagado: sin valor no se puede aplicar un pago.']);
-    await expect(dialog.getByLabel('Valor', { exact: true })).toBeFocused();
+    await expect(alerts).toHaveText(['El valor debe ser mayor que cero.']);
+    await expect(dialog.getByLabel(/^Valor/)).toBeFocused();
     expect(aplicar.bodies).toHaveLength(0);
-    await dialog.getByLabel('Valor', { exact: true }).fill('312000');
+    await dialog.getByLabel(/^Valor/).fill('312000');
     await primaria.click();
     await expect(dialog.getByRole('button', { name: 'Aplicando…' })).toBeDisabled();
     release();
@@ -973,7 +1022,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     });
     const rojo = await dangerInk(page);
     let dialog = await abrirPanel(page);
-    await dialog.getByLabel('Valor', { exact: true }).fill('350000');
+    await dialog.getByLabel(/^Valor/).fill('350000');
     await dialog.getByLabel('¿Por qué cambias lo leído?').fill('Valor corregido');
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     let alerta = dialog.getByRole('alert');
@@ -981,7 +1030,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(alerta).not.toHaveClass(/text-red/);
     expect(await alerta.evaluate((el) => getComputedStyle(el).color)).not.toBe(rojo);
     await expect(dialog.getByRole('button', { name: 'Aplicar' })).toBeEnabled();
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveValue('350000');
+    await expect(dialog.getByLabel(/^Valor/)).toHaveValue('350.000');
     await alerta.getByRole('button', { name: 'Adjuntar como documentación' }).click();
     await expect.poll(() => aplicar.bodies.length).toBe(2);
     expect(aplicar.bodies[1]).toEqual({ tramiteId: TRAMITE_1, concepto: 'impuesto', esPago: false, campos: { valorTotal: '350000' }, motivo: 'Valor corregido' });
@@ -1066,7 +1115,7 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(dialog).toHaveCount(0);
     expect(descartar.bodies).toEqual([{ motivo: 'Duplicado del anterior' }]);
     expect(aplicar.bodies).toHaveLength(3);
-    await expect(toast(page)).toHaveText('Comprobante aplicado a FLIT-10250 · Impuesto.');
+    await expect(toast(page)).toHaveText('Se guardó 312.000. El número es 312000. Comprobante aplicado a FLIT-10250 · Impuesto.');
 
     dialog = await abrirPanel(page);
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
@@ -1096,9 +1145,9 @@ test.describe('HU #12634 · AC4 — respuestas por código', () => {
     await expect(alerta).toHaveText('Revisa los datos marcados. Confirmar campos exige motivo');
 
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Escribe el valor pagado: sin valor no se puede aplicar un pago.');
-    await expect(dialog.getByLabel('Valor', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-    await expect(dialog.getByLabel('Valor', { exact: true })).toBeFocused();
+    await expect(dialog.getByRole('alert')).toHaveText('El valor debe ser mayor que cero.');
+    await expect(dialog.getByLabel(/^Valor/)).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByLabel(/^Valor/)).toBeFocused();
 
     await dialog.getByRole('button', { name: 'Aplicar' }).click();
     await expect(dialog.getByRole('alert')).toHaveText('No se pudo aplicar. Vuelve a intentarlo. Se cayó');

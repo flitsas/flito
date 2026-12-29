@@ -74,6 +74,7 @@ export const MAPA_ICONO: Record<string, NombreIcono | `@${string}`> = {
  "flito-impuestos": "pesos",
  "flito-soat": "vencido",
  "flito-derechos": "mazo",
+ "flito-drives-secretarias": "nube-bajar",
  "flito-comparendos": "comparendos",
  "flito-certificar": "medalla",
  "flito-revisiones": "historial-placa",

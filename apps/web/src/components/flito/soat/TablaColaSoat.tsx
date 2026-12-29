@@ -28,6 +28,7 @@ import { ETIQUETA_ADQUIRIDO_SIN_SOPORTE } from '../adquirido';
 import ChipEstadoSoat from './ChipEstadoSoat';
 import FilaIncompletaSoat from './FilaIncompletaSoat';
 import { fecha, pesos, type ColaSoat, type SoatItem } from './tipos';
+import CeldaPrenda from '../CeldaPrenda';
 
 export interface TablaColaSoatProps {
   /** La página que se pinta: la de la cola o, en «Por validar»/«Descartadas», la de las incompletas. */
@@ -100,6 +101,10 @@ export default function TablaColaSoat({
           multiplePropietario={f.esMultiplePropietario} tipoSoat={f.tipoSoat} />
       ),
     },
+    ...(ver('prenda') ? [{
+      key: 'prenda', header: 'Prenda', className: 'w-16',
+      render: (f: SoatItem) => <CeldaPrenda tienePrenda={f.tienePrenda} />,
+    }] : []),
     {
       // La vigencia entra AQUÍ y no en una columna nueva: esta celda es, desde la HU 11905, donde viven
       // las señales temporales de riesgo del mismo SOAT, y una columna más devolvería la tabla a 11 y

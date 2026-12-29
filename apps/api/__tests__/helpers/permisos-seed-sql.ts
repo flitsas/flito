@@ -105,7 +105,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0342_flito_torre_cliente_enlaces.sql', // Épica #14682 (ADR-0058): «Enlace de la torre de control del cliente», exclusiva de `admin` (molde de la 0261)
   '0343_permisos_descarte_masivo.sql', // Bug #14921: «Descarte masivo» de SOAT e impuestos viejos, exclusiva de `admin` (bajo la página Procesos automáticos; molde de la 0342)
   '0346_permisos_envio_soportes.sql', // Épica #14712 (ADR-0060): «Envío de soportes» y «Configuración de envíos» bajo Operaciones; reparto solo a `admin` (molde de la 0321)
-  '0348_permisos_envio_soportes_registro.sql', // Épica #14712 (bloques 3–5): «Ver el registro de envíos», «Reenviar soportes» y «Ver la configuración de envíos», solo a `admin`
+  '0348_permisos_envio_soportes_registro.sql', // Épica #14712 (bloques 3–5): «Ver el registro de envíos», «Reenviar soportes» y «Ver la configuración de envíos», solo a `admin` (tramo `registro`, forma de la 0310)
   '0351_permisos_clientes_360.sql', // Épica #14911 (ADR-0061): «Cliente 360» bajo Operaciones (ver + ver detalle); reparto solo a `admin` (molde de la 0346)
   '0354_permisos_informes.sql', // Épica #14911 (ADR-0061, PR b): «Informes» y «Modelos de informe» bajo Operaciones; reparto solo a `admin` (molde de la 0351)
   '0355_permisos_clientes_360_rutina.sql', // Épica #14911 (ADR-0061, PR b): «Editar la rutina del cliente» en «Cliente 360»; repite el bloque de la 0351 + la acción nueva, solo a `admin`
@@ -118,6 +118,9 @@ export const MIGRACIONES_CON_REPARTO = [
   '0373_flito_logistica_motivos_viaje.sql', // Épica #15055 (B3, ADR-0065): nueva descripción de `logistica.motivos.gestionar` (misma forma de la UPDATE de nombre); el resto de la migración no siembra permisos
   '0374_permiso_financiera_pagina_logistica.sql', // Épica #15055 (B3 PR 2, ADR-0065): `financiera` → `pagina.flito_logistica` (condicional; molde JOIN a permisos_roles)
   '0375_permiso_registrar_soportes_manual.sql', // Bug #15126: «Registrar SOAT o impuesto manualmente» (carga manual de contingencia), solo `admin` (molde de la 0324)
+  '0379_permisos_comprobantes_outlook.sql', // Épica #15147 (ADR-0066): «Comprobantes desde Outlook» bajo Finanzas (ver, conectar, desconectar, editar propia y ajena); reparto solo a `admin` (molde de la 0351)
+  '0381_flito_outlook_config.sql', // Épica #15147 (ADR-0066): configuración global de Outlook en BD + la acción `accion.comprobantes_outlook.configurar`, solo a `admin`.
+  '0385_permisos_drives_secretarias.sql', // Épica #15149 (ADR-0067): «Drives y secretarías» bajo Operaciones; solo `admin` + reconducción de quien procesaba Drive de derechos (parte a mano, fuera de las marcas)
 ] as const;
 
 /**

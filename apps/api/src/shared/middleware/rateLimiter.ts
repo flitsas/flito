@@ -620,6 +620,33 @@ export const envioSoportesLimiter = rateLimit({
 });
 
 /**
+ * Ingesta de Outlook (Épica #15147, ADR-0066). `POST /oauth/iniciar`: 10 por minuto por usuario (cada llamada deja un
+ * `state` en Redis con TTL de 10 min; el tope acota esa escritura). `GET /oauth/callback`: sin sesión, por IP, 30 cada
+ * 15 min — frena el sondeo de `state` y el uso del `code` como oráculo.
+ */
+export const outlookIniciarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('outlook-iniciar:'),
+  handler: frenoConRastro('outlook-iniciar'),
+  message: { error: 'Demasiados intentos de conectar Outlook. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:outlook-iniciar:'),
+});
+
+export const outlookCallbackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `outlook-callback-${ipKeyGenerator(req.ip ?? '')}`,
+  handler: frenoConRastro('outlook-callback'),
+  message: { error: 'Demasiados intentos. Espera unos minutos.' },
+  store: makeStore('rl:outlook-callback:'),
+});
+
+/**
  * `PATCH /api/users/:id/password`: 10 / 15 min / usuario autenticado (HU #13255, Feature #13254).
  *
  * La HU abre la ruta al canal externo (pantalla Perfil), y la regla 18 de AGENTS.md pide freno para
@@ -903,4 +930,87 @@ export const comprobantesMasivoLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: userOrIpKey('comprobantes-masivo:'),
   handler: frenoConRastro('comprobantes-masivo'),
+});
+
+/**
+ * Catálogo de Drives de secretarías (Épica #15149, ADR-0067). `probar` pega contra el proveedor (Google/Graph) y `procesar`
+ * dispara OCR de pago: ambos con tope por usuario. `probar`: 20 por minuto. `procesar`: 30 por 15 minutos. `archivos/buscar`
+ * (D14) lista hasta 2000 elementos del proveedor por llamada y se llama en cada clic de navegación, página, filtro o búsqueda:
+ * 60 por minuto por usuario (1/s sostenido, holgado para navegar a mano) acota la cuota de Google/Graph que comparte con el cron.
+ */
+export const drivesProbarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-probar:'),
+  handler: frenoConRastro('drives-probar'),
+  message: { error: 'Demasiadas pruebas de acceso. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:drives-probar:'),
+});
+
+export const drivesBuscarLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-buscar:'),
+  handler: frenoConRastro('drives-buscar'),
+  message: { error: 'Demasiadas consultas a la carpeta. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:drives-buscar:'),
+});
+
+export const drivesProcesarLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drives-procesar:'),
+  handler: frenoConRastro('drives-procesar'),
+  message: { error: 'Demasiados procesamientos manuales. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:drives-procesar:'),
+});
+
+/**
+ * Renovación sesión OneDrive SITTI (Épica #15156, ADR-0067): `POST …/drive/sesion/iniciar`.
+ * 5 / 15 min por usuario — un job abre Chromium en el sidecar;
+ * el tope evita abusar del display compartido (replicas=1) sin bloquear a compañeros (llave = sub).
+ */
+export const sittiSesionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('sitti-sesion:'),
+  handler: frenoConRastro('sitti-sesion'),
+  message: { error: 'Demasiados intentos de renovar el acceso. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:sitti-sesion:'),
+});
+
+/** `POST …/drive/sesion/cancelar`: cupo propio, para poder soltar la sesión con el de iniciar agotado. */
+export const sittiCancelarLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('sitti-cancelar:'),
+  handler: frenoConRastro('sitti-cancelar'),
+  message: { error: 'Demasiadas cancelaciones. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:sitti-cancelar:'),
+});
+
+/**
+ * «Procesar todo» del Drive de derechos (Épica #15156): `POST …/drive/lote` lanza OCR de pago sobre
+ * todos los consolidados pendientes. Ya hay un solo lote a la vez; esto frena el martilleo. 5 / 15 min
+ * por usuario.
+ */
+export const derechosLoteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('derechos-lote:'),
+  handler: frenoConRastro('derechos-lote'),
+  message: { error: 'Lanzó «Procesar todo» muchas veces seguidas. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:derechos-lote:'),
 });

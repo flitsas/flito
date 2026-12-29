@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta Épica 15149 · Subcarpetas en Drives y secretarías</title>
+<!-- Maqueta DESCARTABLE de revisión (adiris slim + decisiones del humano, 2026-12-21). No es código de producto.
+     Calca tokens de apps/web/src/styles (kit-variables.css, tokens.css) y piezas de components/flit/
+     (FlitCard, FlitPillGroup, GradientButton, FiltroSegmentado, FlitSwitch, StatusChip, FlitTable, Paginacion, InlineAlert). -->
+<style>
+  @font-face { font-family: 'Poppins'; font-weight: 400; src: url('../../apps/web/public/fonts/poppins-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 500; src: url('../../apps/web/public/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 600; src: url('../../apps/web/public/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 700; src: url('../../apps/web/public/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
+  :root {
+    --kit-azul: #557eff; --kit-azul-relleno: #557eff; --kit-azul-hover: #4669e0; --kit-tinta-fija: #162744; --kit-linea: #a9c9fc; --kit-fondo: #e6f0ff;
+    --kit-hover: #e1ebfb; --kit-gris: #546b7d; --kit-verde-texto: #4f7121; --kit-rojo-texto: #c10000; --kit-naranja-texto: #bd3a00;
+    --color-surface-elevated: #ffffff; --color-text-primary: #162744; --color-text-secondary: #4a5878;
+    --color-border: #dfe5ed; --color-action: #557eff; --color-sunken: #e6f0ff;
+    --chip-activo: color-mix(in srgb, var(--kit-azul) 10%, var(--color-surface-elevated));
+    --chip-draft: color-mix(in srgb, var(--kit-gris) 12%, var(--color-surface-elevated));
+    --chip-ok: color-mix(in srgb, #7fb239 10%, var(--color-surface-elevated));
+    --chip-err: color-mix(in srgb, #f04848 10%, var(--color-surface-elevated));
+    --alerta-info: color-mix(in srgb, var(--kit-azul) 8%, var(--color-surface-elevated));
+    --alerta-danger: color-mix(in srgb, #f04848 8%, var(--color-surface-elevated));
+  }
+  .oscuro {
+    --kit-azul: #8fb0ff; --kit-linea: #3a5688; --kit-fondo: #0d1a30; --kit-hover: #22385e; --kit-gris: #a9b8d4;
+    --kit-verde-texto: #a6d95f; --kit-rojo-texto: #ff6b6b; --kit-naranja-texto: #ff7a40;
+    --color-surface-elevated: #162744; --color-text-primary: #e6f0ff; --color-text-secondary: #e6f0ff;
+    --color-border: #3a5688; --color-action: #8fb0ff; --color-sunken: #1c3158;
+    color: var(--color-text-primary); background: var(--kit-fondo);
+    /* Los color-mix deben recalcularse con la superficie oscura (si no, heredan el valor ya resuelto en claro). */
+    --chip-activo: color-mix(in srgb, var(--kit-azul) 10%, var(--color-surface-elevated));
+    --chip-draft: color-mix(in srgb, var(--kit-gris) 12%, var(--color-surface-elevated));
+    --chip-ok: color-mix(in srgb, #7fb239 10%, var(--color-surface-elevated));
+    --chip-err: color-mix(in srgb, #f04848 10%, var(--color-surface-elevated));
+    --alerta-info: color-mix(in srgb, var(--kit-azul) 8%, var(--color-surface-elevated));
+    --alerta-danger: color-mix(in srgb, #f04848 8%, var(--color-surface-elevated));
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Poppins, system-ui, sans-serif; color: var(--color-text-primary); background: #f4f7fb; font-size: 14px; line-height: 1.45; }
+  .lienzo { max-width: 1240px; margin: 0 auto; padding: 28px 20px 60px; display: grid; gap: 36px; }
+  .portada h1 { font-size: 22px; margin: 0 0 6px; }
+  .portada p { margin: 4px 0; color: var(--color-text-secondary); max-width: 900px; }
+  .rotulo { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); margin: 0 0 10px; }
+  .nota { font-size: 12px; color: var(--color-text-secondary); margin: 8px 0 0; max-width: 900px; }
+  .marco { background: var(--kit-fondo); padding: 18px; border-radius: 16px; }
+  .marco.movil { width: 375px; padding: 12px; }
+  :focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+
+  /* Tarjeta de detalle (FlitCard) */
+  .card { background: var(--color-surface-elevated); border: 1px solid var(--kit-linea); border-radius: 14px; padding: 22px; display: grid; gap: 14px; }
+  .movil .card { padding: 14px; }
+  .cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: flex-start; }
+  .cab h2 { font-size: 16px; margin: 0 0 4px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 14px; }
+  .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .entre { justify-content: space-between; }
+
+  /* Botones (GradientButton) */
+  .btn { height: 40px; padding: 0 18px; border-radius: 999px; font: 600 14px Poppins, sans-serif; cursor: pointer; border: 1px solid transparent; white-space: nowrap; transition: background-color .15s, color .15s, border-color .15s; }
+  .btn.prim { background: var(--kit-azul-relleno); color: #fff; }
+  .btn.prim:hover { background: var(--kit-azul-hover); }
+  .btn.prim[disabled] { opacity: .5; cursor: not-allowed; }
+  .btn.tinta { background: var(--kit-tinta-fija); color: #fff; }
+  .oscuro .btn.tinta { border-color: var(--kit-linea); }
+  .btn.contorno { background: transparent; color: var(--color-action); border-color: var(--kit-linea); font-weight: 500; }
+  .btn.contorno:hover, .btn.ghost:hover { background: var(--kit-hover); }
+  .btn.ghost { background: transparent; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px; padding: 0 12px; }
+  .btn.sm { height: 34px; font-size: 13px; padding: 0 14px; }
+
+  /* Fichas */
+  .fichas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .ficha { background: var(--color-sunken); border-radius: 9px; padding: 12px; }
+  .ficha .r { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-secondary); }
+  .ficha .v { font-weight: 600; }
+
+  /* Chips (StatusChip) */
+  .sc { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+  .sc::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .sc.nuevo { background: var(--chip-activo); color: var(--color-action); border-color: var(--kit-linea); }
+  .sc.ok { background: var(--chip-ok); color: var(--kit-verde-texto); }
+  .sc.err { background: var(--chip-err); color: var(--kit-rojo-texto); }
+  .sc.draft { background: var(--chip-draft); color: var(--color-text-secondary); }
+
+  /* Interruptor (FlitSwitch) */
+  .sw { display: inline-flex; align-items: center; width: 66px; height: 34px; border-radius: 999px; border: 2px solid var(--kit-gris); padding: 2px; position: relative; flex: none; cursor: pointer; background: transparent; }
+  .sw span { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); position: absolute; }
+  .sw::after { content: ''; width: 26px; height: 26px; border-radius: 50%; background: var(--kit-gris); position: absolute; right: 3px; }
+  .sw.off span { left: 8px; }
+  .sw.on { border-color: var(--kit-azul-relleno); background: var(--kit-azul-relleno); }
+  .sw.on span { right: 9px; color: #fff; }
+  .sw.on::after { background: #fff; left: 3px; right: auto; }
+  .sw[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+
+  /* Bloque Automático */
+  .bloque { border: 1px solid var(--kit-linea); border-radius: 9px; padding: 12px 14px; display: grid; gap: 6px; }
+  .bloque .t { font-weight: 600; }
+  .xs { font-size: 12px; } .sec { color: var(--color-text-secondary); }
+
+  /* Pestañas (FlitPillGroup) */
+  .pills { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--kit-linea); border-radius: 999px; }
+  .pill { height: 34px; padding: 0 14px; border-radius: 999px; border: 0; background: transparent; font: 600 13px Poppins, sans-serif; color: var(--color-text-primary); cursor: pointer; }
+  .pill[aria-selected="true"] { background: var(--kit-azul-relleno); color: #fff; }
+
+  /* Barra de carpeta */
+  .barra { display: grid; gap: 8px; }
+  .migas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 240px; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+  .migas button { background: none; border: 0; padding: 4px 6px; border-radius: 6px; font: 500 14px Poppins, sans-serif; color: var(--color-text-secondary); cursor: pointer; }
+  .migas button:hover { background: var(--kit-hover); color: var(--color-action); }
+  .migas .sep { color: var(--color-text-secondary); }
+  .migas .actual { font-weight: 600; color: var(--color-action); padding: 4px 6px; border-bottom: 1.5px solid var(--color-action); }
+  .busca { flex: 1 1 14rem; max-width: 22rem; height: 40px; border: 1px solid var(--color-border); border-radius: 9px; padding: 0 12px 0 38px; font: 14px Poppins, sans-serif; color: inherit; background: var(--color-surface-elevated)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%23557eff' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center; }
+  .busca:hover { border-color: var(--kit-azul); }
+  .movil .busca { max-width: none; flex-basis: 100%; }
+  .seg { display: flex; align-items: center; gap: 6px; overflow-x: auto; }
+  .seg .r { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-right: 2px; }
+  .seg button { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--kit-linea); background: transparent; font: 500 13px Poppins, sans-serif; color: var(--color-text-primary); cursor: pointer; white-space: nowrap; }
+  .seg button:hover { background: var(--kit-hover); }
+  .seg button[aria-pressed="true"] { background: var(--kit-hover); border-color: var(--kit-azul); color: var(--color-action); font-weight: 600; }
+  .seg .n { font-size: 11px; color: var(--color-text-secondary); margin-left: 4px; }
+  .ayuda { font-size: 12px; color: var(--color-text-secondary); margin: 0; }
+
+  /* Franja de carpeta */
+  .franja { border: 1px solid var(--color-border); border-radius: 9px; padding: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .franja .txt { flex: 1 1 260px; }
+  .franja .t { font-weight: 600; }
+  .franja.info { background: var(--alerta-info); border-color: var(--kit-linea); }
+
+  /* Subcarpetas */
+  .h4 { font-size: 12px; font-weight: 600; margin: 0; }
+  .teselas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .movil .teselas { grid-template-columns: 1fr; }
+  .tesela { display: flex; height: 44px; width: 100%; align-items: center; gap: 8px; border: 1px solid var(--color-border); border-radius: 9px; padding: 0 12px; text-align: left;
+    font: 600 14px Poppins, sans-serif; color: var(--color-text-primary); background: var(--color-surface-elevated); cursor: pointer; transition: background-color .15s; }
+  .tesela:hover { background: var(--kit-hover); }
+  .tesela .nom { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tesela .chev { color: var(--color-text-secondary); }
+  .glifo { width: 18px; height: 18px; flex: none; color: var(--kit-azul); }
+
+  /* Tabla (FlitTable) */
+  .tabla { border: 1px solid var(--kit-linea); border-radius: 9px; overflow: hidden; }
+  .tabla .scroll { overflow: auto; }
+  .tabla.acotada .scroll { max-height: 312px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { background: var(--kit-linea); color: var(--kit-tinta-fija); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; text-align: left; padding: 12px; position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+  .oscuro th { color: #e6f0ff; }
+  td { padding: 10px 12px; border-top: 1px solid var(--color-border); vertical-align: middle; }
+  tr:hover td { background: var(--kit-hover); }
+  td .ruta { display: block; font-size: 12px; color: var(--color-text-secondary); font-weight: 400; }
+  td.nombre { font-weight: 600; }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--kit-azul-relleno); }
+  .pag { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
+  .pag .ctr { display: flex; gap: 6px; align-items: center; }
+
+  /* Tarjetas móvil */
+  .tarjeta { border: 1px solid var(--kit-linea); border-radius: 9px; padding: 12px; display: grid; gap: 4px; font-size: 13px; }
+  .tarjeta .k { color: var(--color-text-secondary); display: inline-block; width: 86px; font-size: 12px; }
+
+  /* Avisos */
+  .alerta { border: 1px solid; border-radius: 9px; padding: 12px 14px; display: grid; gap: 6px; }
+  .alerta.danger { background: var(--alerta-danger); border-color: color-mix(in srgb, #f04848 40%, transparent); }
+  .alerta.danger .t { color: var(--kit-rojo-texto); font-weight: 600; }
+  .vacio { border: 1px dashed var(--kit-linea); border-radius: 9px; padding: 28px; text-align: center; display: grid; gap: 6px; justify-items: center; }
+  .esq { border-radius: 9px; background: var(--kit-hover); }
+
+  /* Toast */
+  .toast { display: inline-flex; gap: 12px; align-items: center; background: var(--color-surface-elevated); border: 1px solid var(--kit-linea); border-left: 4px solid #7fb239; border-radius: 9px; padding: 10px 12px; box-shadow: 3px 3px 3px #0000001a; font-size: 13px; }
+  .toast button { background: none; border: 0; font-size: 16px; color: var(--color-text-secondary); cursor: pointer; }
+
+  .dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  @media (max-width: 1000px) { .dos { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="carpeta" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+</svg>
+<main class="lienzo">
+
+<header class="portada">
+  <h1>Drives y secretarías · Subcarpetas, filtros y exclusión del automático</h1>
+  <p>Épica #15149, PR de subcarpetas. Maqueta de revisión: solo cambia la pestaña <b>Archivos</b>, la de <b>Historial</b> y el texto del bloque <b>Automático</b>. Cabecera, lista de conexiones y fichas siguen como hoy.</p>
+  <p>Decisiones aplicadas: automático = carpeta raíz + 2 niveles · navegación manual sin límite · páginas de 25 con filtro de estado y búsqueda (solo carpeta actual) · interruptor en positivo <b>«Leer en automático»</b> por subcarpeta · excluir hereda a las subcarpetas · al volver a incluir, lo que ya estaba se marca como visto · «Procesar nuevos» actúa sobre la página visible.</p>
+</header>
+
+<!-- ===================== 1. Raíz ===================== -->
+<section>
+  <p class="rotulo">1 · Carpeta raíz con subcarpetas y PDF sueltos — 1366, claro</p>
+  <div class="marco">
+    <div class="card">
+      <div class="cab">
+        <div>
+          <h2>STRIA TTEyTTO MEDELLIN · Medellín · 05001</h2>
+          <div class="meta"><span class="sc ok">Activa</span><span>Google Drive</span><span>Soportes Medellín</span></div>
+        </div>
+        <div class="fila"><button class="btn tinta sm">Probar acceso</button><button class="btn contorno sm">Editar</button><button class="btn contorno sm">Desactivar</button></div>
+      </div>
+      <div class="fichas">
+        <div class="ficha"><div class="r">Carpeta</div><div class="v">Google Drive · carpeta …Abc123</div></div>
+        <div class="ficha"><div class="r">Forma de acceso</div><div class="v">Identidad de FLITO</div></div>
+        <div class="ficha"><div class="r">Último acceso</div><div class="v">Hace 12 min</div></div>
+        <div class="ficha"><div class="r">Automático</div><div class="v">Diario 06:00</div></div>
+      </div>
+      <div class="bloque">
+        <div class="fila"><span class="sw on" role="switch" aria-checked="true"><span>ON</span></span><span class="t">Procesar en automático</span><span class="sec">Diario a las 06:00</span></div>
+        <p class="xs sec" style="margin:0">Lee la carpeta raíz y hasta 2 niveles de subcarpetas, salvo las que excluyas. Solo procesa los PDF nuevos.</p>
+        <p class="xs sec" style="margin:0"><b>No lee:</b> 2025 · 2026 › Marzo</p>
+      </div>
+      <div><div class="pills" role="tablist"><button class="pill" role="tab" aria-selected="true">Archivos</button><button class="pill" role="tab" aria-selected="false">Historial</button></div></div>
+
+      <div class="barra">
+        <div class="fila entre">
+          <nav aria-label="Ruta de la carpeta" style="flex:1 1 240px;min-width:0"><ol class="migas"><li><span class="actual" aria-current="location">Carpeta raíz</span></li></ol></nav>
+          <div class="fila"><button class="btn ghost">Actualizar listado</button><button class="btn prim" aria-describedby="ay1">Procesar nuevos (2)</button></div>
+        </div>
+        <div class="fila">
+          <label class="sr-only" for="b1" style="position:absolute;left:-9999px">Buscar PDF por nombre en esta carpeta</label>
+          <input id="b1" class="busca" type="search" placeholder="Buscar PDF por nombre">
+          <div class="seg" role="group" aria-label="Filtrar PDF por estado"><span class="r">Estado</span>
+            <button aria-pressed="true">Todos</button><button aria-pressed="false">Nuevos<span class="n">2</span></button><button aria-pressed="false">Procesados<span class="n">1</span></button><button aria-pressed="false">Con error</button><button aria-pressed="false">Vistos</button>
+          </div>
+        </div>
+        <p class="ayuda" id="ay1">Procesa los nuevos de esta página. No entra en las subcarpetas.</p>
+      </div>
+
+      <p class="h4">Subcarpetas (3)</p>
+      <div class="teselas">
+        <button class="tesela" aria-label="Abrir la carpeta 2026"><svg class="glifo" aria-hidden="true"><use href="#carpeta"/></svg><span class="nom">2026</span><span class="chev" aria-hidden="true">›</span></button>
+        <button class="tesela" aria-label="Abrir la carpeta 2025, excluida del automático"><svg class="glifo" aria-hidden="true"><use href="#carpeta"/></svg><span class="nom">2025</span><span class="sc draft">Excluida</span><span class="chev" aria-hidden="true">›</span></button>
+        <button class="tesela" aria-label="Abrir la carpeta 2024"><svg class="glifo" aria-hidden="true"><use href="#carpeta"/></svg><span class="nom">2024</span><span class="chev" aria-hidden="true">›</span></button>
+      </div>
+
+      <p class="h4">PDF en esta carpeta</p>
+      <div class="tabla"><div class="scroll"><table aria-label="PDF de Carpeta raíz">
+        <thead><tr><th style="width:44px"><input type="checkbox" aria-label="Seleccionar todos"></th><th>Nombre</th><th>Modificado</th><th>Tamaño</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><td><input type="checkbox" aria-label="Seleccionar recibo-demo.pdf"></td><td class="nombre">recibo-demo.pdf</td><td>16 de dic de 2026, 10:00 a. m.</td><td>240 KB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+          <tr><td><input type="checkbox" aria-label="Seleccionar liquidacion-0412.pdf"></td><td class="nombre">liquidacion-0412.pdf</td><td>15 de dic de 2026, 4:12 p. m.</td><td>1,2 MB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+          <tr><td><input type="checkbox" aria-label="Seleccionar consolidado-nov.pdf"></td><td class="nombre">consolidado-nov.pdf</td><td>30 de nov de 2026, 9:40 a. m.</td><td>3,4 MB</td><td><span class="sc ok">Procesado</span> <button class="btn ghost sm">Ver detalle</button></td></tr>
+        </tbody></table></div></div>
+    </div>
+  </div>
+  <p class="nota">En la raíz no hay interruptor: no se puede excluir (para dejar de leerla, se apaga el automático). La línea «No lee: …» muestra hasta 3 rutas cortas; con más, «No lee 5 subcarpetas».</p>
+</section>
+
+<!-- ===================== 2. Nivel 2 excluida, paginada ===================== -->
+<section>
+  <p class="rotulo">2 · Subcarpeta de nivel 2 excluida del automático, 61 PDF, página 2 (tabla con scroll y encabezado fijo) — 1366, claro</p>
+  <div class="marco">
+    <div class="card">
+      <div class="barra">
+        <div class="fila entre">
+          <nav aria-label="Ruta de la carpeta" style="flex:1 1 240px;min-width:0"><ol class="migas"><li><button>Carpeta raíz</button></li><li class="sep" aria-hidden="true">›</li><li><button>2026</button></li><li class="sep" aria-hidden="true">›</li><li><span class="actual" aria-current="location">Diciembre</span></li></ol></nav>
+          <div class="fila"><button class="btn ghost">Actualizar listado</button><button class="btn prim">Procesar nuevos (7)</button></div>
+        </div>
+        <div class="fila">
+          <input class="busca" type="search" placeholder="Buscar PDF por nombre" aria-label="Buscar PDF por nombre en esta carpeta">
+          <div class="seg" role="group" aria-label="Filtrar PDF por estado"><span class="r">Estado</span>
+            <button aria-pressed="true">Todos</button><button aria-pressed="false">Nuevos<span class="n">19</span></button><button aria-pressed="false">Procesados<span class="n">38</span></button><button aria-pressed="false">Con error<span class="n">4</span></button><button aria-pressed="false">Vistos</button>
+          </div>
+        </div>
+        <p class="ayuda">Procesa los nuevos de esta página. No entra en las subcarpetas.</p>
+      </div>
+      <div class="franja">
+        <span class="sw off" role="switch" aria-checked="false" aria-label="Leer Diciembre en automático"><span>OFF</span></span>
+        <div class="txt"><div class="t">Leer en automático</div><div class="xs sec">El automático no lee esta carpeta ni sus subcarpetas. Puedes procesar sus PDF a mano.</div></div>
+      </div>
+      <p class="h4">PDF en esta carpeta</p>
+      <div class="tabla acotada"><div class="scroll" tabindex="0" aria-label="PDF de Diciembre"><table>
+        <thead><tr><th style="width:44px"><input type="checkbox" aria-label="Seleccionar todos"></th><th>Nombre</th><th>Modificado</th><th>Tamaño</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1226.pdf</td><td>11 de dic de 2026, 3:02 p. m.</td><td>310 KB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1225.pdf</td><td>11 de dic de 2026, 2:47 p. m.</td><td>298 KB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1224.pdf</td><td>11 de dic de 2026, 1:15 p. m.</td><td>1,1 MB</td><td><span class="sc err">Error</span> <button class="btn ghost sm">Ver detalle</button></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1223.pdf</td><td>10 de dic de 2026, 5:30 p. m.</td><td>402 KB</td><td><span class="sc ok">Procesado</span> <button class="btn ghost sm">Ver detalle</button></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1222.pdf</td><td>10 de dic de 2026, 11:09 a. m.</td><td>512 KB</td><td><span class="sc ok">Procesado</span> <button class="btn ghost sm">Ver detalle</button></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1221.pdf</td><td>9 de dic de 2026, 4:44 p. m.</td><td>288 KB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1220.pdf</td><td>9 de dic de 2026, 9:58 a. m.</td><td>1,6 MB</td><td><span class="sc ok">Procesado</span> <button class="btn ghost sm">Ver detalle</button></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1219.pdf</td><td>8 de dic de 2026, 2:20 p. m.</td><td>350 KB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+          <tr><td><input type="checkbox"></td><td class="nombre">secretaria-1218.pdf</td><td>8 de dic de 2026, 8:31 a. m.</td><td>277 KB</td><td><span class="sc ok">Procesado</span> <button class="btn ghost sm">Ver detalle</button></td></tr>
+        </tbody></table></div></div>
+      <div class="pag"><span>Mostrando 26–50 de 61 PDF</span><div class="ctr"><button class="btn contorno sm">‹ Anterior</button><span>2 / 3</span><button class="btn contorno sm">Siguiente ›</button></div></div>
+    </div>
+  </div>
+  <p class="nota">Misma carpeta incluida: interruptor en ON y «El automático lee esta carpeta.». Con el automático de la conexión apagado, se añade «Aplica cuando enciendas el automático.». Sin el permiso de gestionar, no hay interruptor: solo «Esta carpeta no se lee en automático» si está excluida.</p>
+</section>
+
+<!-- ===================== 3. Variantes de la franja ===================== -->
+<section>
+  <p class="rotulo">3 · Franja de la carpeta: excluida por la de arriba, nivel 3 y subcarpetas fuera de alcance</p>
+  <div class="marco" style="display:grid;gap:12px">
+    <div class="franja">
+      <span class="sw off" role="switch" aria-checked="false" aria-disabled="true" aria-label="Leer Marzo en automático"><span>OFF</span></span>
+      <div class="txt"><div class="t">Leer en automático</div><div class="xs sec">No se lee en automático porque «2025» está excluida.</div></div>
+    </div>
+    <div class="franja info">
+      <div class="txt"><div class="t">El automático no llega a esta carpeta</div><div class="xs sec">Está a más de 2 niveles de la carpeta raíz. Procesa sus PDF a mano.</div></div>
+    </div>
+    <div style="display:grid;gap:8px">
+      <p class="h4">Subcarpetas (4)</p>
+      <p class="xs sec" style="margin:0">El automático no llega a estas subcarpetas: sus PDF se procesan a mano.</p>
+      <div class="teselas">
+        <button class="tesela"><svg class="glifo" aria-hidden="true"><use href="#carpeta"/></svg><span class="nom">Semana 1</span><span class="chev">›</span></button>
+        <button class="tesela"><svg class="glifo" aria-hidden="true"><use href="#carpeta"/></svg><span class="nom">Semana 2</span><span class="chev">›</span></button>
+        <button class="tesela"><svg class="glifo" aria-hidden="true"><use href="#carpeta"/></svg><span class="nom">Semana 3</span><span class="chev">›</span></button>
+      </div>
+    </div>
+    <div class="fila"><div class="toast" role="status">«Diciembre» vuelve a leerse en automático. Lo que ya estaba se marca como visto.<button aria-label="Cerrar">×</button></div></div>
+  </div>
+</section>
+
+<!-- ===================== 4. Estados ===================== -->
+<section>
+  <p class="rotulo">4 · Estados de la carpeta: sin resultados, sin acceso, cargando, vacía y solo subcarpetas</p>
+  <div class="dos">
+    <div class="marco"><div class="card">
+      <div class="fila"><input class="busca" type="search" value="abc" aria-label="Buscar PDF por nombre en esta carpeta"><div class="seg"><span class="r">Estado</span><button aria-pressed="false">Todos</button><button aria-pressed="true">Con error</button></div></div>
+      <div class="vacio"><b>Ningún PDF coincide con «abc» en Con error.</b><button class="btn ghost sm">Quitar filtros</button></div>
+    </div></div>
+    <div class="marco"><div class="card">
+      <div class="alerta danger" role="alert"><div class="t">No puedes abrir «Diciembre».</div><div class="xs">Puede que la hayan movido, borrado o dejado de compartir con FLITO. Revisa la carpeta en Google Drive o pide a la secretaría que la comparta de nuevo.</div>
+        <div class="fila"><button class="btn contorno sm">Volver a «2026»</button><button class="btn contorno sm">Reintentar</button></div></div>
+      <p class="xs sec" style="margin:0">La conexión no pasa a «Sin acceso»: las demás carpetas se siguen leyendo.</p>
+    </div></div>
+    <div class="marco"><div class="card" aria-busy="true">
+      <div class="teselas"><div class="esq" style="height:44px"></div><div class="esq" style="height:44px"></div><div class="esq" style="height:44px"></div></div>
+      <div class="esq" style="height:40px"></div><div class="esq" style="height:28px"></div><div class="esq" style="height:28px"></div><div class="esq" style="height:28px"></div>
+      <p class="xs sec" style="margin:0">La carpeta está tardando en responder. Sigue cargando… (solo pasados 8 s)</p>
+    </div></div>
+    <div class="marco"><div class="card">
+      <div class="vacio"><b>Esta carpeta está vacía.</b><span class="xs sec">Cuando la secretaría suba soportes, aparecen aquí.</span><button class="btn ghost sm">Volver a «2026»</button></div>
+      <p class="h4">Raíz solo con carpetas de años:</p>
+      <p class="sec" style="margin:0">No hay PDF sueltos aquí. Entra en una subcarpeta para ver sus PDF.</p>
+    </div></div>
+  </div>
+</section>
+
+<!-- ===================== 5. Historial ===================== -->
+<section>
+  <p class="rotulo">5 · Historial: la carpeta va como segunda línea bajo el archivo — 1366</p>
+  <div class="marco"><div class="card">
+    <div><div class="pills"><button class="pill" aria-selected="false">Archivos</button><button class="pill" aria-selected="true">Historial</button></div></div>
+    <div class="tabla"><div class="scroll"><table aria-label="Historial de procesamiento">
+      <thead><tr><th>Cuándo</th><th>Archivo</th><th>Resultado</th><th>Resumen</th></tr></thead>
+      <tbody>
+        <tr><td>16 de dic, 11:00</td><td class="nombre">consolidado-demo.pdf<span class="ruta">2026 › Diciembre</span></td><td><span class="sc ok">OK</span></td><td>Asociado a 2 trámites.</td></tr>
+        <tr><td>15 de dic, 09:12</td><td class="nombre">recibo-raiz.pdf<span class="ruta">Carpeta raíz</span></td><td><span class="sc err">Error</span></td><td>No se reconoció el formato del recibo.</td></tr>
+        <tr><td>14 de dic, 18:40</td><td class="nombre">acta-03.pdf<span class="ruta">… › Diciembre › Semana 1</span></td><td><span class="sc ok">OK</span></td><td>Asociado a 1 trámite.</td></tr>
+      </tbody></table></div></div>
+    <p class="xs sec" style="margin:0">Procesamientos anteriores a este cambio no muestran la línea de carpeta. La ruta completa sale en «Ver detalle».</p>
+  </div></div>
+</section>
+
+<!-- ===================== 6. Móvil y oscuro ===================== -->
+<section>
+  <p class="rotulo">6 · Móvil 375 (claro y oscuro) y escritorio oscuro</p>
+  <div class="fila" style="align-items:flex-start;gap:18px">
+    <div class="marco movil">
+      <div class="card">
+        <nav aria-label="Ruta de la carpeta"><ol class="migas"><li><button>Carpeta raíz</button></li><li class="sep">›</li><li><button aria-label="Mostrar la ruta completa">…</button></li><li class="sep">›</li><li><span class="actual">Diciembre</span></li></ol></nav>
+        <div class="fila"><button class="btn ghost">Actualizar</button><button class="btn prim" style="flex:1">Procesar nuevos (7)</button></div>
+        <input class="busca" type="search" placeholder="Buscar PDF por nombre" aria-label="Buscar PDF por nombre en esta carpeta">
+        <div class="seg"><span class="r">Estado</span><button aria-pressed="true">Todos</button><button>Nuevos</button><button>Procesados</button><button>Con error</button></div>
+        <div class="franja"><span class="sw off"><span>OFF</span></span><div class="txt"><div class="t">Leer en automático</div><div class="xs sec">El automático no lee esta carpeta ni sus subcarpetas. Puedes procesar sus PDF a mano.</div></div></div>
+        <p class="h4">Subcarpetas (12)</p>
+        <div class="teselas">
+          <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Semana 1</span><span class="chev">›</span></button>
+          <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Semana 2</span><span class="chev">›</span></button>
+        </div>
+        <button class="btn ghost sm" style="justify-self:start">Ver las 12 subcarpetas</button>
+        <label class="fila xs"><input type="checkbox"> Seleccionar todos</label>
+        <div class="tarjeta"><input type="checkbox" aria-label="Seleccionar secretaria-1226.pdf"><div><span class="k">Nombre</span><b>secretaria-1226.pdf</b></div><div><span class="k">Modificado</span>11 de dic de 2026…</div><div><span class="k">Tamaño</span>310 KB</div><div><span class="k">Estado</span><span class="sc nuevo">Nuevo</span></div></div>
+        <div class="pag"><span>1–25 de 61 PDF</span><div class="ctr"><button class="btn contorno sm" aria-label="Página anterior">‹</button><span>1/3</span><button class="btn contorno sm" aria-label="Página siguiente">›</button></div></div>
+      </div>
+    </div>
+    <div class="marco movil oscuro">
+      <div class="card">
+        <nav aria-label="Ruta de la carpeta"><ol class="migas"><li><button>Carpeta raíz</button></li><li class="sep">›</li><li><button>…</button></li><li class="sep">›</li><li><span class="actual">Diciembre</span></li></ol></nav>
+        <div class="fila"><button class="btn ghost">Actualizar</button><button class="btn prim" style="flex:1">Procesar nuevos (7)</button></div>
+        <input class="busca" type="search" placeholder="Buscar PDF por nombre" aria-label="Buscar PDF por nombre en esta carpeta">
+        <div class="franja"><span class="sw off"><span>OFF</span></span><div class="txt"><div class="t">Leer en automático</div><div class="xs sec">El automático no lee esta carpeta ni sus subcarpetas. Puedes procesar sus PDF a mano.</div></div></div>
+        <p class="h4">Subcarpetas (12)</p>
+        <div class="teselas">
+          <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Semana 1</span><span class="chev">›</span></button>
+          <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Semana 2</span><span class="sc draft">Excluida</span><span class="chev">›</span></button>
+        </div>
+        <div class="tarjeta"><input type="checkbox"><div><span class="k">Nombre</span><b>secretaria-1226.pdf</b></div><div><span class="k">Estado</span><span class="sc nuevo">Nuevo</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="marco oscuro" style="margin-top:18px">
+    <div class="card">
+      <div class="barra">
+        <div class="fila entre">
+          <nav aria-label="Ruta de la carpeta" style="flex:1 1 240px"><ol class="migas"><li><button>Carpeta raíz</button></li><li class="sep">›</li><li><span class="actual">2026</span></li></ol></nav>
+          <div class="fila"><button class="btn ghost">Actualizar listado</button><button class="btn prim">Procesar nuevos (3)</button></div>
+        </div>
+        <div class="fila"><input class="busca" type="search" placeholder="Buscar PDF por nombre" aria-label="Buscar PDF por nombre en esta carpeta"><div class="seg"><span class="r">Estado</span><button aria-pressed="true">Todos</button><button>Nuevos<span class="n">3</span></button><button>Procesados</button><button>Con error<span class="n">1</span></button><button>Vistos<span class="n">40</span></button></div></div>
+      </div>
+      <div class="franja"><span class="sw on"><span>ON</span></span><div class="txt"><div class="t">Leer en automático</div><div class="xs sec">El automático lee esta carpeta.</div></div></div>
+      <p class="h4">Subcarpetas (12)</p>
+      <div class="teselas">
+        <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Diciembre</span><span class="sc draft">Excluida</span><span class="chev">›</span></button>
+        <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Noviembre</span><span class="chev">›</span></button>
+        <button class="tesela"><svg class="glifo"><use href="#carpeta"/></svg><span class="nom">Octubre</span><span class="chev">›</span></button>
+      </div>
+      <p class="h4">PDF en esta carpeta</p>
+      <div class="tabla"><div class="scroll"><table><thead><tr><th style="width:44px"><input type="checkbox"></th><th>Nombre</th><th>Modificado</th><th>Tamaño</th><th>Estado</th></tr></thead>
+        <tbody><tr><td><input type="checkbox"></td><td class="nombre">resumen-anual.pdf</td><td>2 de dic de 2026, 8:00 a. m.</td><td>2,1 MB</td><td><span class="sc nuevo">Nuevo</span></td></tr>
+        <tr><td><input type="checkbox"></td><td class="nombre">cierre-q3.pdf</td><td>1 de oct de 2026, 6:10 p. m.</td><td>900 KB</td><td><span class="sc err">Error</span></td></tr>
+        <tr><td><input type="checkbox"></td><td class="nombre">inventario-2026.pdf</td><td>4 de ene de 2026, 9:00 a. m.</td><td>480 KB</td><td><span class="sc draft">Visto</span></td></tr></tbody></table></div></div>
+    </div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

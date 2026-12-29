@@ -54,6 +54,7 @@ import { FlitTable, FlitEmpty } from '../components/flit/flitPageKit';
 import { VacioFuenteTramite } from '../components/flito-tramites/FuenteTramite';
 import { AvisoSoportesZip, DescargarSoportesZip, ZIP_TRAMITES, useDescargaZip } from '../components/flito/DescargarSoportesZip';
 import ModalDetalleTramite from '../components/flito/tramites/detalle/ModalDetalleTramite';
+import { COPY_VACIO_PRENDA } from '../components/flito/CeldaPrenda';
 import { useDetalleTramite } from '../components/flito/tramites/detalle/useDetalleTramite';
 
 // Listado paginado en servidor: se piden PAGE_SIZE filas por página con los filtros aplicados en SQL.
@@ -307,7 +308,7 @@ export default function FlitoTramites() {
             : f.fuenteSel
             ? <VacioFuenteTramite fuente={f.fuenteSel} onVerTodas={() => f.setFuenteSel('')}
                 otrosFiltros={!!f.buscar.trim() || f.hayFiltrosSinFuente || f.hayFechas} />
-            : <FlitEmpty>Ningún trámite coincide con el filtro. Quita algún filtro de arriba o usa «Limpiar filtros».</FlitEmpty>
+            : <FlitEmpty>{f.prendaSel ? COPY_VACIO_PRENDA : 'Ningún trámite coincide con el filtro. Quita algún filtro de arriba o usa «Limpiar filtros».'}</FlitEmpty>
           ) : (
             <FlitTable>
               <CabeceraTramites ver={vc.ver}

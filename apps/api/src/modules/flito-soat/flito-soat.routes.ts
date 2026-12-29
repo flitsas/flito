@@ -225,6 +225,7 @@ router.get('/', exigirFuncion('soat.cola.ver'), async (req: Request, res: Respon
     // un filtro roto no tumba la pantalla de quien trabaja. La querystring de este endpoint no gana
     // placa, VIN ni documento con esta HU: los tres buckets se nombran solos (AGENTS.md §14).
     vigencia: esFiltroVigenciaCola(req.query.vigencia) ? req.query.vigencia : undefined,
+    prenda: req.query.prenda === 'si' || req.query.prenda === 'no' ? req.query.prenda : undefined,
     estancado: req.query.estancado === 'si',
     page: Number(req.query.page) || 1,
     pageSize: Number(req.query.pageSize) || 50,
@@ -322,6 +323,7 @@ const colaFiltrosCampos = z.object({
   // no sería un filtro ignorado en silencio — sería un 400 en el export en cuanto el front mande el
   // filtro que la pantalla acaba de aplicar, y el archivo dejaría de ser «lo que estoy viendo».
   vigencia: z.enum(FILTROS_VIGENCIA_COLA).optional(),
+  prenda: z.enum(['si', 'no']).optional(),
   page: z.number().int().positive().optional(),
   pageSize: z.number().int().positive().optional(),
   cursor: z.string().optional(),

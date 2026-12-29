@@ -349,6 +349,10 @@ export const flitoTramites = pgTable('flito_tramites', {
   nombreGestor: varchar('nombre_gestor', { length: 200 }),
   // PII sin cifrado en reposo (texto plano). retención: pendiente de política (AGENTS.md §16)
   correoGestor: varchar('correo_gestor', { length: 254 }),
+  // Épica #15142 (ADR-0068): prenda de FLIT 2. NULL = desconocido (FLIT 1 o feed pre-v3.6).
+  tienePrenda: boolean('tiene_prenda'),
+  prendaReferencia: varchar('prenda_referencia', { length: 200 }),
+  prendaAcreedor: varchar('prenda_acreedor', { length: 200 }),
   // Payload completo de FLIT para trazabilidad/depuración.
   flitRaw: jsonb('flit_raw'),
   processStatus: integer('process_status'),
@@ -386,6 +390,7 @@ export const flitoTramites = pgTable('flito_tramites', {
   syncVersionCk: check('ck_flito_tramites_flit2_sync_version', sql`${t.idFlit2} IS NULL OR ${t.syncVersion} IS NOT NULL`),
   // HU #13946 (0256): índice parcial de los retenidos por compañía (misma línea: techo de max-lines del archivo).
   flit2PiiIdx: index('idx_flito_tramites_flit2_pii_enmascarada').on(t.id).where(sql`${t.flit2PiiEnmascarada}`), retenidoIdx: index('idx_flito_tramites_retenido_compania').on(t.companiaId).where(sql`${t.retenido}`),
+  prendaIdx: index('idx_flito_tramites_prenda').on(t.companiaId, t.tienePrenda).where(sql`${t.tienePrenda} IS NOT NULL`),
 }));
 
 // Historial de cambios del trámite (auditoría campo por campo, Fase 8 / integración FLIT). Cada

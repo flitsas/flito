@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { Preset } from '../../flit/FiltrosInteligentes';
 import AcordeonFiltros, { type CasillaFiltro, type CeldaFiltro } from '../AcordeonFiltros';
 import { opcionesConcesion } from '../concesionFiltro';
+import { PRENDA_FILTRO_OPC, type FiltroPrendaUi } from '../CeldaPrenda';
 
 export type GestionImpuesto = '' | 'operaciones' | 'organismo';
 type Rango = { desde: string; hasta: string };
@@ -31,6 +32,7 @@ export interface ImpuestosFiltrosProps<F> {
   soloEstancado: boolean; setSoloEstancado: (v: boolean) => void;
   liquidadoPendiente: boolean; setLiquidadoPendiente: (v: boolean) => void;
   hayFiltros: boolean; limpiarFiltros: () => void;
+  prendaSel: FiltroPrendaUi; setPrendaSel: (v: FiltroPrendaUi) => void;
   /** «Columnas» (ADR-0045), al final de la fila de cabecera. */
   herramientas?: ReactNode;
 }
@@ -60,6 +62,10 @@ export default function ImpuestosFiltros<F>(p: ImpuestosFiltrosProps<F>) {
       onCambio: (v) => p.setGestionSel(v as GestionImpuesto), ariaLabel: (t) => `Filtrar por quién gestiona: ${t}`,
     } satisfies CeldaFiltro] : []),
     // Orden del ciclo: creado → solicitado → pagado.
+    {
+      tipo: 'unica', rotulo: 'Prenda', opciones: [...PRENDA_FILTRO_OPC], valor: p.prendaSel,
+      onCambio: (v) => p.setPrendaSel(v as FiltroPrendaUi), ariaLabel: (t) => `Filtrar por prenda: ${t}`,
+    },
     { tipo: 'fechas', rotulo: 'Creado en FLITO', valor: p.creado, onCambio: p.setCreado },
     { tipo: 'fechas', rotulo: 'Solicitado', valor: p.solicitado, onCambio: p.setSolicitado },
     { tipo: 'fechas', rotulo: 'Pagado', valor: p.pagado, onCambio: p.setPagado },

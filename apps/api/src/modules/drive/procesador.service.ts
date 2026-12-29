@@ -13,6 +13,7 @@ import { CampoDerechoTramite, type ExtraccionDerechoTramite } from '@operaciones
 import { downloadFile } from '../../services/googleDrive.js';
 import { env } from '../../config/env.js';
 import { anthropicMensajesCrudo } from '../tramites/anthropic.js';
+import { UpstreamError } from '../../shared/upstream.js';
 import { anotarConsumoIa, conContextoIa, normalizarPlacaIa, procesoIa } from '../../shared/ia-consumo/index.js';
 
 /** Tope de páginas por PDF: por encima, el coste de OCR se dispara sin aviso. */
@@ -116,6 +117,16 @@ export class ProcesadorError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+/**
+ * El servicio de IA no respondió (status no OK, cuota, 5xx, red o timeout) y ninguna página se pudo
+ * leer. Sin esto el consolidado se daría por procesado sin cuentas y nadie volvería a mirarlo.
+ */
+export class ServicioIaNoDisponibleError extends ProcesadorError {
+  constructor() {
+    super(503, 'El servicio de lectura automática (IA) no está disponible: no se pudo leer el archivo. Intente de nuevo más tarde.');
+  }
+}
+
 export interface PdfAnalizado {
   /** Nombre del archivo en Drive, tal cual. */
   name: string;
@@ -135,16 +146,36 @@ export interface PdfAnalizado {
  * disparar el límite de tasa del proveedor. Una página que falla no tumba el lote — simplemente no
  * produce cuenta, y la página se queda fuera sin ruido.
  */
-export async function analizarPdfDeDrive(fileId: string): Promise<PdfAnalizado> {
+/** Quién baja el PDF. Por defecto Google Drive (explorador admin); derechos-Medellín pasa SITTI. */
+export type DescargadorPdf = (fileId: string) => Promise<{ buffer: Buffer; name: string }>;
+
+export async function analizarPdfDeDrive(
+  fileId: string,
+  descargar: DescargadorPdf = downloadFile,
+): Promise<PdfAnalizado> {
   // Contrato `ia-consumo` v1: todas las páginas del PDF son una operación (mismo `correlacion_id`).
   return conContextoIa(
     { ...procesoIa('ocr_pagina_drive'), promptCodigo: 'ocr_pagina_drive', entidadTipo: 'drive_archivo', entidadId: fileId },
-    () => analizarPdfEnContexto(fileId),
+    async () => {
+      const { buffer, name } = await descargar(fileId);
+      return analizarPdfEnContexto(buffer, name);
+    },
   );
 }
 
-async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
-  const { buffer, name } = await downloadFile(fileId);
+/**
+ * Lo mismo que {@link analizarPdfDeDrive} sobre un PDF YA descargado (Épica #15149, ADR-0067): el catálogo baja el archivo con el
+ * adaptador de SU proveedor (Google u OneDrive) y el análisis no se acopla a Google. `entidadId` es el id del archivo en el
+ * proveedor, solo para el consumo de IA.
+ */
+export async function analizarPdfDeBuffer(buffer: Buffer, name: string, entidadId: string): Promise<PdfAnalizado> {
+  return conContextoIa(
+    { ...procesoIa('ocr_pagina_drive'), promptCodigo: 'ocr_pagina_drive', entidadTipo: 'drive_archivo', entidadId },
+    () => analizarPdfEnContexto(buffer, name),
+  );
+}
+
+async function analizarPdfEnContexto(buffer: Buffer, name: string): Promise<PdfAnalizado> {
   if (!name?.toLowerCase().endsWith('.pdf')) {
     throw new ProcesadorError(400, 'El archivo debe ser PDF');
   }
@@ -161,6 +192,10 @@ async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
   const paginasPorPlaca = new Map<string, number[]>();
   if (totalPaginas === 0) return { name, srcDoc, totalPaginas, cuentas, paginasPorPlaca };
 
+  /** Páginas a las que el modelo sí respondió, y páginas que el servicio rechazó. */
+  let leidas = 0;
+  let rechazadas = 0;
+
   const procesarPagina = async (i: number): Promise<void> => {
     const singleDoc = await PDFDocument.create();
     const [copiedPage] = await singleDoc.copyPages(srcDoc, [i]);
@@ -169,7 +204,7 @@ async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
 
     // Contrato `ia-consumo` v1 (B4): cliente central. Conserva lo de antes: un intento, 60 s, el cuerpo de
     // cualquier status y rechazo en red/timeout (que tumba el lote, como siempre).
-    const { cuerpo: ocrResult, consumoId } = await conContextoIa(
+    const { statusCode, cuerpo: ocrResult, consumoId } = await conContextoIa(
       { archivo: { mime: 'application/pdf', paginas: 1 }, metadatos: { pagina: i + 1 } },
       () => anthropicMensajesCrudo({
         model: env.ANTHROPIC_MODEL_HAIKU, max_tokens: 500,
@@ -178,7 +213,10 @@ async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
           { type: 'text', text: PROMPT },
         ] }],
       }, 'ocr', { timeoutMs: 60_000 }),
-    );
+    ).catch((e: unknown) => { throw e instanceof UpstreamError ? new ServicioIaNoDisponibleError() : e; });
+
+    if (statusCode === 200 && typeof ocrResult === 'object' && ocrResult !== null && !('error' in ocrResult)) leidas += 1;
+    else rechazadas += 1;
 
     const ocrText = ocrResult?.content?.[0]?.text || '';
     let datos: any = null;
@@ -211,6 +249,9 @@ async function analizarPdfEnContexto(fileId: string): Promise<PdfAnalizado> {
     await Promise.all(tareas);
     if (fin < totalPaginas) await new Promise((r) => setTimeout(r, 500));
   }
+
+  // Con alguna página leída el consolidado sigue adelante; un PDF leído sin cuentas también es válido.
+  if (leidas === 0 && rechazadas > 0) throw new ServicioIaNoDisponibleError();
 
   cuentas.sort((a, b) => a.pagina - b.pagina);
   return { name, srcDoc, totalPaginas, cuentas, paginasPorPlaca };

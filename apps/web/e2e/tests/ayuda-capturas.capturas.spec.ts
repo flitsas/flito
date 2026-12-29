@@ -960,6 +960,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/comprobantes$/, () => ({ body: COMPROBANTES_DEMO })],
       [/\/api\/flito\/comprobantes\/[^/]+\/archivo$/, () => ({ body: COMPROBANTE_IMAGEN_DEMO, contentType: 'image/svg+xml' })],
       [/\/api\/flito\/comprobantes\/comp-demo-1$/, () => ({ body: COMPROBANTE_DETALLE_DEMO })],
+      // Épica #15147: la cola consulta la conexión propia de Outlook para el aviso de pausa (aquí, activa: sin aviso).
+      [/\/api\/flito\/outlook\/conexion$/, () => ({ body: { conexion: { id: 'cx-demo-1', estado: 'activa', mailbox: 'ana.demo@ejemplo.test', intervaloMinutos: 15, historicoDesde: null, ultimaLecturaEn: null, ultimoErrorCodigo: null, conectadoEn: '2026-10-21T13:00:00.000Z', actualizadoEn: '2026-10-21T13:00:00.000Z' } } })],
     ]);
     await entrarComoAdminDemo(page);
 
@@ -1941,8 +1943,16 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/derechos\/cargar$/, () => ({ body: DERECHOS_RESULTADO_DEMO })],
       [/\/api\/flito\/derechos\/drive\/archivos$/, () => ({ body: DERECHOS_DRIVE_DEMO })],
       [/\/api\/flito\/derechos\/drive\/registro$/, () => ({ body: DERECHOS_DRIVE_REGISTRO_DEMO })],
+      [/\/api\/flito\/derechos\/drive\/automatico$/, () => ({ body: {
+        activo: false, hora: 9, activadoDesde: null, actualizadoEn: null, actualizadoPor: null, disponible: true,
+      } })],
+      [/\/api\/flito\/derechos\/drive\/lote$/, () => ({ body: {
+        estado: 'sin_lote', total: 0, procesados: 0, fallidos: [], actual: null, motivo: null, codigo: null,
+        iniciadoEn: null, terminadoEn: null,
+      } })],
     ]);
-    await entrarComoAdminDemo(page);
+    // Con `derechos.drive.procesar`: la ficha ilustra Procesar, Reprocesar y «Procesar todo».
+    await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [...FUNCIONES_POR_ROL.admin, 'derechos.drive.procesar'] });
 
     await page.goto('/flito/derechos');
     await expect(page.getByText('FLIT-DEMO-101')).toBeVisible();

@@ -179,6 +179,17 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
           {segundoTexto && <span>{segundoTexto}</span>}
         </p>
         <p>{textoCarga(detalle)}</p>
+        {/* Épica #15147 (UX §3): bloque «Correo» solo si llegó por Outlook. Remitente y asunto son PII proyectada:
+            solo en pantalla, completos aquí (la fila de la cola los trunca). */}
+        {detalle.origenCarga === 'correo' && (
+          <div role="group" aria-label="Correo" className="space-y-0.5 rounded-[9px] p-3" style={{ background: 'var(--kit-hover)' }}>
+            <p className="m-0 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>
+              <StatusChip tone="active">Correo</StatusChip>Llegó por Outlook
+            </p>
+            {detalle.correoRemitente && <p className="m-0 break-all"><span style={{ color: 'var(--color-text-tertiary)' }}>De: </span><span style={{ color: 'var(--color-text-primary)' }}>{detalle.correoRemitente}</span></p>}
+            {detalle.correoAsunto && <p className="m-0 break-words"><span style={{ color: 'var(--color-text-tertiary)' }}>Asunto: </span><span style={{ color: 'var(--color-text-primary)' }}>{detalle.correoAsunto}</span></p>}
+          </div>
+        )}
         <p className="flex flex-wrap items-center gap-2">
           <span>Leído: {detalle.tipoDocumento ? TIPO_DOCUMENTO_COMPROBANTE_LABEL[detalle.tipoDocumento] : 'sin identificar'}</span>
           <StatusChip tone={chipTipo.tono}>{chipTipo.texto}</StatusChip>
@@ -227,7 +238,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
             ) : !archivo || !detalle || esPdf === null ? (
               <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>Cargando el documento…</div>
             ) : esPdf ? (
-              <VisorPdf url={archivo.url} nombre={detalle.archivo.nombre} paginaInicial={detalle.paginas?.[0]} />
+              <VisorPdf url={archivo.url} nombre={detalle.archivo.nombre} paginas={detalle.paginas} />
             ) : (
               <div role="group" aria-label="Imagen del documento" tabIndex={0} className="flit-focus h-full overflow-auto rounded-md" style={{ background: 'var(--color-border)' }}>
                 <img src={archivo.url} alt={detalle.archivo.nombre} className="w-full rounded-sm bg-[var(--color-surface-elevated)]" />
