@@ -6,6 +6,8 @@ import {
   __reiniciarRenderParaTests, cerrarNavegadorInformes, renderizarPdf,
 } from '../../src/modules/flito-informes/flito-informes.render.js';
 import { RenderFallidoError, RenderOcupadoError } from '../../src/modules/flito-informes/flito-informes.errors.js';
+// Sin Redis real: CI no lo tiene y sus reintentos quedaban como rechazos sin capturar que tumbaban el shard.
+vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 
 type Handler = (r: { abort: () => Promise<void> }) => unknown;
 
