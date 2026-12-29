@@ -164,6 +164,14 @@ describe('Bug #15272 · POST /exportar — archivo', () => {
     expect(bit.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'export', resource: 'flito_tramite' }));
   });
 
+  it('el rastro PII queda escrito antes del primer byte del archivo', async () => {
+    h.cap.responder([fila], compradores);
+    let cabecerasEnviadas: boolean | undefined;
+    pii.logPiiAccess.mockImplementationOnce(async (req: express.Request) => { cabecerasEnviadas = req.res!.headersSent; });
+    expect((await descargar(await admin())).status).toBe(200);
+    expect(cabecerasEnviadas).toBe(false);
+  });
+
   it('aplica los filtros del listado y no filtra por estado si no se pide', async () => {
     h.cap.responder([]);
     await descargar(await admin(), { filtros: { fuente: 'flit2', ciudades: 'Bogotá,Cali' } });
