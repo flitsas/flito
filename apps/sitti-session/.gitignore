@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.tmp
+**/storage_state*.json
+/data/

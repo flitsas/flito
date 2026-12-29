@@ -1954,8 +1954,16 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/derechos\/cargar$/, () => ({ body: DERECHOS_RESULTADO_DEMO })],
       [/\/api\/flito\/derechos\/drive\/archivos$/, () => ({ body: DERECHOS_DRIVE_DEMO })],
       [/\/api\/flito\/derechos\/drive\/registro$/, () => ({ body: DERECHOS_DRIVE_REGISTRO_DEMO })],
+      [/\/api\/flito\/derechos\/drive\/automatico$/, () => ({ body: {
+        activo: false, hora: 9, activadoDesde: null, actualizadoEn: null, actualizadoPor: null, disponible: true,
+      } })],
+      [/\/api\/flito\/derechos\/drive\/lote$/, () => ({ body: {
+        estado: 'sin_lote', total: 0, procesados: 0, fallidos: [], actual: null, motivo: null, codigo: null,
+        iniciadoEn: null, terminadoEn: null,
+      } })],
     ]);
-    await entrarComoAdminDemo(page);
+    // Con `derechos.drive.procesar`: la ficha ilustra Procesar, Reprocesar y «Procesar todo».
+    await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [...FUNCIONES_POR_ROL.admin, 'derechos.drive.procesar'] });
 
     await page.goto('/flito/derechos');
     await expect(page.getByText('FLIT-DEMO-101')).toBeVisible();

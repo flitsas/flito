@@ -305,7 +305,10 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
       // B3: el Excel de la torre del cliente desde la ficha (misma función).
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
+      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
       // exclusiva de `admin`); no se siembra.
+      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
+      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
       // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
       // `accion.envios_config.configurar`, a `admin`); no se siembran.
       // Épica #14712 (0372): `envio_soportes.ajustes.gestionar` nace en el árbol (`accion.envios_config.ajustes`, exclusiva de admin).
@@ -359,10 +362,6 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-informes/flito-informes.routes.ts POST /programaciones',
       'flito-informes/flito-informes.routes.ts PUT /programaciones/:id',
       'flito-informes/flito-informes.routes.ts DELETE /programaciones/:id',
-      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
-      // exclusiva de `admin`); no se siembra.
-      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
-      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
       // Épica #15147 (ADR-0066): las de la conexión de Outlook nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`); no se siembran. + GET /historial (mismo código `ver`).
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /conexion',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /remitentes',

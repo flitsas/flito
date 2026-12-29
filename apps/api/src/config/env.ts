@@ -113,14 +113,24 @@ const envSchema = z.object({
   S3_ACCESS_KEY: z.string().min(3, 'S3_ACCESS_KEY es requerido'),
   S3_SECRET_KEY: z.string().min(8, 'S3_SECRET_KEY es requerido'),
   GOOGLE_DRIVE_KEY_PATH: z.string().optional(),
-  // Barrido diario del Drive de derechos: DESHABILITADO salvo '1' explícito. Puerta positiva a
-  // propósito — gasta OCR de pago, y no debe encenderse por deducir el entorno. Igual que
-  // PRIVACY_RETENTION_CRON_ENABLED.
-  DRIVE_DERECHOS_CRON_ENABLED: z.string().optional().transform((v) => v === '1'),
-  // Hora local de Colombia a la que barre. Configurable para poder probarlo sin esperar al día
-  // siguiente; en producción no hay razón para moverlo de las 9.
-  DRIVE_DERECHOS_CRON_HORA: z.coerce.number().int().min(0).max(23).default(9),
   GOOGLE_DRIVE_FOLDER_ID: z.string().default('1cWFfPFpesQbHS6lLikumbDKYHO88G8DC'),
+  // OneDrive/SharePoint SITTI — pestaña Drive · Medellín de derechos (Épica #15156).
+  // Sustituye GOOGLE_DRIVE_FOLDER_ID en ese flujo. Sesión = cookies en storage_state (ops);
+  // la API solo hace fetch REST v2.0, sin Chromium en el pod.
+  SITTI_BASE_SITE_URL: z.string().url().optional(),
+  SITTI_DRIVE_ID: z.string().min(1).optional(),
+  SITTI_FLIT_FOLDER_ITEM_ID: z.string().min(1).optional(),
+  SITTI_STORAGE_STATE_PATH: z.string().min(1).optional(),
+  // URL que abre el navegador remoto al renovar (p. ej. la carpeta compartida, para cuentas
+  // invitadas sin acceso a la raíz). Sin ella, SITTI_BASE_SITE_URL. https y mismo host que la base.
+  SITTI_LOGIN_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  // Cuántas carpetas mensuales aplanar al listar (más recientes primero). Default 3.
+  SITTI_MESES_LISTADO: z.coerce.number().int().min(1).max(24).default(3),
+  // Sidecar renovación sesión UI (Épica #15156, ADR-0067). Opcionales: sin ellas el Drive
+  // sigue listando; POST …/sesion/iniciar responde 503 genérico. Solo DEV en este incremento.
+  SITTI_SESSION_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  SITTI_SESSION_INTERNAL_TOKEN: z.preprocess(vacioComoAusente, z.string().min(16).optional()),
+  SITTI_SESSION_TICKET_SECRET: z.preprocess(vacioComoAusente, z.string().min(16).optional()),
   // RNDC (Sprint 4 Fase 4.2): clave maestra AES-256-GCM (32 bytes hex = 64 chars).
   // En desarrollo se genera al boot si falta; en producción es obligatoria.
   RNDC_ENC_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'RNDC_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),

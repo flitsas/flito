@@ -157,14 +157,14 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'tramites', fichero: 'flito-lotes/flito-lotes.routes.ts' },
   // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente (exclusiva del Administrador).
   { modulo: 'clients', fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva del Administrador).
+  { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
   // Épica #14712 (ADR-0060): envío de soportes por correo (`exigirFuncion` por ruta, prefijo `envio_soportes.`).
   { modulo: 'envio_soportes', fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts' },
   // Épica #14911 (ADR-0061): ficha «Cliente 360» (`exigirFuncion` por ruta, prefijo `clients.clientes_360.`).
   { modulo: 'clients', fichero: 'flito-clientes-360/flito-clientes-360.routes.ts' },
   // Épica #14911 (ADR-0061, PR b): informes a clientes (`exigirFuncion` por ruta, prefijo `informes.`).
   { modulo: 'informes', fichero: 'flito-informes/flito-informes.routes.ts' },
-  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva del Administrador).
-  { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
   // Épica #15147 (ADR-0066): ingesta de comprobantes desde Outlook (`exigirFuncion` por ruta, prefijo `outlook_ingesta.`).
   { modulo: 'outlook_ingesta', fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts' },
   // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (`exigirFuncion` por ruta, prefijo `drives_secretarias.`).

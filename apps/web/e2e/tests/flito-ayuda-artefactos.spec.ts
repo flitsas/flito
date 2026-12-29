@@ -319,6 +319,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
     // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.6, con el paso 6 del Bug #14908).
     // Épica #14782 PR3: la generación de lotes pasa al módulo «Entregas a FLIT 2» (v4.0).
+    // Épica #14712: sección «Envíos» del detalle (v4.1; 04-detalle regenerada, el índice suma «Envíos»).
     // Épica #14782: un lote cerrado no muestra el texto ni «Copiar para FLIT 2», sino un aviso (v4.2; capturas sin
     // cambio: ninguna muestra el detalle de un lote).
     flito_tramites: { version: '4.2', fecha: '2026-12-11', diagrama: 'camino-a-entregar.svg', capturas: [
@@ -342,7 +343,13 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14712: pestaña «Envío de soportes» con los correos de la compañía (v3.12; capturas sin cambio:
     // la pestaña solo sale con «Ver la configuración de envíos», que el usuario demo de las capturas no tiene).
     // Épica #14911: «Ver Cliente 360» en el ⋮ de la fila (v3.13; capturas sin cambio: el ⋮ queda fuera del encuadre).
-    clients: { version: '3.13', fecha: '2026-12-11', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #15021, bloque 2: «Destino al cerrar la OT» bajo el proveedor de logística (v3.14; capturas sin cambio: la
+    // compañía del cuadro Editar de 02 tiene la logística apagada).
+    // Épica #15021, B4-UI: pestaña «Direcciones de entrega» de la compañía (v3.15; capturas sin cambio: el usuario demo de
+    // las capturas no tiene `logistica.direcciones.ver` y la pestaña no sale en el cuadro Editar de 02).
+    // Épica #15055, B2: proveedor de logística opcional también con la logística apagada (v3.16; cambia la captura 02).
+    // B3: a quién pasan los documentos al cambiar el proveedor (v3.17; sin cambio de capturas).
+    clients: { version: '3.17', fecha: '2026-12-15', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).
