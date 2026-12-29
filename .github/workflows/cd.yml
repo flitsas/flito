@@ -28,7 +28,7 @@ env:
   # (dev/qa/pdn), no por nombre de repo.
   API_IMAGE: ghcr.io/flitsas/flito/api
   WEB_IMAGE: ghcr.io/flitsas/flito/web
-  # Sidecar renovación SITTI (Épica #15156, ADR-0067). Solo se construye/escribe en develop→DEV.
+  # Sidecar renovación SITTI (Épica #15156, ADR-0067). Se construye/escribe en develop→DEV y staging→QA.
   SITTI_SESSION_IMAGE: ghcr.io/flitsas/flito/sitti-session
 
 # runs-on: vars.RUNNER (p. ej. flit-ci) mueve build/deploy a runners propios; sin ella sigue en GitHub.
@@ -233,12 +233,12 @@ jobs:
           cache-from: ${{ vars.RUNNER == '' && 'type=gha,scope=web' || '' }}
           cache-to: ${{ vars.RUNNER == '' && 'type=gha,mode=max,scope=web' || '' }}
 
-  # Sidecar flito-sitti-session (Épica #15156): solo develop→DEV. En staging/release el job
-  # se salta (no hay manifests en flito-qa/pdn todavía).
+  # Sidecar flito-sitti-session (Épica #15156): develop→DEV y staging→QA. En release el job
+  # se salta (no hay manifests en flito-pdn todavía).
   build-sitti-session:
     name: Build & push sitti-session image
     needs: setup
-    if: needs.setup.outputs.env_name == 'dev'
+    if: needs.setup.outputs.env_name == 'dev' || needs.setup.outputs.env_name == 'qa'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     outputs:
@@ -352,7 +352,7 @@ jobs:
           set_digest "${{ env.API_IMAGE }}" "$API_DIGEST"
           set_digest "${{ env.WEB_IMAGE }}" "$WEB_DIGEST"
           COMMIT_EXTRA=()
-          if [ "$NS" = "flito-dev" ] && [ -n "${SITTI_DIGEST:-}" ]; then
+          if { [ "$NS" = "flito-dev" ] || [ "$NS" = "flito-qa" ]; } && [ -n "${SITTI_DIGEST:-}" ]; then
             [[ "$SITTI_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::SITTI_DIGEST invalido: '${SITTI_DIGEST}'"; exit 1; }
             upsert_digest "${{ env.SITTI_SESSION_IMAGE }}" "$SITTI_DIGEST"
             COMMIT_EXTRA+=(-m "sitti-session ${SITTI_DIGEST}")
