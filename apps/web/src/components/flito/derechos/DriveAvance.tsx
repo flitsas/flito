@@ -60,7 +60,7 @@ export default function DriveAvance({ lote, deteniendo, onDetener, onDescartar, 
           <div className="flex flex-wrap items-center gap-3">
             {f > 0 && (
               <GradientButton variant="ghost" size="sm" aria-expanded={verErrores} onClick={() => setVerErrores((v) => !v)}>
-                {verErrores ? 'Ocultar los errores' : `Ver los ${f} con error`}
+                {verErrores ? 'Ocultar los errores' : f === 1 ? 'Ver el error' : `Ver los ${f} con error`}
               </GradientButton>
             )}
             <GradientButton variant="alerta" size="sm" disabled={deteniendo} onClick={onDetener}>
@@ -76,7 +76,7 @@ export default function DriveAvance({ lote, deteniendo, onDetener, onDescartar, 
   if (lote.estado === 'terminado') {
     const titulo = total === 0
       ? 'No había consolidados pendientes.'
-      : f === 0 ? `Proceso terminado: ${ok} procesados.` : `Proceso terminado: ${ok} procesados, ${f} con error.`;
+      : `Proceso terminado: ${ok} ${ok === 1 ? 'procesado' : 'procesados'}${f === 0 ? '' : `, ${f} con error`}.`;
     return (
       <InlineAlert tono={total === 0 ? 'info' : f === 0 ? 'ok' : 'warn'} titulo={titulo}>
         {f > 0 && <Fallidos lista={lote.fallidos} />}
@@ -90,7 +90,7 @@ export default function DriveAvance({ lote, deteniendo, onDetener, onDescartar, 
   return (
     <InlineAlert tono={porUsuario ? 'warn' : 'danger'} titulo={porUsuario ? 'Proceso detenido.' : `Proceso detenido: ${lote.motivo ?? 'error desconocido'}`}>
       <p className="m-0 mt-1">
-        Van {hechos} de {total} ({f} con error). Faltan {faltan}.{deSesion && ' Renueva el acceso y luego continúa.'}
+        {hechos === 1 ? 'Va' : 'Van'} {hechos} de {total} ({f} con error). {faltan === 1 ? 'Falta' : 'Faltan'} {faltan}.{deSesion && ' Renueva el acceso y luego continúa.'}
       </p>
       {f > 0 && <Fallidos lista={lote.fallidos} />}
       <div className="mt-2 flex flex-wrap items-center gap-2">
