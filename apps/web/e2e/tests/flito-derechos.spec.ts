@@ -29,6 +29,20 @@ const DERECHOS = [
 // La bandeja es de los tres conceptos (HU #10982): un recibo de SOAT sin placa legible también se
 // archiva, y es el caso en el que más caro sale perder el archivo.
 
+const AUTOMATICO = {
+  activo: false, hora: 9, activadoDesde: null, actualizadoEn: '2026-12-20T13:15:00Z',
+  actualizadoPor: 'Operador Demo', disponible: true,
+};
+const SIN_LOTE = {
+  estado: 'sin_lote', total: 0, procesados: 0, fallidos: [] as object[], actual: null as string | null,
+  motivo: null as string | null, codigo: null as string | null, iniciadoEn: null as string | null, terminadoEn: null as string | null,
+};
+const EN_CURSO = {
+  ...SIN_LOTE, estado: 'en_curso', total: 10, procesados: 3, actual: 'FLIT 18-07-2026.pdf',
+  fallidos: [{ archivo: 'FLIT 03-07-2026.pdf', detalle: 'El PDF está dañado.' }], iniciadoEn: '2026-12-29T14:00:00Z',
+};
+const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
 async function mockListas(page: import('@playwright/test').Page) {
   await page.route(/\/api\/flito\/derechos\/facetas/, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
@@ -36,6 +50,9 @@ async function mockListas(page: import('@playwright/test').Page) {
   }));
   await page.route(/\/api\/flito\/derechos\?/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: DERECHOS, total: DERECHOS.length, page: 1, pageSize: 50 }) }));
+  // La pestaña del Drive consulta ambos al montar; sin estos, el catch-all responde `[]`.
+  await page.route(/\/api\/flito\/derechos\/drive\/automatico/, (route) => route.fulfill(json(AUTOMATICO)));
+  await page.route(/\/api\/flito\/derechos\/drive\/lote$/, (route) => route.fulfill(json(SIN_LOTE)));
 }
 
 test.describe('FLITO — Derechos de tránsito', () => {
@@ -207,6 +224,8 @@ const ARCHIVOS_DRIVE = [
   { fileId: 'f2', nombre: 'FLIT 17-07-2026.pdf', tamanoBytes: 900_000, modificadoEn: '2026-07-17T10:00:00Z', modificadoPor: 'carteraitsmedellin', omitidoEn: null, procesadoEn: '2026-07-17T18:00:00Z' },
 ];
 
+const CON_PROCESAR = { ...OPERACIONES_USER, funciones: [...funcionesDe(OPERACIONES_USER), 'derechos.drive.procesar'] };
+
 async function mockDrive(page: import('@playwright/test').Page) {
   await mockListas(page);
   await page.route(/\/api\/flito\/derechos\/drive\/archivos/, (route) =>
@@ -222,7 +241,7 @@ async function mockDrive(page: import('@playwright/test').Page) {
 
 test.describe('FLITO — Derechos · Drive de la secretaría', () => {
   test('lista los consolidados y distingue el ya procesado', async ({ page }) => {
-    await loginAs(page, OPERACIONES_USER);
+    await loginAs(page, CON_PROCESAR);
     await mockDrive(page);
 
     await page.goto('/flito/derechos');
@@ -263,7 +282,7 @@ test.describe('FLITO — Derechos · Drive de la secretaría', () => {
   });
 
   test('procesar el día asocia y muestra el resultado por canasta', async ({ page }) => {
-    await loginAs(page, OPERACIONES_USER);
+    await loginAs(page, CON_PROCESAR);
     await mockDrive(page);
     let pedido = '';
     await page.route(/\/api\/flito\/derechos\/drive\/procesar/, (route) => {
@@ -301,6 +320,188 @@ test.describe('FLITO — Derechos · Drive de la secretaría', () => {
     // La otra pestaña sigue funcionando: un Drive caído no puede tumbar el listado de registrados.
     await page.getByRole('tab', { name: /Registrados/ }).click();
     await expect(page.getByRole('cell', { name: 'QTP701' })).toBeVisible();
+  });
+});
+
+test.describe('FLITO — Derechos · automático y «Procesar todo»', () => {
+  type Pagina = import('@playwright/test').Page;
+  const DRIVE = /\/api\/flito\/derechos\/drive/.source;
+  const ruta = (sufijo: string) => new RegExp(DRIVE + sufijo);
+
+  async function abrirDrive(page: Pagina) {
+    await page.goto('/flito/derechos');
+    await page.getByRole('tab', { name: /Drive · Medellín/ }).click();
+  }
+  const interruptor = (page: Pagina) => page.getByRole('switch', { name: 'Procesamiento automático diario' });
+  const procesarTodo = (page: Pagina) => page.getByRole('button', { name: 'Procesar todo' });
+
+  test('enciende y cambia la hora guardando en el servidor', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    let actual = { ...AUTOMATICO };
+    const pedidos: unknown[] = [];
+    await page.route(ruta('/automatico'), (route) => {
+      if (route.request().method() === 'PUT') {
+        const cuerpo = route.request().postDataJSON() as { activo: boolean; hora: number };
+        pedidos.push(cuerpo);
+        actual = { ...actual, ...cuerpo };
+      }
+      return route.fulfill(json(actual));
+    });
+    await abrirDrive(page);
+
+    await expect(interruptor(page)).toHaveAttribute('aria-checked', 'false');
+    await interruptor(page).click();
+    await expect(interruptor(page)).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText('no se procesan solos')).toBeVisible();
+    await page.getByLabel('Hora diaria (Colombia)').selectOption('18');
+    await expect(page.getByText(/Próxima corrida: (hoy|mañana) a las 6:00 p\. m\./)).toBeVisible();
+    expect(pedidos).toEqual([{ activo: true, hora: 9 }, { activo: true, hora: 18 }]);
+  });
+
+  test('si falla al guardar, el interruptor conserva el valor anterior', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    await page.route(ruta('/automatico'), (route) =>
+      route.fulfill(route.request().method() === 'PUT' ? json({ error: 'x' }, 500) : json(AUTOMATICO)));
+    await abrirDrive(page);
+
+    await interruptor(page).click();
+    await expect(page.getByText('No se pudo guardar el cambio. Inténtalo de nuevo.')).toBeVisible();
+    await expect(interruptor(page)).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('si no se puede consultar no inventa el estado y deja reintentar', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    let falla = true;
+    await page.route(ruta('/automatico'), (route) => route.fulfill(falla ? json({ error: 'x' }, 500) : json(AUTOMATICO)));
+    await abrirDrive(page);
+
+    await expect(page.getByText('No pudimos consultar el automático.')).toBeVisible();
+    await expect(interruptor(page)).toHaveCount(0);
+    falla = false;
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(interruptor(page)).toBeVisible();
+  });
+
+  test('sin permiso de procesar solo se lee: sin interruptor, sin botones y sin avance', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockDrive(page);
+    await page.route(ruta('/automatico'), (route) => route.fulfill(json({ ...AUTOMATICO, activo: true })));
+    await abrirDrive(page);
+
+    await expect(page.getByText('Todos los días a las 9:00 a. m. (hora Colombia)')).toBeVisible();
+    await expect(page.getByText('1 pendiente de 2 consolidados')).toBeVisible();
+    await expect(interruptor(page)).toHaveCount(0);
+    await expect(procesarTodo(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Re)?[Pp]rocesar$/ })).toHaveCount(0);
+  });
+
+  test('procesar desde una fecha: cuenta, confirma, muestra el avance y detiene', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    let lote: object = SIN_LOTE;
+    let inicio: unknown;
+    await page.route(ruta('/lote$'), (route) => {
+      if (route.request().method() === 'POST') {
+        inicio = route.request().postDataJSON();
+        lote = EN_CURSO;
+        return route.fulfill(json(lote, 202));
+      }
+      return route.fulfill(json(lote));
+    });
+    await page.route(ruta('/lote/previa'), (route) =>
+      route.fulfill(json({ total: route.request().url().includes('desde=2026-07-01') ? 1 : 8 })));
+    await page.route(ruta('/lote/detener'), (route) => {
+      lote = { ...EN_CURSO, estado: 'detenido', motivo: 'Detenido por el usuario', codigo: 'DetenidoPorUsuario', actual: null, terminadoEn: '2026-12-29T14:05:00Z' };
+      return route.fulfill(json(lote));
+    });
+    await abrirDrive(page);
+
+    await procesarTodo(page).click();
+    const modal = page.getByRole('dialog', { name: 'Procesar todo' });
+    await expect(modal.getByRole('button', { name: 'Procesar 8 archivos' })).toBeEnabled();
+    // La confirmación no habla de IA ni de costo (decisión al aprobar la maqueta).
+    await expect(modal).not.toContainText(/IA|costo/);
+    await modal.getByRole('radio', { name: 'Desde una fecha' }).check();
+    await expect(modal.getByText('Elige una fecha para ver cuántos archivos son.')).toBeVisible();
+    await modal.getByLabel('Consolidados desde').fill('2026-07-01');
+    await modal.getByRole('button', { name: 'Procesar 1 archivo' }).click();
+    expect(inicio).toEqual({ desde: '2026-07-01' });
+
+    await expect(page.getByRole('progressbar', { name: 'Avance del proceso' })).toHaveAttribute('aria-valuetext', '4 de 10 archivos, 1 con error');
+    await expect(procesarTodo(page)).toBeDisabled();
+    await page.getByRole('button', { name: 'Ver los 1 con error' }).click();
+    await expect(page.getByText('FLIT 03-07-2026.pdf: El PDF está dañado.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Detener' }).click();
+    await expect(page.getByText('Proceso detenido.')).toBeVisible();
+    await expect(page.getByText('Van 4 de 10 (1 con error). Faltan 6.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Renovar acceso' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Continuar con 6' })).toBeVisible();
+    await page.getByRole('button', { name: 'Descartar aviso' }).click();
+    await expect(page.getByText('Proceso detenido.')).toHaveCount(0);
+    await expect(procesarTodo(page)).toBeFocused();
+  });
+
+  test('un lote detenido por sesión caducada ofrece renovar y continuar', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    await page.route(ruta('/lote$'), (route) => route.fulfill(json({
+      ...EN_CURSO, estado: 'detenido', motivo: 'La sesión de OneDrive SITTI caducó.', codigo: 'SessionExpiredError',
+      actual: null, terminadoEn: '2026-12-29T14:05:00Z',
+    })));
+    await page.route(ruta('/lote/previa'), (route) => route.fulfill(json({ total: 6 })));
+    await abrirDrive(page);
+
+    await expect(page.getByText('Proceso detenido: La sesión de OneDrive SITTI caducó.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Renovar acceso' })).toBeVisible();
+    await page.getByRole('button', { name: 'Continuar con 6' }).click();
+    await expect(page.getByRole('dialog', { name: 'Procesar todo' }).getByRole('button', { name: 'Procesar 6 archivos' })).toBeVisible();
+  });
+
+  test('el avance se consulta solo hasta que termina', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    let consultas = 0;
+    await page.route(ruta('/lote$'), (route) => {
+      consultas += 1;
+      return route.fulfill(json(consultas < 3 ? EN_CURSO
+        : { ...EN_CURSO, estado: 'terminado', procesados: 10, fallidos: [], actual: null, terminadoEn: '2026-12-29T14:05:00Z' }));
+    });
+    await abrirDrive(page);
+
+    await expect(page.getByText('Procesando todo')).toBeVisible();
+    await expect(page.getByText('Proceso terminado: 10 procesados.')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('cero pendientes desde la fecha, y 409 al iniciar muestra el avance', async ({ page }) => {
+    await loginAs(page, CON_PROCESAR);
+    await mockDrive(page);
+    let ocupado = false;
+    await page.route(ruta('/lote$'), (route) => {
+      if (route.request().method() === 'POST') {
+        ocupado = true;
+        return route.fulfill(json({ error: 'Ya hay un «Procesar todo» en curso' }, 409));
+      }
+      return route.fulfill(json(ocupado ? EN_CURSO : SIN_LOTE));
+    });
+    await page.route(ruta('/lote/previa'), (route) =>
+      route.fulfill(json({ total: route.request().url().includes('desde=') ? 0 : 1 })));
+    await abrirDrive(page);
+
+    await procesarTodo(page).click();
+    const modal = page.getByRole('dialog', { name: 'Procesar todo' });
+    await modal.getByRole('radio', { name: 'Desde una fecha' }).check();
+    await modal.getByLabel('Consolidados desde').fill('2026-12-01');
+    await expect(modal.getByText('No hay pendientes desde esa fecha. Elige una anterior.')).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Procesar', exact: true })).toBeDisabled();
+    await modal.getByRole('radio', { name: 'Todos los pendientes' }).check();
+    await modal.getByRole('button', { name: 'Procesar 1 archivo' }).click();
+
+    await expect(modal).toHaveCount(0);
+    await expect(page.getByText('Procesando todo')).toBeVisible();
   });
 });
 
