@@ -14,6 +14,18 @@ async function launchChromium(options) {
   return chromium.launch(options);
 }
 
+/**
+ * Entorno del navegador, por lista explícita: el operador lo maneja por noVNC, así que no hereda
+ * `SITTI_SESSION_INTERNAL_TOKEN` ni ningún otro secreto del proceso Node.
+ */
+const BROWSER_ENV_KEYS = ['PATH', 'HOME', 'DISPLAY', 'LANG', 'LANGUAGE', 'LC_ALL', 'TZ', 'XDG_RUNTIME_DIR'];
+
+export function browserEnv(source = process.env) {
+  return Object.fromEntries(
+    BROWSER_ENV_KEYS.filter((k) => source[k] !== undefined).map((k) => [k, source[k]]),
+  );
+}
+
 /** @typedef {'starting'|'awaiting_login'|'succeeded'|'failed'|'cancelled'} JobStatus */
 
 /**
@@ -112,7 +124,9 @@ export function createJobManager(opts) {
     log.info({ jobId: job.id }, 'captura SITTI: abriendo Chromium');
     const browser = await launch({
       headless: false,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      // Sin gestor de ventanas en la imagen: el tamaño es el de la pantalla virtual.
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--window-position=0,0', '--window-size=1280,800'],
+      env: browserEnv(),
     });
     job.browser = browser;
     try {

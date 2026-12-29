@@ -13,6 +13,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "playwright": "1.49.1"
+    "playwright": "1.55.1"
   }
 }
