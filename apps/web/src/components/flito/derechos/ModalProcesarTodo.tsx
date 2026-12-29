@@ -82,7 +82,7 @@ export default function ModalProcesarTodo({ desdeInicial = '', onClose, onInicia
       )}
       <div className="mt-4" aria-live="polite">
         {mensaje && <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">{mensaje}</p>}
-        {n !== null && n > 0 && <InlineAlert tono="warn" titulo={`Se van a procesar ${archivosTexto(n)}.`} vivo={false} />}
+        {n !== null && n > 0 && <InlineAlert tono="warn" titulo={`Se ${n === 1 ? 'va' : 'van'} a procesar ${archivosTexto(n)}.`} vivo={false} />}
       </div>
       {errorConteo && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">

@@ -444,12 +444,13 @@ test.describe('FLITO — Derechos · automático y «Procesar todo»', () => {
     await modal.getByRole('radio', { name: 'Desde una fecha' }).check();
     await expect(modal.getByText('Elige una fecha para ver cuántos archivos son.')).toBeVisible();
     await modal.getByLabel('Consolidados desde').fill('2026-07-01');
+    await expect(modal.getByText('Se va a procesar 1 archivo.')).toBeVisible();
     await modal.getByRole('button', { name: 'Procesar 1 archivo' }).click();
     expect(inicio).toEqual({ desde: '2026-07-01' });
 
     await expect(page.getByRole('progressbar', { name: 'Avance del proceso' })).toHaveAttribute('aria-valuetext', '4 de 10 archivos, 1 con error');
     await expect(procesarTodo(page)).toBeDisabled();
-    await page.getByRole('button', { name: 'Ver los 1 con error' }).click();
+    await page.getByRole('button', { name: 'Ver el error' }).click();
     await expect(page.getByText('FLIT 03-07-2026.pdf: El PDF está dañado.')).toBeVisible();
 
     await page.getByRole('button', { name: 'Detener' }).click();
