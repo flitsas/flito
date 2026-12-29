@@ -215,9 +215,8 @@ export const clients = pgTable('clients', {
   // Misma línea: techo de max-lines del archivo.
   documentBranchIdx: index('idx_clients_document_branch').on(t.document, t.branchOffice), documentBranchVivoUq: uniqueIndex('uq_clients_document_branch_vivo').on(sql`upper(btrim(${t.document}))`, t.branchOffice).where(sql`deleted_at IS NULL AND document IS NOT NULL AND btrim(document) <> ''`),
   proveedorSoatSinTramiteIdx: index('idx_clients_flito_proveedor_soat_sin_tramite').on(t.flitoProveedorSoatSinTramiteId), proveedorLogisticaIdx: index('idx_clients_flito_proveedor_logistica').on(t.flitoProveedorLogisticaId), // HU #13971 (0264) / #14104 (0275)
-  // Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
-  logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
-  correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), // Épica #14712 (0345)
+  // Épica #14712 (0345) / Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
+  correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
 }));
 
 export const systemLocks = pgTable('system_locks', {

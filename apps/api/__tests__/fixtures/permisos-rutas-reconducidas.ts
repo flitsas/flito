@@ -234,6 +234,17 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/archivos', codigo: 'derechos.drive.listar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/registro', codigo: 'derechos.drive.ver_registro' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/procesar', codigo: 'derechos.drive.procesar' },
+  // Épica #15156: renovar sesión SITTI; reutiliza `derechos.drive.procesar` (AC6).
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/iniciar', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/estado', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/cancelar', codigo: 'derechos.drive.procesar' },
+  // Épica #15156: corrida automática y «Procesar todo».
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/automatico', codigo: 'derechos.drive.listar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'PUT', ruta: '/drive/automatico', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/lote/previa', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/lote', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/lote', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/lote/detener', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/candidatos/:placa', codigo: 'derechos.candidatos.ver' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/soporte/:id', codigo: 'derechos.soporte.descargar' },
   // flito-tramites/flito-tramites.routes.ts
@@ -979,6 +990,9 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/enlace/regenerar', codigo: 'clients.torre_cliente.gestionar' },
   // B3 (decisión de David 2026-12-09): el Administrador descarga el Excel de la torre del cliente desde la ficha.
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/exportar', codigo: 'clients.torre_cliente.gestionar' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
   // Épica #14712: envío automático de soportes por correo; las cuatro nacen en el árbol (0346, `accion.envios.*` y
   // `accion.envios_config.configurar`, a `admin`).
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/probar', codigo: 'envio_soportes.config.probar' },
@@ -1029,9 +1043,6 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones', codigo: 'informes.programaciones.gestionar' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
-  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
-  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
-  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
   // Épica #15147 (ADR-0066): conexión de Outlook y remitentes; nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`).
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/conexion', codigo: 'outlook_ingesta.conexion.ver' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/remitentes', codigo: 'outlook_ingesta.conexion.ver' },

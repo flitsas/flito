@@ -81,6 +81,11 @@ export const FUERA_DE_ALCANCE: Readonly<Record<string, string>> = {
   'flito_sync_flit2_acceso.secret_cipher': `${CREDENCIAL} (FLIT2_ENC_KEY)`,
   'flito_sync_flit2_acceso.secret_iv': `${CREDENCIAL} (FLIT2_ENC_KEY)`,
   'flito_sync_flit2_acceso.secret_auth_tag': `${CREDENCIAL} (FLIT2_ENC_KEY)`,
+  // Épica #14682 (ADR-0058): el token del enlace público de la torre por cliente. Secreto de acceso, no dato del titular;
+  // `encryptSecret` con la llave de `rndc_credenciales`. `token_hash` (SHA-256 del lookup) y `aad_nonce` no son cifrado.
+  'flito_torre_cliente_enlaces.token_cipher': `${CREDENCIAL} (RNDC_ENC_KEY)`,
+  'flito_torre_cliente_enlaces.token_iv': `${CREDENCIAL} (RNDC_ENC_KEY)`,
+  'flito_torre_cliente_enlaces.token_auth_tag': `${CREDENCIAL} (RNDC_ENC_KEY)`,
   // Épica #14706 (ADR-0059 D2): secreto TOTP (vigente y pendiente de confirmar). Credencial de acceso del propio
   // usuario, no dato del titular; llave dedicada `MFA_ENC_KEY` (`modules/auth/mfa/mfa-cifrado.ts`).
   'user_mfa.secreto_cipher': 'Credencial de acceso (segundo factor), no PII (MFA_ENC_KEY)',
@@ -94,11 +99,6 @@ export const FUERA_DE_ALCANCE: Readonly<Record<string, string>> = {
   'flito_outlook_conexiones.refresh_tag': 'Credencial de acceso (token de Outlook), no PII (OUTLOOK_ENC_KEY)',
   'flito_drive_conexiones.credenciales_cifradas': 'Credencial de acceso (secreto propio de una secretaría en Drive), no PII (DRIVES_ENC_KEY)',
   'user_mfa_codigos_respaldo.codigo_hash': 'HMAC de un código de respaldo con llave derivada de MFA_ENC_KEY, no cifrado',
-  // Épica #14682 (ADR-0058): el token del enlace público de la torre por cliente. Secreto de acceso, no dato del titular;
-  // `encryptSecret` con la llave de `rndc_credenciales`. `token_hash` (SHA-256 del lookup) y `aad_nonce` no son cifrado.
-  'flito_torre_cliente_enlaces.token_cipher': `${CREDENCIAL} (RNDC_ENC_KEY)`,
-  'flito_torre_cliente_enlaces.token_iv': `${CREDENCIAL} (RNDC_ENC_KEY)`,
-  'flito_torre_cliente_enlaces.token_auth_tag': `${CREDENCIAL} (RNDC_ENC_KEY)`,
   'driver_profile.cedula_hash': 'HMAC con PII_HMAC_KEY, no cifrado. No se rota (ADR-0034 D7)',
   'pesv_comite_actas.hash_sha256': FIRMA,
   'pesv_comite_actas.pkcs7_signature': FIRMA,

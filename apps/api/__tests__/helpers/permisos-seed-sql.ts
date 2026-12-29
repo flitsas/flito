@@ -105,7 +105,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0342_flito_torre_cliente_enlaces.sql', // Épica #14682 (ADR-0058): «Enlace de la torre de control del cliente», exclusiva de `admin` (molde de la 0261)
   '0343_permisos_descarte_masivo.sql', // Bug #14921: «Descarte masivo» de SOAT e impuestos viejos, exclusiva de `admin` (bajo la página Procesos automáticos; molde de la 0342)
   '0346_permisos_envio_soportes.sql', // Épica #14712 (ADR-0060): «Envío de soportes» y «Configuración de envíos» bajo Operaciones; reparto solo a `admin` (molde de la 0321)
-  '0348_permisos_envio_soportes_registro.sql', // Épica #14712 (bloques 3–5): «Ver el registro de envíos», «Reenviar soportes» y «Ver la configuración de envíos», solo a `admin`
+  '0348_permisos_envio_soportes_registro.sql', // Épica #14712 (bloques 3–5): «Ver el registro de envíos», «Reenviar soportes» y «Ver la configuración de envíos», solo a `admin` (tramo `registro`, forma de la 0310)
   '0350_permisos_perfil_mfa_gestionar.sql', // Épica #14706 (addendum ADR-0059, revoca D7): «Gestionar mi MFA» bajo Perfil, copia viva desde `pagina.perfil` (molde de la 0340)
   '0351_permisos_clientes_360.sql', // Épica #14911 (ADR-0061): «Cliente 360» bajo Operaciones (ver + ver detalle); reparto solo a `admin` (molde de la 0346)
   '0354_permisos_informes.sql', // Épica #14911 (ADR-0061, PR b): «Informes» y «Modelos de informe» bajo Operaciones; reparto solo a `admin` (molde de la 0351)
