@@ -85,6 +85,8 @@ beforeEach(() => {
 });
 
 const GENERICO = { error: 'Credenciales inválidas' };
+/** Mismos parámetros que `argon2.hash` por defecto: si difieren, el tiempo vuelve a delatar. */
+const HASH_REAL = /^\$argon2id\$v=19\$m=65536,t=3,p=4\$/;
 
 describe('POST /api/auth/login — usuario o correo (Bug #15273)', () => {
   it('entra con el correo, sin distinguir mayúsculas ni espacios sobrantes; solo entre cuentas habilitadas', async () => {
@@ -107,7 +109,27 @@ describe('POST /api/auth/login — usuario o correo (Bug #15273)', () => {
     const r = await login('dup@flit.test', 'buena');
     expect(r.status).toBe(401);
     expect(r.body).toEqual(GENERICO);
-    expect(argonVerifyMock).not.toHaveBeenCalled();
+    // Se verifica contra el hash ficticio, nunca contra el de una de las dos cuentas.
+    expect(argonVerifyMock).toHaveBeenCalledTimes(1);
+    expect(argonVerifyMock.mock.calls[0][0]).toMatch(HASH_REAL);
+  });
+
+  it.each([
+    ['usuario inexistente', 'fantasma_1', []],
+    ['correo inexistente', 'fantasma@flit.test', []],
+    ['cuenta inactiva', 'apagada_1', [{ id: 11, username: 'apagada_1', email: null, active: false }]],
+  ])('sin cuenta habilitada (%s) argon2 también se verifica y responde el mismo 401', async (_caso, identificador, filas) => {
+    cuentas = filas;
+    const r = await login(identificador, 'buena');
+    expect(r.status).toBe(401);
+    expect(r.body).toEqual(GENERICO);
+    expect(argonVerifyMock).toHaveBeenCalledTimes(1);
+    expect(argonVerifyMock).toHaveBeenCalledWith(expect.stringMatching(HASH_REAL), 'buena');
+  });
+
+  it('identificador de más de 150 caracteres → 400 sin consultar', async () => {
+    expect((await login('a'.repeat(151))).status).toBe(400);
+    expect(selectMock).not.toHaveBeenCalled();
   });
 
   it('una cuenta inactiva no vuelve ambiguo el correo', async () => {

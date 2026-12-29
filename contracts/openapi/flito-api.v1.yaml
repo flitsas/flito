@@ -542,7 +542,7 @@ paths:
       tags:
         - auth
       summary: POST /api/auth/login
-      description: "Épica #14706 (ADR-0059): el login responde ramificado. Sin MFA y con correo válido → `estado: 'sesion'` (lo de siempre, más el discriminante). Con MFA activo o exigido, o sin correo válido → `estado: 'desafio'` SIN token de sesión; los pasos van por `/api/auth/desafio/*`. Con MFA activo o exigido la contraseña correcta NO limpia el lockout (D4): se limpia solo al emitir la sesión. Fuente: apps/api/src/modules/auth/auth.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      description: "Épica #14706 (ADR-0059): el login responde ramificado. Sin MFA y con correo válido → `estado: 'sesion'` (lo de siempre, más el discriminante). Con MFA activo o exigido, o sin correo válido → `estado: 'desafio'` SIN token de sesión; los pasos van por `/api/auth/desafio/*`. Con MFA activo o exigido la contraseña correcta NO limpia el lockout (D4): se limpia solo al emitir la sesión. Bug #15273: `username` es el nombre de usuario o el correo; el lockout se lleva por la cuenta resuelta. Fuente: apps/api/src/modules/auth/auth.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
       security: []
       requestBody:
         content:
@@ -553,6 +553,7 @@ paths:
                 username:
                   type: string
                   minLength: 1
+                  maxLength: 150
                 password:
                   type: string
                   minLength: 1

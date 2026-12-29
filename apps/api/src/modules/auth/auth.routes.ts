@@ -18,8 +18,12 @@ import mfaRoutes from './auth-mfa.routes.js';
 
 const router = Router();
 
+// Hash argon2id de un valor aleatorio descartado, con los parámetros por defecto de `argon2.hash` (los de las
+// contraseñas reales). Sin cuenta habilitada se verifica contra él para que el tiempo de respuesta no diga si existe.
+const HASH_FICTICIO = '$argon2id$v=19$m=65536,t=3,p=4$YPD1+CZRHyueMkp8iUzVQA$9/HcKPs10nMzPAYh31ofP/RqMVOkSy9BQ37owDIZBSE';
+
 const loginSchema = z.object({
-  username: z.string().min(1),
+  username: z.string().min(1).max(150),
   password: z.string().min(1),
 });
 
@@ -51,6 +55,7 @@ router.post('/login', async (req: Request, res: Response) => {
   }
 
   if (!user || !user.active || user.deletedAt) {
+    await argon2.verify(HASH_FICTICIO, password);
     await audit(req, { action: 'login_failed', resource: 'auth', detail: `Username: ${username.slice(0, 3)}*** - no encontrado, inactivo o de baja` });
     await registerFailed(claveLockout);
     res.status(401).json({ error: 'Credenciales inválidas' });
