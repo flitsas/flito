@@ -7,7 +7,7 @@
 import os from 'os';
 import { sittiDriveConfigured } from '../../services/sittiDrive.js';
 import { loggerFor } from '../../shared/logger.js';
-import { barrerDrive, reclamarCorrida } from './flito-derechos-drive.automatico.service.js';
+import { ahoraEnBogota, barrerDrive, reclamarCorrida } from './flito-derechos-drive.automatico.service.js';
 import { errorSinPii } from './flito-derechos-drive.log.js';
 
 const log = loggerFor('flito-derechos-drive-cron');
@@ -15,9 +15,6 @@ const HOST_ID = `${os.hostname()}-${process.pid}`;
 
 /** Cada cuánto se mira el interruptor. La corrida es UNA vez al día; esto solo decide cuándo. */
 const LATIDO_MS = 60_000;
-
-/** Zona del negocio. Se resuelve con Intl y no con la del contenedor, que en Docker es UTC. */
-const ZONA = 'America/Bogota';
 
 /**
  * Quién ejecuta el barrido. No hay usuario humano detrás, así que se firma como el sistema: los
@@ -27,15 +24,6 @@ const ZONA = 'America/Bogota';
 const CTX_CRON = { userId: null as unknown as number, username: 'cron:drive-derechos', role: 'admin' };
 
 let timer: NodeJS.Timeout | null = null;
-
-/** Fecha y hora en Bogotá, sin depender de la zona del proceso. */
-function ahoraEnBogota(): { dia: string; hora: number } {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date());
-  const v = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
-  return { dia: `${v('year')}-${v('month')}-${v('day')}`, hora: Number(v('hour')) };
-}
 
 export async function latido(): Promise<void> {
   const { dia, hora } = ahoraEnBogota();

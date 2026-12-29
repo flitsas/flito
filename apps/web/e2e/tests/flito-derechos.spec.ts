@@ -31,7 +31,7 @@ const DERECHOS = [
 
 const AUTOMATICO = {
   activo: false, hora: 9, activadoDesde: null, actualizadoEn: '2026-12-20T13:15:00Z',
-  actualizadoPor: 'Operador Demo', disponible: true,
+  actualizadoPor: 'Operador Demo', corridaHoy: false, disponible: true,
 };
 const SIN_LOTE = {
   estado: 'sin_lote', total: 0, procesados: 0, fallidos: [] as object[], actual: null as string | null,
@@ -358,6 +358,23 @@ test.describe('FLITO — Derechos · automático y «Procesar todo»', () => {
     await expect(page.getByText(/Próxima corrida: (hoy|mañana) a las 6:00 p\. m\./)).toBeVisible();
     expect(pedidos).toEqual([{ activo: true, hora: 9 }, { activo: true, hora: 18 }]);
   });
+
+  // Reloj fijo a las 10:30 en Colombia.
+  for (const { caso, hora, corridaHoy, dia } of [
+    { caso: 'ya corrió hoy y la hora es posterior', hora: 18, corridaHoy: true, dia: 'mañana' },
+    { caso: 'la hora es la actual y no ha corrido', hora: 10, corridaHoy: false, dia: 'hoy' },
+    { caso: 'la hora ya pasó', hora: 9, corridaHoy: false, dia: 'mañana' },
+  ]) {
+    test(`próxima corrida: ${caso} → ${dia}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-12-29T15:30:00Z'));
+      await loginAs(page, CON_PROCESAR);
+      await mockDrive(page);
+      await page.route(ruta('/automatico'), (route) => route.fulfill(json({ ...AUTOMATICO, activo: true, hora, corridaHoy })));
+      await abrirDrive(page);
+
+      await expect(page.getByText(new RegExp(`Próxima corrida: ${dia} a las`))).toBeVisible();
+    });
+  }
 
   test('si falla al guardar, el interruptor conserva el valor anterior', async ({ page }) => {
     await loginAs(page, CON_PROCESAR);

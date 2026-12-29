@@ -72,7 +72,7 @@ export default function DriveAutomatico({ puedeCambiar }: { puedeCambiar: boolea
           {titulo}
           <p id="estado-drive-automatico" className="m-0 mt-1 text-sm text-[color:var(--color-text-secondary)]">
             {activo
-              ? <><strong>Encendido.</strong> Próxima corrida: {diaProximaCorrida(hora)} a las {etiquetaHora(hora)}</>
+              ? <><strong>Encendido.</strong> Próxima corrida: {diaProximaCorrida(hora, estado.corridaHoy)} a las {etiquetaHora(hora)}</>
               : <><strong>Apagado.</strong> Nada se procesa solo.</>}
           </p>
           {estado.actualizadoEn && (

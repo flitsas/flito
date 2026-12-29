@@ -41,12 +41,26 @@ async function agotados(fileIds: string[], desde: Date): Promise<Set<string>> {
   return new Set([...fallos].filter(([, n]) => n >= MAX_FALLOS_CORRIDA).map(([id]) => id));
 }
 
+/** Zona del negocio. Se resuelve con Intl y no con la del contenedor, que en Docker es UTC. */
+const ZONA = 'America/Bogota';
+
+/** Fecha y hora en Bogotá, sin depender de la zona del proceso. */
+export function ahoraEnBogota(): { dia: string; hora: number } {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const v = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
+  return { dia: `${v('year')}-${v('month')}-${v('day')}`, hora: Number(v('hour')) };
+}
+
 export interface EstadoAutomatico {
   activo: boolean;
   hora: number;
   activadoDesde: string | null;
   actualizadoEn: string | null;
   actualizadoPor: string | null;
+  /** La corrida de hoy (Bogotá) ya se hizo: la próxima es mañana, sea cual sea la hora. */
+  corridaHoy: boolean;
   /** false = SITTI sin configurar: el interruptor se puede guardar, pero no corre nada. */
   disponible: boolean;
 }
@@ -54,7 +68,7 @@ export interface EstadoAutomatico {
 export async function leerAutomatico(): Promise<EstadoAutomatico> {
   const [fila] = await db.select({
     activo: tabla.activo, hora: tabla.hora, activadoDesde: tabla.activadoDesde,
-    actualizadoEn: tabla.actualizadoEn, actualizadoPor: users.name,
+    actualizadoEn: tabla.actualizadoEn, actualizadoPor: users.name, ultimaCorridaDia: tabla.ultimaCorridaDia,
   }).from(tabla).leftJoin(users, eq(users.id, tabla.actualizadoPor)).where(eq(tabla.id, 1)).limit(1);
   return {
     activo: fila?.activo ?? false,
@@ -62,6 +76,7 @@ export async function leerAutomatico(): Promise<EstadoAutomatico> {
     activadoDesde: fila?.activadoDesde?.toISOString() ?? null,
     actualizadoEn: fila?.actualizadoEn?.toISOString() ?? null,
     actualizadoPor: fila?.actualizadoPor ?? null,
+    corridaHoy: fila?.ultimaCorridaDia === ahoraEnBogota().dia,
     disponible: sittiDriveConfigured(),
   };
 }

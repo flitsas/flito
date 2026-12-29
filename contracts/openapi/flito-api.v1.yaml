@@ -29527,7 +29527,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-db3fbcd146"
+                "$ref": "#/components/schemas/Forma-427abba659"
         "401":
           description: No autenticado.
           content:
@@ -29617,7 +29617,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-db3fbcd146"
+                "$ref": "#/components/schemas/Forma-427abba659"
         "400":
           description: Petición inválida.
           content:
@@ -162366,6 +162366,38 @@ components:
         - docNumber
         - fullName
         - ownershipPct
+    Forma-427abba659:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        activo:
+          type: boolean
+        hora:
+          type: number
+        activadoDesde:
+          type:
+            - string
+            - "null"
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+        corridaHoy:
+          type: boolean
+        disponible:
+          type: boolean
+      required:
+        - activo
+        - hora
+        - activadoDesde
+        - actualizadoEn
+        - actualizadoPor
+        - corridaHoy
+        - disponible
     Forma-42efb4dd5d:
       description: Forma que comparten varias operaciones.
       type: object
@@ -172900,35 +172932,6 @@ components:
         - createdBy
         - createdAt
         - updatedAt
-    Forma-db3fbcd146:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        activo:
-          type: boolean
-        hora:
-          type: number
-        activadoDesde:
-          type:
-            - string
-            - "null"
-        actualizadoEn:
-          type:
-            - string
-            - "null"
-        actualizadoPor:
-          type:
-            - string
-            - "null"
-        disponible:
-          type: boolean
-      required:
-        - activo
-        - hora
-        - activadoDesde
-        - actualizadoEn
-        - actualizadoPor
-        - disponible
     Forma-dba8a73e0e:
       description: Forma que comparten varias operaciones.
       type: object

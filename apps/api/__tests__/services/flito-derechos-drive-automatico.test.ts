@@ -2,22 +2,26 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  archivos: vi.fn(), procesar: vi.fn(), ya: vi.fn(), select: vi.fn(), update: vi.fn(),
+  archivos: vi.fn(), procesar: vi.fn(), ya: vi.fn(), select: vi.fn(), update: vi.fn(), insert: vi.fn(),
 }));
 vi.mock('../../src/db/client.js', () => ({
-  db: { select: h.select, update: h.update, insert: vi.fn() }, getPoolStats: vi.fn(),
+  db: { select: h.select, update: h.update, insert: h.insert }, getPoolStats: vi.fn(),
 }));
 vi.mock('../../src/modules/flito-derechos/flito-derechos-drive.service.js', () => ({
   archivosDelDrive: h.archivos, procesarArchivoDrive: h.procesar, yaProcesado: h.ya,
   ProcesadorError: class ProcesadorError extends Error { constructor(public status: number, m: string) { super(m); } },
 }));
 
-const { barrerDrive, reclamarCorrida } =
+const { barrerDrive, reclamarCorrida, guardarAutomatico, leerAutomatico, ahoraEnBogota } =
   await import('../../src/modules/flito-derechos/flito-derechos-drive.automatico.service.js');
 const lote = await import('../../src/modules/flito-derechos/flito-derechos-drive.lote.service.js');
 const { SessionExpiredError, SittiConfigError, SittiNoAccessError } = await import('../../src/services/sittiDrive.js');
 const { chain } = await import('../helpers/db.js');
 
+const { PgDialect } = await import('drizzle-orm/pg-core');
+type SQL = import('drizzle-orm').SQL;
+/** El SQL que de verdad iría a la base, con sus parámetros. */
+const aSql = (s: SQL) => new PgDialect().sqlToQuery(s);
 const CTX = { userId: 1, username: 'ops@x.io', role: 'admin' };
 const archivo = (fileId: string, nombre: string, modificadoEn = '2026-07-18T10:00:00Z', extra: object = {}) => ({
   fileId, nombre, modificadoEn, tamanoBytes: 1, modificadoPor: null, procesadoEn: null, omitidoEn: null, ...extra,
@@ -83,7 +87,53 @@ describe('corrida automática', () => {
   });
 });
 
+describe('lo que se le pide a la base', () => {
+  it('reclamar la corrida exige encendido, la hora y que ese día no se haya corrido', async () => {
+    let donde!: SQL;
+    h.update.mockReturnValue({ set: () => ({ where: (w: SQL) => { donde = w; return { returning: () => Promise.resolve([]) }; } }) });
+    await reclamarCorrida('2026-07-20', 9);
+    const { sql, params } = aSql(donde);
+    expect(sql).toMatch(/"activo" = \$2 and .*"hora" = \$3/);
+    expect(sql).toMatch(/\("[^)]*"ultima_corrida_dia" is null or [^)]*"ultima_corrida_dia" <> \$4\)/);
+    expect(params).toEqual([1, true, 9, '2026-07-20']);
+  });
+
+  async function setDe(activo: boolean) {
+    let set!: Record<string, unknown>;
+    h.insert.mockReturnValue({ values: () => ({ onConflictDoUpdate: (o: { set: Record<string, unknown> }) => { set = o.set; return Promise.resolve(); } }) });
+    h.select.mockImplementation(() => chain([]));
+    await guardarAutomatico(activo, 9, 1);
+    return aSql(set.activadoDesde as SQL).sql;
+  }
+
+  it('estando ya encendido, guardar conserva el corte; solo al encender se pone ahora', async () => {
+    expect(await setDe(true)).toMatch(/^CASE WHEN "[^"]+"\."activo" THEN "[^"]+"\."activado_desde" ELSE now\(\) END$/);
+  });
+
+  it('al apagar se borra el corte', async () => {
+    expect(await setDe(false)).toBe('NULL');
+  });
+
+  it.each([
+    ['hoy', () => ahoraEnBogota().dia, true],
+    ['otro día', () => '2020-01-01', false],
+    ['nunca', () => null, false],
+  ])('corridaHoy con la última corrida: %s', async (_caso, dia, esperado) => {
+    h.select.mockImplementation(() => chain([{ activo: true, hora: 9, ultimaCorridaDia: dia() }]));
+    expect((await leerAutomatico()).corridaHoy).toBe(esperado);
+  });
+});
+
 describe('Procesar todo', () => {
+  it('lo que otro procesó mientras tanto no se vuelve a leer', async () => {
+    h.archivos.mockResolvedValue([archivo('a', 'FLIT 01-07-2026.pdf'), archivo('b', 'FLIT 02-07-2026.pdf')]);
+    h.ya.mockResolvedValueOnce(true);
+    await lote.iniciarLote(CTX);
+    await terminado();
+    expect(h.procesar.mock.calls.map((c) => c[0])).toEqual(['b']);
+    expect(lote.estadoLote()).toMatchObject({ estado: 'terminado', total: 2, procesados: 2 });
+  });
+
   it('la fecha sale del nombre y, si no la trae, de la modificación en Bogotá', () => {
     expect(lote.fechaConsolidado(archivo('1', 'FLIT 05-07-2026.pdf'))).toBe('2026-07-05');
     expect(lote.fechaConsolidado(archivo('2', 'cuentas.pdf', '2026-07-18T02:00:00Z'))).toBe('2026-07-17');

@@ -19,6 +19,8 @@ export interface ArchivoDrive {
 export interface EstadoAutomatico {
   activo: boolean; hora: number; activadoDesde: string | null;
   actualizadoEn: string | null; actualizadoPor: string | null;
+  /** La corrida de hoy (Colombia) ya se hizo. */
+  corridaHoy: boolean;
   /** false = SITTI sin configurar: se puede guardar, pero no corre nada. */
   disponible: boolean;
 }
@@ -51,8 +53,11 @@ export const hoyBogota = (): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
 /** 0 → «12:00 a. m.», 13 → «1:00 p. m.». */
 export const etiquetaHora = (h: number): string => `${h % 12 || 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
-/** La corrida es una al día: «hoy» solo si la hora elegida aún no llega en Colombia. */
-export const diaProximaCorrida = (hora: number): 'hoy' | 'mañana' => {
+/**
+ * La corrida es una al día. Si la de hoy ya se hizo, la próxima es mañana; si no, «hoy» cuando la hora
+ * elegida es la actual de Colombia (arranca en el siguiente minuto) o una posterior.
+ */
+export const diaProximaCorrida = (hora: number, corridaHoy: boolean): 'hoy' | 'mañana' => {
   const actual = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-  return hora > actual ? 'hoy' : 'mañana';
+  return !corridaHoy && hora >= actual ? 'hoy' : 'mañana';
 };
