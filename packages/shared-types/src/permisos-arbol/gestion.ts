@@ -190,9 +190,23 @@ export const ITEMS_INFORMES: readonly ItemDef[] = [
   ] },
 ];
 
+/**
+ * Épica #15149 (ADR-0067): «Drives y secretarías» (catálogo de carpetas Google Drive / OneDrive), bajo «Operaciones».
+ * Nace tras la siembra (0385): solo `admin` la recibe por defecto, más quien ya tenía `accion.derechos.procesar_drive`
+ * (reconducción de la 0385, que SOLO añade el acceso nuevo y no quita el viejo). Operaciones en
+ * `apps/api/src/modules/permisos/arbol/acciones-drives-secretarias.ts`.
+ */
+export const ITEMS_DRIVES_SECRETARIAS: readonly ItemDef[] = [
+  { slug: 'flito_drives_secretarias', clave: 'drives_secretarias', nombre: 'Drives y secretarías', elemento: 'operaciones', orden: 160, acciones: [
+    a('operar', 'Operar los Drives de las secretarías', 'Ver el catálogo de Drives, listar sus PDF, ver el historial y detalle de cada archivo y procesar un PDF a mano.'),
+    a('administrar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  ] },
+];
+
 /** Ítems y acciones del área, padres antes que hijos. */
 export const ARBOL_GESTION: readonly NodoArbolDef[] = itemsANodos(ITEMS_GESTION);
 export const ARBOL_CLIENTES_Y_BITACORA: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_Y_BITACORA);
 export const ARBOL_ENVIO_SOPORTES: readonly NodoArbolDef[] = itemsANodos(ITEMS_ENVIO_SOPORTES);
 export const ARBOL_CLIENTES_360: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_360);
 export const ARBOL_INFORMES: readonly NodoArbolDef[] = itemsANodos(ITEMS_INFORMES);
+export const ARBOL_DRIVES_SECRETARIAS: readonly NodoArbolDef[] = itemsANodos(ITEMS_DRIVES_SECRETARIAS);

@@ -125,6 +125,27 @@ interface VistoEnEnvio { comprobanteId: string; en: Date }
 interface Persistido { soporteId: string; comprobanteIds: string[] }
 
 /**
+ * Épica #15147 (ADR-0066 D3): de dónde vino el archivo cuando NO lo subió una persona. Lo pasa la ingesta de Outlook; la ruta
+ * HTTP manual no lo pasa y deja `origen_carga` en NULL (cuenta como manual). Se escribe en el INSERT del comprobante, no en un
+ * UPDATE posterior: el proceso no puede caer entre ambos y dejar un comprobante de correo sin origen.
+ */
+export interface MetaCargaComprobante { origenCarga: 'correo'; correoRemitente: string; correoAsunto: string }
+
+/** Topes de `correo_remitente` (320) y `correo_asunto` (500): un asunto largo no debe tumbar el INSERT de todo el archivo. */
+export const REMITENTE_MAX = 320;
+export const ASUNTO_MAX = 500;
+
+/** Las tres columnas de origen, ya recortadas; `{}` sin meta (el INSERT queda idéntico al de la carga manual). */
+function columnasDeOrigen(meta: MetaCargaComprobante | undefined): { origenCarga?: 'correo'; correoRemitente?: string; correoAsunto?: string } {
+  if (!meta) return {};
+  return {
+    origenCarga: meta.origenCarga,
+    correoRemitente: meta.correoRemitente.slice(0, REMITENTE_MAX),
+    correoAsunto: meta.correoAsunto.slice(0, ASUNTO_MAX),
+  };
+}
+
+/**
  * CF-C5: el mismo archivo, byte por byte, ya está vivo en `flito_soportes` — de esta puerta o de
  * SOAT, Impuestos o Derechos (cualquier `tipo`; solo cuenta `descartado = false`, porque un descarte
  * libera el hash para recargar).
@@ -170,6 +191,7 @@ async function leerOSinLectura(sub: SubDocumentoApi, contexto: ContextoLectura):
 async function persistir(
   archivo: ArchivoCargado, contentType: ContentTypeAdmitido, hash: string,
   docs: SubDocumentoApi[], lecturas: (LecturaSubDocumento | null)[], cruces: (ResultadoCruce | null)[], loteId: string, ctx: ComprobanteCtx,
+  meta?: MetaCargaComprobante,
 ): Promise<Persistido> {
   const storageKey = await uploadEntityDocument(CARPETA_COMPROBANTES, loteId, archivo.originalname, archivo.buffer, contentType);
   return db.transaction(async (tx) => {
@@ -184,6 +206,7 @@ async function persistir(
         loteId, soporteId: s.id, paginas: docs[i].paginas, estado: 'pendiente',
         ...columnasDeLectura(lecturas[i], cruces[i]),
         evidencia: lecturas[i]?.evidencia ?? null, autoEstado: 'habilitado',
+        ...columnasDeOrigen(meta),
         subidoPorId: ctx.userId, subidoPorNombre: ctx.username,
       }).returning({ id: flitoComprobantes.id });
       comprobanteIds.push(c.id);
@@ -250,9 +273,11 @@ const fallido = (archivo: string, detalle: string): ItemCargaComprobante =>
 /**
  * Procesa un envío (1..5 archivos) de un lote. La puerta lee, cruza, persiste la sugerencia y, por
  * sub-documento, intenta auto-aplicar (HU #12632): lo que se aplica va a `aplicados`; el resto, a
- * `pendientes` con su motivo.
+ * `pendientes` con su motivo. `meta` (solo la ingesta de Outlook) marca el origen del comprobante en el mismo INSERT.
  */
-export async function cargarLote(archivos: ArchivoCargado[], loteId: string, ctx: ComprobanteCtx): Promise<ResultadoCargaComprobantes> {
+export async function cargarLote(
+  archivos: ArchivoCargado[], loteId: string, ctx: ComprobanteCtx, meta?: MetaCargaComprobante,
+): Promise<ResultadoCargaComprobantes> {
   const res: ResultadoCargaComprobantes = { aplicados: [], pendientes: [], duplicados: [], fallidos: [], documentos: 0 };
   const vistos = new Map<string, VistoEnEnvio>();
   const presupuesto: PresupuestoLocal = { restanteMs: PRESUPUESTO_LOCAL_MS };
@@ -290,7 +315,7 @@ export async function cargarLote(archivos: ArchivoCargado[], loteId: string, ctx
       // El cruce va ANTES de la tx: son lecturas y no deben alargar el bloqueo del INSERT.
       const cruces: (ResultadoCruce | null)[] = [];
       for (const l of lecturas) cruces.push(await cruzarLectura(l?.extraccion ?? null));
-      const { comprobanteIds } = await persistir(archivo, contentType, hash, particion.documentos, lecturas, cruces, loteId, ctx);
+      const { comprobanteIds } = await persistir(archivo, contentType, hash, particion.documentos, lecturas, cruces, loteId, ctx, meta);
       vistos.set(hash, { comprobanteId: comprobanteIds[0]!, en: new Date() });
       // Auto-aplicación DESPUÉS del commit del archivo (AC3: el archivo persistido no depende del intento).
       let aplicados = 0;

@@ -18,12 +18,12 @@
 // respuesta de aplicar o de reemplazar, cerrable, y se va en la siguiente acción.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import FiltrosPlegables from '../components/flit/FiltrosPlegables';
 import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, MOTIVOS_PENDIENTE_COMPROBANTE,
-  TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteDetalleDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
-  type ListaComprobantesDto, type MotivoPendienteComprobante, type ResultadoCargaComprobantes, type ResultadoMasivoComprobantesDto,
+  ORIGEN_CARGA_COMPROBANTE, TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteDetalleDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
+  type ListaComprobantesDto, type MotivoPendienteComprobante, type OrigenCargaComprobante, type ResultadoCargaComprobantes, type ResultadoMasivoComprobantesDto,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../lib/api';
 import { comprobantesApi } from '../lib/comprobantesApi';
@@ -53,7 +53,9 @@ import { useAplicarFila, type AperturaDetalle } from '../components/flito/compro
 import { useBorradores } from '../components/flito/comprobantes/useBorradores';
 import { useRevision } from '../components/flito/comprobantes/useRevision';
 import { FlitCard, FlitEmpty, FlitPillButton, FlitPillGroup, FlitTable, FlitTh, flitInp } from '../components/flit/flitPageKit';
-import GradientButton from '../components/flit/GradientButton';
+import GradientButton, { claseBoton } from '../components/flit/GradientButton';
+import AvisoOutlookPausado from '../components/flito/outlook/AvisoOutlookPausado';
+import { RUTA_OUTLOOK } from '../lib/outlook';
 import { Icono } from '../components/flit/kit/Icono';
 
 type Pill = EstadoComprobante | 'todos';
@@ -75,6 +77,8 @@ const COPY_VACIO_FILTRADO = 'Ningún comprobante coincide con los filtros.';
 const COPY_VACIO_SIN_DESCUENTO = 'No hay comprobantes aplicados sin descuento en bolsa.';
 const COPY_AVISO_SIN_DESCUENTO = 'Aquí también aparecen comprobantes que no descuentan a propósito (organismo o compañía autogestionada, o sin bolsa). Revisa cada caso antes de reclasificar.';
 const COPY_MEZCLA = 'No mezcles pendientes con aplicados: con pendientes puedes aplicar o descartar; con aplicados, cambiar el concepto. Quita la selección actual para elegir la otra clase.';
+const COPY_VACIO_CORREO = 'No hay comprobantes llegados por correo con estos filtros.';
+const ROTULO_ORIGEN: Record<OrigenCargaComprobante, string> = { correo: 'Correo', manual: 'Manual' };
 const COPY_VACIO_FILTRADO_PASO = 'Cambia el estado de asociación, el concepto, el motivo, el trámite o la placa, o pulsa Limpiar filtros.';
 
 type ChipCarga = { loteId: string; etiqueta: string };
@@ -97,6 +101,7 @@ export default function FlitoComprobantes() {
   const puedeCargar = hasFuncion('comprobantes.lote.cargar');
   const puedeVer = hasFuncion('comprobantes.comprobante.ver');
   const puedeVerTramites = hasPage(user, 'flito_tramites');
+  const puedeOutlook = hasPage(user, 'flito_comprobantes_outlook');
   // Bug #15068 (ítem 6): masivo con las MISMAS funciones del individual (PanelAsociacion).
   const puedeAplicar = hasFuncion('comprobantes.comprobante.aplicar');
   const puedeDescartar = hasFuncion('comprobantes.comprobante.descartar');
@@ -116,6 +121,8 @@ export default function FlitoComprobantes() {
   const [pill, setPill] = useState<Pill>(() => (asociacion ? PILL_DE_ASOCIACION[asociacion] : 'pendiente'));
   const [concepto, setConcepto] = useState<ConceptoCosto | ''>('');
   const [motivo, setMotivo] = useState<MotivoPendienteComprobante | ''>('');
+  // Épica #15147: origen de la carga (correo de Outlook o a mano). No es PII: va como query en el GET.
+  const [origen, setOrigen] = useState<OrigenCargaComprobante | ''>('');
   const [chipCarga, setChipCarga] = useState<ChipCarga | null>(null);
   // Bug #15068: filtros por body (la placa es PII: nunca en la URL de la página ni en la query del API).
   const [idFlitTxt, setIdFlitTxt] = useState('');
@@ -155,7 +162,7 @@ export default function FlitoComprobantes() {
   const placaOk = placaQ.length >= 3 ? placaQ : '';
   const usaBuscar = idFlitOk !== '' || placaOk !== '' || sinDescuento;
 
-  const hayFiltros = pill !== 'pendiente' || asociacion !== '' || concepto !== '' || motivo !== '' || chipCarga !== null
+  const hayFiltros = pill !== 'pendiente' || asociacion !== '' || concepto !== '' || motivo !== '' || origen !== '' || chipCarga !== null
     || idFlitTxt !== '' || placaTxt !== '' || sinDescuento;
 
   const escribirAsociacion = (v: AsociacionComprobante | '') => {
@@ -196,11 +203,12 @@ export default function FlitoComprobantes() {
 
   const cambiarConcepto = (c: ConceptoCosto | '') => { setConcepto(c); setPage(1); retirarAsociacionInvalida(); };
   const cambiarMotivo = (m: MotivoPendienteComprobante | '') => { setMotivo(m); setPage(1); retirarAsociacionInvalida(); };
+  const cambiarOrigen = (o: OrigenCargaComprobante | '') => { setOrigen(o); setPage(1); retirarAsociacionInvalida(); };
   const ponerChipCarga = (loteId: string, iso: string) => { setChipCarga({ loteId, etiqueta: etiquetaChipCarga(iso) }); setPage(1); retirarAsociacionInvalida(); };
   const quitarChipCarga = () => { setChipCarga(null); setPage(1); retirarAsociacionInvalida(); };
 
   const limpiarFiltros = () => {
-    setPill('pendiente'); setConcepto(''); setMotivo(''); setChipCarga(null); escribirAsociacion(''); setPage(1);
+    setPill('pendiente'); setConcepto(''); setMotivo(''); setOrigen(''); setChipCarga(null); escribirAsociacion(''); setPage(1);
     setIdFlitTxt(''); setPlacaTxt(''); setIdFlitQ(''); setPlacaQ(''); setSinDescuento(false);
   };
   const refrescar = useCallback(() => setNonce((n) => n + 1), []);
@@ -216,6 +224,7 @@ export default function FlitoComprobantes() {
       if (estado) body.estado = estado;
       if (asociacion) body.asociacion = asociacion;
       if (concepto) body.concepto = concepto;
+      if (origen) body.origenCarga = origen;
       if (motivo && (estado === 'pendiente')) body.motivo = motivo;
       if (chipCarga) body.loteId = chipCarga.loteId;
       if (idFlitOk) body.idFlit = idFlitOk;
@@ -227,6 +236,7 @@ export default function FlitoComprobantes() {
     if (estado) q.set('estado', estado);
     if (asociacion) q.set('asociacion', asociacion);
     if (concepto) q.set('concepto', concepto);
+    if (origen) q.set('origenCarga', origen);
     if (motivo && estado === 'pendiente') q.set('motivo', motivo);
     if (chipCarga) q.set('loteId', chipCarga.loteId);
     return api.get<ListaComprobantesDto>(`${RUTA_COMPROBANTES}?${q.toString()}`);
@@ -248,7 +258,7 @@ export default function FlitoComprobantes() {
         setData(d);
         for (const it of d.items) { nombres.current.set(it.id, it.archivo.nombre); estados.current.set(it.id, it.estado); }
         // El contador de la pill es el total de `estado=pendiente` sin más filtros; con filtros se conserva el último.
-        if (pill === 'pendiente' && !asociacion && !concepto && !motivo && !chipCarga && !usaBuscar) setTotalPendientes(d.total);
+        if (pill === 'pendiente' && !asociacion && !concepto && !origen && !motivo && !chipCarga && !usaBuscar) setTotalPendientes(d.total);
         if (anunciarAlRefrescar.current) {
           anunciarAlRefrescar.current = false;
           setAnuncio(`Cola actualizada: ${pill === 'pendiente' ? d.total : (totalPendientes ?? d.total)} pendientes`);
@@ -263,9 +273,9 @@ export default function FlitoComprobantes() {
     return () => { vivo = false; };
   // `totalPendientes` solo se lee para el anuncio; no debe relanzar la consulta.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funciones, puedeVerCola, pill, asociacion, concepto, motivo, chipCarga, idFlitOk, placaOk, sinDescuento, page, nonce]);
+  }, [funciones, puedeVerCola, pill, asociacion, concepto, origen, motivo, chipCarga, idFlitOk, placaOk, sinDescuento, page, nonce]);
 
-  useEffect(() => { setSeleccion(new Set()); setAvisoTope(''); setErrorTodos(''); }, [pill, asociacion, concepto, motivo, chipCarga, idFlitOk, placaOk, sinDescuento]);
+  useEffect(() => { setSeleccion(new Set()); setAvisoTope(''); setErrorTodos(''); }, [pill, asociacion, concepto, origen, motivo, chipCarga, idFlitOk, placaOk, sinDescuento]);
 
   // ── Bug #15217: resolver en la fila ──
   const borradores = useBorradores();
@@ -308,7 +318,7 @@ export default function FlitoComprobantes() {
 
   // ── «Revisar uno tras otro»: el mismo modal cambia de documento ──
   const quedan = data?.resumen?.ayuda ?? 0;
-  const filtro = [pill, asociacion, concepto, motivo, chipCarga?.loteId, idFlitOk, placaOk, sinDescuento].join('|');
+  const filtro = [pill, asociacion, concepto, origen, motivo, chipCarga?.loteId, idFlitOk, placaOk, sinDescuento].join('|');
   const revision = useRevision({ orden, quedan, filtro, pagina: page, listar: (pg) => listar(pg, PAGE_SIZE, 'pendiente'), onPagina: setPage });
   const ultimoPaso = useRef(0);
 
@@ -488,10 +498,14 @@ export default function FlitoComprobantes() {
         miga={[{ etiqueta: 'Finanzas' }]}
         subtitle="Sube cualquier comprobante o soporte de un trámite; FLITO lo lee y lo aplica solo cuando cruza con un único trámite. Lo que no, lo asocias desde aquí."
         titleRef={tituloRef}
-        actions={puedeCargar && (
-          <GradientButton onClick={() => setModalCarga(true)}>Cargar comprobantes</GradientButton>
+        actions={(puedeCargar || puedeOutlook) && (
+          <>
+            {puedeOutlook && <Link to={RUTA_OUTLOOK} className={claseBoton('secondary')}>Desde Outlook</Link>}
+            {puedeCargar && <GradientButton onClick={() => setModalCarga(true)}>Cargar comprobantes</GradientButton>}
+          </>
         )}
       />
+      <div className="space-y-2 empty:hidden"><AvisoOutlookPausado /></div>
       {/* UNA región `status` (toast + anuncio sr-only), colgada de <body> para quedar ENCIMA del modal
           (z-[70] > z-[60] de FlitModal): dentro de <main> ningún z-index pasa por encima (ModalPortal).
           En móvil deja libre el ✕ del modal (`right-16`); desde `sm` va centrado. */}
@@ -528,7 +542,7 @@ export default function FlitoComprobantes() {
         </FlitPillGroup>
         {/* Épica #14560 (b): en teléfono los desplegables se pliegan tras «Filtros (n)»; solo presentación. */}
         <FiltrosPlegables modo="linea"
-          activos={[asociacion !== '', concepto !== '', pill === 'pendiente' && motivo !== '', idFlitTxt !== '', placaTxt !== '', sinDescuento].filter(Boolean).length}>
+          activos={[asociacion !== '', concepto !== '', origen !== '', pill === 'pendiente' && motivo !== '', idFlitTxt !== '', placaTxt !== '', sinDescuento].filter(Boolean).length}>
         <label className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
           <span className="sr-only">Estado de asociación</span>
           <select className={`${flitInp} w-auto py-1.5`} value={asociacion} onChange={(e) => cambiarAsociacion(e.target.value as AsociacionComprobante | '')}>
@@ -541,6 +555,13 @@ export default function FlitoComprobantes() {
           <select className={`${flitInp} w-auto py-1.5`} value={concepto} onChange={(e) => cambiarConcepto(e.target.value as ConceptoCosto | '')}>
             <option value="">Todos los conceptos</option>
             {CONCEPTOS_COSTO.map((c) => <option key={c} value={c}>{CONCEPTO_COSTO_LABEL[c]}</option>)}
+          </select>
+        </label>
+        <label className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          <span className="sr-only">Origen de carga</span>
+          <select className={`${flitInp} w-auto py-1.5`} value={origen} onChange={(e) => cambiarOrigen(e.target.value as OrigenCargaComprobante | '')}>
+            <option value="">Todos los orígenes</option>
+            {ORIGEN_CARGA_COMPROBANTE.map((o) => <option key={o} value={o}>{ROTULO_ORIGEN[o]}</option>)}
           </select>
         </label>
         {pill === 'pendiente' && (
@@ -611,7 +632,7 @@ export default function FlitoComprobantes() {
             <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{COPY_VACIO_SIN_DESCUENTO}</p>
           ) : hayFiltros ? (
             <>
-              <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{COPY_VACIO_FILTRADO}</p>
+              <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{origen === 'correo' ? COPY_VACIO_CORREO : COPY_VACIO_FILTRADO}</p>
               <p className="mt-1">{COPY_VACIO_FILTRADO_PASO}</p>
             </>
           ) : (

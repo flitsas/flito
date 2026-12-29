@@ -175,7 +175,7 @@ describe('la hoja AMPLIADA de 40 columnas (Bug #12642) cabe en el presupuesto de
 
   it('el generador produce **todas** las columnas del archivo ampliado real, y la de 27 no se movió', () => {
     expect(columnasFaltantes(COLUMNAS_AMPLIADAS, filaColaPago(0))).toEqual([]);
-    expect(COLUMNAS_AMPLIADAS).toHaveLength(40);
+    expect(COLUMNAS_AMPLIADAS).toHaveLength(41);
     expect(COLUMNAS_AMPLIADAS.slice(0, 27)).toEqual(COLUMNAS_COLA_EXPORT);
     expect(COLUMNAS_COLA_EXPORT).toHaveLength(27);
   });
@@ -227,7 +227,7 @@ describe('la hoja AMPLIADA de 42 columnas de Impuestos (HU #14294) cabe en el pr
 
   it('el generador produce **todas** las columnas del archivo real, y es la hoja más ancha', () => {
     expect(columnasFaltantes(COLUMNAS_IMPUESTOS, filaColaPagoImpuestos(0))).toEqual([]);
-    expect(COLUMNAS_IMPUESTOS).toHaveLength(42);
+    expect(COLUMNAS_IMPUESTOS).toHaveLength(43);
     expect(COLUMNAS_IMPUESTOS.length).toBeGreaterThan(columnasColaExport('soat', true).length);
   });
 

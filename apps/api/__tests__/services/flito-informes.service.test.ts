@@ -7,6 +7,8 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { Request } from 'express';
 
 const m = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), render: vi.fn(), subir: vi.fn(), borrar: vi.fn(), audit: vi.fn(), base: vi.fn() }));
+// Sin Redis real: CI no lo tiene y sus reintentos quedaban como rechazos sin capturar que tumbaban el shard.
+vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/db/client.js', () => ({ db: { select: m.select, update: m.update }, getPoolStats: vi.fn() }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: m.audit }));
 vi.mock('../../src/modules/flito-informes/flito-informes.render.js', () => ({ renderizarPdf: m.render }));

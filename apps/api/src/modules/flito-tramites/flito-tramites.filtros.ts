@@ -6,6 +6,7 @@ import type { Response } from 'express';
 import { esAlertaOperativa, esFuenteTramite } from '@operaciones/shared-types';
 import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { esOrdenListado, type FiltrosListado } from './flito-tramites.service.js';
+import { esFiltroPrenda } from './flito-prenda.js';
 import { diasDeQuery, loteDeQuery } from './flito-tramites.filtros-lote.js';
 
 export const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
@@ -43,6 +44,7 @@ export function filtrosDesdeQuery(q: Record<string, unknown>): FiltrosListado {
     autogestion: q.autogestion === 'si' || q.autogestion === 'no' ? q.autogestion : undefined,
     // HU #13070: igual que autogestión, una fuente desconocida se ignora (no filtra, no falla).
     fuente: esFuenteTramite(q.fuente) ? q.fuente : undefined,
+    prenda: esFiltroPrenda(q.prenda) ? q.prenda : undefined,
     // Un orden desconocido no es motivo para fallar: se ignora y manda el default.
     orden: esOrdenListado(q.orden) ? q.orden : undefined,
     // Igual que el orden: una alerta desconocida se ignora en vez de tumbar la petición.

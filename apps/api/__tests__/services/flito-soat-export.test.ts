@@ -467,7 +467,7 @@ const CABECERAS = [
   'CapacidadCargaOPasajeros', 'Puertas', 'OrganismoDetto', 'N_I', 'ClaseDeInterlocutor',
   'NombrePila', 'Apellidos', 'RazonSocial', 'ClaseId', 'NumeroId', 'Direccion', 'Municipio',
   'Departamento', 'Celular', 'Correo', 'OrganismoDettoCiudad',
-  'NumeroMotor', 'NumeroSerie',
+  'NumeroMotor', 'NumeroSerie', 'Prenda',
 ];
 
 const cabecerasDe = (hoja: ExcelJS.Worksheet): string[] =>
@@ -517,8 +517,8 @@ beforeEach(() => {
 
 // ─────────────────────────── Las once columnas ───────────────────────────────────────────────────
 
-describe('el archivo tiene EXACTAMENTE veintisiete columnas, en su orden', () => {
-  it('las 27 cabeceras en CamelCase literal, y `columnCount === 27`', async () => {
+describe('el archivo tiene EXACTAMENTE veintiocho columnas, en su orden', () => {
+  it('las 28 cabeceras en CamelCase literal, y `columnCount === 28`', async () => {
     kdb.when.scenario({
       flito_soat: filas(2),
       flito_tramites: [tramite()],
@@ -533,9 +533,8 @@ describe('el archivo tiene EXACTAMENTE veintisiete columnas, en su orden', () =>
     // El conteo se afirma aparte del `toEqual`: una columna de más CON su cabecera pasaría el
     // `toEqual` si alguien la insertara al final y actualizara la lista de arriba a la vez; el
     // número es lo que obliga a mirar el contrato.
-    expect(hoja.columnCount).toBe(27);
-    // AC1 de la HU #12403: las dos nuevas van AL FINAL, por posición y no solo por presencia.
-    expect(cabecerasDe(hoja).slice(-2)).toEqual(['NumeroMotor', 'NumeroSerie']);
+    expect(hoja.columnCount).toBe(28);
+    expect(cabecerasDe(hoja).slice(-3)).toEqual(['NumeroMotor', 'NumeroSerie', 'Prenda']);
   });
 
   // 2026-12-14: la selección de columnas de la tabla NO afecta al archivo. Sin `propietario` en el cuerpo (SPA nuevo)
@@ -2085,8 +2084,8 @@ const exportarAmpliado = async (cabecera: string, cuerpo: Record<string, unknown
 const proveedorConPago = async (): Promise<string> =>
   `Bearer ${await testToken({ sub: siguienteSub++, username: 'prov@flit.io', role: 'proveedor', funciones: ['soat.excel.exportar_pago'] })}`;
 
-describe('archivo ampliado (Bug #12642) — cabeceras 28..40 exactas, después de `NumeroSerie`', () => {
-  it('con `incluirPago: true` y la función: 40 columnas, las 27 de siempre y luego las 13 de pago en orden', async () => {
+describe('archivo ampliado (Bug #12642) — cabeceras 29..41 exactas, después de `Prenda`', () => {
+  it('con `incluirPago: true` y la función: 41 columnas, las 28 de siempre y luego las 13 de pago en orden', async () => {
     kdb.when.scenario({
       flito_soat: [filaPagada()], flito_tramites: [tramite()], flito_compradores: [comprador()],
       flito_soportes: [soporte()],
@@ -2096,25 +2095,26 @@ describe('archivo ampliado (Bug #12642) — cabeceras 28..40 exactas, después d
     expect(r.status).toBe(200);
     const hoja = await libro(r.body as Buffer);
 
-    expect(hoja.columnCount).toBe(40);
+    expect(hoja.columnCount).toBe(41);
     expect(cabecerasDe(hoja)).toEqual([...CABECERAS, ...CABECERAS_PAGO]);
     expect(cabecerasDe(hoja)[26]).toBe('NumeroSerie');
-    expect(cabecerasDe(hoja)[27]).toBe('Estado');
+    expect(cabecerasDe(hoja)[27]).toBe('Prenda');
+    expect(cabecerasDe(hoja)[28]).toBe('Estado');
   });
 
-  it('SIN el parámetro el archivo sigue siendo de 27: la lista blanca compartida no cambió de tamaño', async () => {
+  it('SIN el parámetro el archivo es de 28 (27 + Prenda) y la lista blanca de 27 no se muta', async () => {
     const { COLUMNAS_COLA_EXPORT } = await import('../../src/shared/export/cola-flito-excel.js');
     expect(COLUMNAS_COLA_EXPORT).toHaveLength(27);
     kdb.when.scenario({ flito_soat: [filaPagada()], flito_tramites: [tramite()], flito_compradores: [comprador()] });
     const hoja = await libro((await exportar(await sesion())).body as Buffer);
-    expect(hoja.columnCount).toBe(27);
+    expect(hoja.columnCount).toBe(28);
     expect(cabecerasDe(hoja)).toEqual(CABECERAS);
   });
 
-  it('`incluirPago: false` explícito es el archivo de 27 y la consulta NO pide las columnas de pago', async () => {
+  it('`incluirPago: false` explícito es el archivo de 28 y la consulta NO pide las columnas de pago', async () => {
     kdb.when.scenario({ flito_soat: [filaPagada()], flito_tramites: [tramite()], flito_compradores: [comprador()] });
     const hoja = await libro((await exportar(await sesion(), { incluirPago: false })).body as Buffer);
-    expect(hoja.columnCount).toBe(27);
+    expect(hoja.columnCount).toBe(28);
     const proyeccion = lecturasDe(TABLA)[0].columnas;
     for (const prohibida of ['valorPagado', 'pagadoEn', 'enviadoEn', 'proveedorNombre', 'gestionOperaciones']) {
       expect(proyeccion).not.toContain(prohibida);
@@ -2257,7 +2257,7 @@ describe('archivo ampliado — la función decide, no el rol; y el 403 no deja r
     kdb.when.scenario({ flito_soat: [filaPagada()], flito_tramites: [tramite()], flito_compradores: [comprador()] });
     const r = await exportar(await sesion('proveedor'));
     expect(r.status).toBe(200);
-    expect((await libro(r.body as Buffer)).columnCount).toBe(27);
+    expect((await libro(r.body as Buffer)).columnCount).toBe(28);
   });
 
   it('un `proveedor` al que el admin le repartió la función baja el ampliado: decide la función', async () => {
@@ -2266,7 +2266,7 @@ describe('archivo ampliado — la función decide, no el rol; y el 403 no deja r
     });
     const r = await exportarAmpliado(await proveedorConPago());
     expect(r.status).toBe(200);
-    expect((await libro(r.body as Buffer)).columnCount).toBe(40);
+    expect((await libro(r.body as Buffer)).columnCount).toBe(41);
   });
 
   it('`incluirPago: "sí"` (no booleano) es 400 por el `.strict()`, no un `true` ni un `false` silencioso', async () => {

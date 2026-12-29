@@ -16,7 +16,7 @@ import {
   CAMPOS_COMPROBANTE, CampoComprobante, CodigoErrorComprobante, ConceptoCosto, EstadoComprobante,
   MotivoPendienteComprobante, TipoDocumentoComprobante, type AsociacionComprobante, type CampoComprobanteDto,
   type CampoExtraido, type ComprobanteDetalleDto, type ComprobanteListaDto, type ErrorComprobanteDto,
-  type ExtraccionComprobante, type FuentesPlacaDto, type ListaComprobantesDto, type NivelConfianza,
+  type ExtraccionComprobante, type FuentesPlacaDto, type ListaComprobantesDto, type NivelConfianza, type OrigenCargaComprobante,
   type ResolucionComprobanteDto,
 } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
@@ -166,6 +166,8 @@ export interface FiltrosListado {
   placa?: string;
   /** Bug #15068: aplicados con pago y valor > 0 sin movimiento de bolsa vivo. */
   sinDescuentoBolsa?: boolean;
+  /** Épica #15147: 'correo' = ingesta de Outlook; 'manual' = carga manual (incluye `origen_carga` NULL, las filas históricas). */
+  origenCarga?: OrigenCargaComprobante;
   page: number;
   pageSize: number;
 }
@@ -210,7 +212,15 @@ export function condicionesListado(f: FiltrosListado): SQL | undefined {
   if (f.idFlit) c.push(sql`upper(replace(${flitoTramites.idFlit}, ' ', '')) like ${`${escaparLike(f.idFlit)}%`}`);
   if (f.placa) c.push(sql`upper(regexp_replace(${vehicles.plate}, '[^A-Za-z0-9]', '', 'g')) like ${`${escaparLike(f.placa)}%`}`);
   if (f.sinDescuentoBolsa) c.push(condicionSinDescuentoBolsa());
+  if (f.origenCarga) c.push(condicionOrigenCarga(f.origenCarga));
   return c.length ? and(...c) : undefined;
+}
+
+/** Épica #15147: 'manual' incluye las filas históricas con `origen_carga` NULL; 'correo' solo las de la ingesta. */
+export function condicionOrigenCarga(o: OrigenCargaComprobante): SQL {
+  return o === 'correo'
+    ? eq(flitoComprobantes.origenCarga, o)
+    : sql`(${flitoComprobantes.origenCarga} is null or ${flitoComprobantes.origenCarga} = ${o})`;
 }
 
 const escaparLike = (v: string): string => v.replace(/[\\%_]/g, (m) => `\\${m}`);
@@ -310,6 +320,9 @@ export const PROYECCION_LISTA = {
   subidoPorNombre: flitoComprobantes.subidoPorNombre,
   aplicadoPorNombre: aplicadoPor.username,
   descartadoPorNombre: descartadoPor.username,
+  origenCarga: flitoComprobantes.origenCarga,
+  correoRemitente: flitoComprobantes.correoRemitente,
+  correoAsunto: flitoComprobantes.correoAsunto,
 } as const;
 
 type FilaLista = { [K in keyof typeof PROYECCION_LISTA]: (typeof PROYECCION_LISTA)[K]['_']['data'] | null };
@@ -332,6 +345,7 @@ const seReintenta = (r: FilaCalculada, repetido: boolean): boolean => reintentoE
 function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetido: boolean, resolucion: ResolucionComprobanteDto | null): ComprobanteListaDto {
   const sinEnlace = alcance.enlace === 'ninguno';
   const actor = <T>(v: T): T | null => actorVisible(alcance, v);
+  const esCorreo = r.origenCarga === 'correo';
   return {
     id: r.id!,
     loteId: r.loteId!,
@@ -363,6 +377,10 @@ function aListaDto(r: FilaCalculada, alcance: AlcanceResuelto, repetido: boolean
     subidoPorNombre: actor(r.subidoPorNombre) ?? '',
     aplicadoPorNombre: actor(r.aplicadoPorNombre) ?? null,
     descartadoPorNombre: actor(r.descartadoPorNombre) ?? null,
+    // Épica #15147: remitente y asunto (PII) solo con origen 'correo' (el CHECK 0378 ya lo garantiza; aquí se refuerza).
+    origenCarga: esCorreo ? 'correo' : 'manual',
+    correoRemitente: esCorreo ? r.correoRemitente ?? null : null,
+    correoAsunto: esCorreo ? r.correoAsunto ?? null : null,
     // A quien tiene enlace no se le dice ninguno de los dos: el otro recibo puede no ser de su compañía, y el primero lo delataría.
     reintentoAutomatico: sinEnlace && seReintenta(r, repetido),
     otroReciboIgual: sinEnlace && repetido,

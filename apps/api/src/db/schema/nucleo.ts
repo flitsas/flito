@@ -9,6 +9,7 @@ import { flitoProveedores } from './flito-proveedores.js';
 import { permisosRoles } from './permisos.js';
 import { flitoProveedoresSoat } from './soat.js';
 import { organismosTransitoConfig } from './tramites.js';
+import { flitoDriveConexiones } from './flito-drives-secretarias.js';
 
 // OBSOLETO desde la migración 0178 (HU #12169): la fuente de verdad de qué roles existen es la tabla
 // `permisosRoles`, no este tipo. Ninguna columna lo usa ya — `users.role` pasó a varchar(40) con FK
@@ -214,9 +215,8 @@ export const clients = pgTable('clients', {
   // Misma línea: techo de max-lines del archivo.
   documentBranchIdx: index('idx_clients_document_branch').on(t.document, t.branchOffice), documentBranchVivoUq: uniqueIndex('uq_clients_document_branch_vivo').on(sql`upper(btrim(${t.document}))`, t.branchOffice).where(sql`deleted_at IS NULL AND document IS NOT NULL AND btrim(document) <> ''`),
   proveedorSoatSinTramiteIdx: index('idx_clients_flito_proveedor_soat_sin_tramite').on(t.flitoProveedorSoatSinTramiteId), proveedorLogisticaIdx: index('idx_clients_flito_proveedor_logistica').on(t.flitoProveedorLogisticaId), // HU #13971 (0264) / #14104 (0275)
-  // Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
-  logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
-  correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), // Épica #14712 (0345)
+  // Épica #14712 (0345) / Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
+  correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
 }));
 
 export const systemLocks = pgTable('system_locks', {
@@ -272,6 +272,8 @@ export const procesamientoCuentas = pgTable('procesamiento_cuentas', {
    * única forma de saber quién lo había subido.
    */
   modificadoPor: varchar('modificado_por', { length: 255 }),
+  /** Épica #15149 (ADR-0067, 0384): la conexión del catálogo de la que vino el consolidado; NULL en lo histórico. */
+  driveConexionId: uuid('drive_conexion_id').references(() => flitoDriveConexiones.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

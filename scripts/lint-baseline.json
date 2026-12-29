@@ -4,7 +4,7 @@
     "@typescript-eslint/no-explicit-any": 1388,
     "@typescript-eslint/no-namespace": 1,
     "@typescript-eslint/no-unused-expressions": 0,
-    "@typescript-eslint/no-unused-vars": 149,
+    "@typescript-eslint/no-unused-vars": 148,
     "no-control-regex": 4,
     "no-irregular-whitespace": 5,
     "no-useless-assignment": 9,

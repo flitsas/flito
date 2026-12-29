@@ -91,10 +91,12 @@ const FL2 = 'flito-sync/flit2.routes.ts';
 const SYI = 'flito-sync/flito-sync-interruptores.routes.ts';
 const SYP = 'flito-sync/flito-sync-procesos-automaticos.routes.ts'; // Épica #14596, bloque 6 (D7)
 const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #14682 (ADR-0058)
+const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
 const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
 const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
-const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
+const OUT = 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts'; // Épica #15147 (ADR-0066)
+const DRV = 'flito-drives-secretarias/flito-drives-secretarias.routes.ts'; // Épica #15149 (ADR-0067)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -222,6 +224,18 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${DER} GET /drive/archivos`, 'derechos.drive.listar', 'Ver los archivos de derechos en Drive', 'Listar los recibos que esperan proceso en la carpeta de Drive.'),
   op(`${DER} GET /drive/registro`, 'derechos.drive.ver_registro', 'Ver el registro de proceso de Drive', 'Consultar qué archivos de Drive se procesaron y con qué resultado.'),
   op(`${DER} POST /drive/procesar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  // Épica #15156 (ADR-0067): renovar sesión OneDrive SITTI; reutiliza `derechos.drive.procesar`
+  // (admin-only; AC6 auditor observa, no ejecuta; sin función nueva ni siembra).
+  op(`${DER} POST /drive/sesion/iniciar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} GET /drive/sesion/estado`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} POST /drive/sesion/cancelar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  // Épica #15156: corrida automática y «Procesar todo»; mismo permiso que procesar (sin función nueva).
+  op(`${DER} GET /drive/automatico`, 'derechos.drive.listar', 'Ver los archivos de derechos en Drive', 'Listar los recibos que esperan proceso en la carpeta de Drive.'),
+  op(`${DER} PUT /drive/automatico`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} GET /drive/lote/previa`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} GET /drive/lote`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} POST /drive/lote`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} POST /drive/lote/detener`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} GET /candidatos/:placa`, 'derechos.candidatos.ver', 'Ver los trámites candidatos de una placa', 'Consultar a qué trámites podría corresponder un recibo por su placa.'),
   op(`${DER} GET /soporte/:id`, 'derechos.soporte.descargar', 'Descargar el soporte de un derecho', 'Abrir el archivo del recibo de derechos.'),
 
@@ -520,6 +534,9 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${TCLI} POST /companias/:clienteId/enlace/regenerar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   // B3 (decisión de David 2026-12-09): el Excel de la torre del cliente desde la ficha; misma función (sin siembra).
   op(`${TCLI} POST /companias/:clienteId/exportar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos; nace absorbida por `accion.procesos_automaticos.descarte_masivo` (0343).
+  op(`${DSC} POST /previsualizar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
+  op(`${DSC} POST /ejecutar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
   // Épica #14712 (ADR-0060): envío de soportes por correo; nacen absorbidas por las acciones de `pagina.flito_envios` /
   // `pagina.flito_envios_config` (0346).
   op(`${ENV} POST /probar`, 'envio_soportes.config.probar', 'Probar el envío de soportes', 'Enviar los soportes de un trámite al usuario de prueba de la configuración, con «[PRUEBA]» en el asunto.'),
@@ -574,9 +591,39 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${INF} POST /programaciones`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} PUT /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} DELETE /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
-  // Bug #14921: descarte masivo de SOAT e impuestos viejos; nace absorbida por `accion.procesos_automaticos.descarte_masivo` (0343).
-  op(`${DSC} POST /previsualizar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
-  op(`${DSC} POST /ejecutar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
+  // Épica #15147 (ADR-0066): conexión de Outlook y remitentes; nacen absorbidas por las acciones de
+  // `pagina.flito_comprobantes_outlook` (0379). `GET /oauth/callback` no lleva JWT (autentica por `state`): no se declara.
+  op(`${OUT} GET /conexion`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+  op(`${OUT} GET /remitentes`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+  op(`${OUT} GET /historial`, 'outlook_ingesta.conexion.ver', 'Ver el estado de la conexión de Outlook', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+  op(`${OUT} POST /oauth/iniciar`, 'outlook_ingesta.conexion.conectar', 'Conectar Outlook', 'Conectar el propio buzón de Outlook para leer los comprobantes que llegan por correo.'),
+  op(`${OUT} POST /desconectar`, 'outlook_ingesta.conexion.desconectar', 'Desconectar Outlook', 'Desconectar el propio buzón: se borra la autorización guardada y se deja de leer el correo.'),
+  op(`${OUT} PATCH /conexion`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
+  op(`${OUT} PUT /remitentes`, 'outlook_ingesta.conexion.editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
+  op(`${OUT} GET /admin/conexiones`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+  op(`${OUT} PUT /admin/conexiones/:id/remitentes`, 'outlook_ingesta.conexion.editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+  // Épica #15149 (ADR-0067): catálogo de Drives de secretarías; nacen absorbidas por las acciones de
+  // `pagina.flito_drives_secretarias` (0385).
+  op(`${DRV} GET /conexiones`, 'drives_secretarias.conexion.ver', 'Ver el catálogo de Drives de las secretarías', 'Consultar las carpetas de Drive de las secretarías, su proveedor, su estado y su programación automática (sin credenciales).'),
+  op(`${DRV} POST /conexiones`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} PATCH /conexiones/:id`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/resolver-enlace`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/:id/probar`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/:id/resolver-enlace`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  // Épica #15149 (ADR-0067 D14, subcarpetas): reutilizan funciones existentes, sin siembra. `GET /conexiones/:id/archivos` (el
+  // listado de la raíz) se retiró en el PR-b; `listar_archivos` la conserva `POST …/archivos/buscar`.
+  op(`${DRV} POST /conexiones/:id/archivos/buscar`, 'drives_secretarias.conexion.listar_archivos', 'Ver los PDF de un Drive de secretaría', 'Listar los PDF de la carpeta de una secretaría y ver cuáles ya se procesaron u omitieron.'),
+  op(`${DRV} GET /conexiones/:id/carpetas/excluidas`, 'drives_secretarias.conexion.listar_archivos', 'Ver los PDF de un Drive de secretaría', 'Listar los PDF de la carpeta de una secretaría y ver cuáles ya se procesaron u omitieron.'),
+  op(`${DRV} PUT /conexiones/:id/carpetas/:carpetaId/exclusion`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} GET /conexiones/:id/historial`, 'drives_secretarias.conexion.ver_historial', 'Ver el historial de un Drive de secretaría', 'Consultar qué archivos se procesaron, con qué resultado y los trámites asociados a cada uno.'),
+  op(`${DRV} GET /conexiones/:id/historial/:archivoId`, 'drives_secretarias.conexion.ver_historial', 'Ver el historial de un Drive de secretaría', 'Consultar qué archivos se procesaron, con qué resultado y los trámites asociados a cada uno.'),
+  op(`${DRV} POST /conexiones/:id/procesar`, 'drives_secretarias.conexion.procesar', 'Procesar un PDF de un Drive de secretaría', 'Lanzar a mano la lectura de un PDF de la carpeta de una secretaría.'),
+  op(`${DRV} PATCH /conexiones/:id/automatico`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/:id/desactivar`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  op(`${DRV} POST /conexiones/:id/reactivar`, 'drives_secretarias.conexion.gestionar', 'Administrar los Drives de las secretarías', 'Dar de alta, editar y pausar las carpetas de las secretarías, probar el acceso, resolver enlaces y programar el procesamiento automático.'),
+  // 0381: la configuración global (id de aplicación, tenant e interruptor de la ingesta).
+  op(`${OUT} GET /config`, 'outlook_ingesta.config.configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
+  op(`${OUT} PUT /config`, 'outlook_ingesta.config.configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
@@ -877,8 +924,8 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   // Épica #14682 (ADR-0058): enlace de la torre de control del cliente; la operación `clients.torre_cliente.gestionar`
   // nace absorbida (0342).
   'accion.clientes.torre_cliente',
-  // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
-  'accion.envios_config.ajustes',
   // Bug #14921: descarte masivo de SOAT e impuestos viejos; la operación `descarte.masivo.ejecutar` nace absorbida (0343).
   'accion.procesos_automaticos.descarte_masivo',
+  // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
+  'accion.envios_config.ajustes',
 ];

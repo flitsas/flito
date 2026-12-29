@@ -19,6 +19,7 @@ import Placa, { PlacaVacia, textoServicioVehiculo } from '../../flit/Placa';
 import { FlitTr } from '../../flit/flitPageKit';
 import { CeldaFuenteTramite } from '../../flito-tramites/FuenteTramite';
 import { CeldaFacturaVenta, CeldaImpuesto, CeldaSoat, TrackingLogistica } from './CeldasTramite';
+import CeldaPrenda from '../CeldaPrenda';
 import { fecha, pesos, type TramiteFila } from './tiposTramites';
 import { atributoVer } from './detalle/useDetalleTramite';
 import { ChipVigenciaTramite } from './detalle/SeccionesDetalle';
@@ -137,6 +138,9 @@ export default function FilaTramite({
           {v.vin && <div className={`text-xs tabular-nums whitespace-nowrap ${tenue}`}>{v.vin}</div>}
           {servicio && <div className="text-xs text-[color:var(--color-text-secondary)]">{servicio}</div>}
         </td>
+      )}
+      {ver('prenda') && (
+        <td className="px-3 py-2 align-top"><CeldaPrenda tienePrenda={f.tienePrenda} /></td>
       )}
       {ver('comprador') && (
         <td className="px-3 py-2 text-sm align-top">

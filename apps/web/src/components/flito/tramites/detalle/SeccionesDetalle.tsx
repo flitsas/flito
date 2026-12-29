@@ -137,6 +137,12 @@ export function BloqueVehiculo({ id, fila, detalle, acciones, errorAccion, error
             onReintentar={() => onReintentarDetalle?.()} />
         ) : detalle === null ? <Cargando que="la ficha técnica" /> : <FichaTecnica v={detalle.vehiculo} />}
       </div>
+      {(fila.tienePrenda === true || detalle?.tienePrenda === true) && (
+        <dl className={`${grid} mt-4 border-t border-[color:var(--color-border)] pt-3`}>
+          <Dato etiqueta="Referencia">{o(detalle?.prenda?.referencia ?? fila.prenda?.referencia)}</Dato>
+          <Dato etiqueta="A favor de">{o(detalle?.prenda?.acreedor ?? fila.prenda?.acreedor)}</Dato>
+        </dl>
+      )}
       {errorAccion && <p role="alert" className="error-accion">{errorAccion}</p>}
     </Seccion>
   );

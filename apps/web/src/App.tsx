@@ -54,6 +54,8 @@ const FlitoSoat = lazy(() => import('./pages/FlitoSoat'));
 const FlitoSoatSolicitud = lazy(() => import('./pages/FlitoSoatSolicitud'));
 const FlitoImpuestosShell = lazy(() => import('./pages/FlitoImpuestosShell'));
 const FlitoComprobantes = lazy(() => import('./pages/FlitoComprobantes'));
+const FlitoComprobantesOutlook = lazy(() => import('./pages/FlitoComprobantesOutlook'));
+const FlitoDrivesSecretarias = lazy(() => import('./pages/FlitoDrivesSecretarias'));
 const FlitoDerechos = lazy(() => import('./pages/FlitoDerechos'));
 const Users = lazy(() => import('./pages/Users'));
 const Perfil = lazy(() => import('./pages/Perfil'));
@@ -288,6 +290,11 @@ function AppRoutes() {
         <Route path="/flito/impuestos" element={<ProtectedRoute page="flito_impuestos"><Lazy><FlitoImpuestosShell vista="cola" /></Lazy></ProtectedRoute>} />
         <Route path="/flito/impuestos/certificar" element={<ProtectedRoute page="flito_impuestos"><FuncionGate funcion="impuestos.certificacion_directa.gestionar" page="flito_impuestos"><Lazy><FlitoImpuestosShell vista="certificar" /></Lazy></FuncionGate></ProtectedRoute>} />
         <Route path="/flito/comprobantes" element={<ProtectedRoute page="flito_comprobantes"><Lazy><FlitoComprobantes /></Lazy></ProtectedRoute>} />
+        {/* Épica #15147 (ADR-0066): conexión de Outlook para la ingesta de comprobantes. El callback de Entra aterriza aquí
+            con `?conectado=1` / `?error=<código>`; la página lo lee y limpia la query. */}
+        <Route path="/flito/comprobantes/outlook" element={<ProtectedRoute page="flito_comprobantes_outlook"><Lazy><FlitoComprobantesOutlook /></Lazy></ProtectedRoute>} />
+        {/* Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google / OneDrive). Sin OAuth: carpeta + Probar acceso. */}
+        <Route path="/flito/drives-secretarias" element={<ProtectedRoute page="flito_drives_secretarias"><Lazy><FlitoDrivesSecretarias /></Lazy></ProtectedRoute>} />
         <Route path="/flito/derechos" element={<ProtectedRoute page="flito_derechos"><Lazy><FlitoDerechos /></Lazy></ProtectedRoute>} />
         <Route path="/flito/revisiones" element={<ProtectedRoute page="flito_revisiones"><Lazy><FlitoRevisiones /></Lazy></ProtectedRoute>} />
         <Route path="/flito/bitacora" element={<ProtectedRoute page="flito_bitacora"><Lazy><FlitoBitacora /></Lazy></ProtectedRoute>} />

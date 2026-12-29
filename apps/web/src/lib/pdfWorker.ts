@@ -39,5 +39,14 @@
 
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
+/** Lo define `vite.config.ts` (plugin `pdfjs-wasm`), que publica ahí `pdfjs-dist/wasm`. */
+declare const __PDFJS_WASM_DIR__: string;
+
+/**
+ * Bug #15238 — va en TODOS los `getDocument`: sin `wasmUrl`, pdf.js v6 no puede descodificar las
+ * imágenes CCITT/JBIG2/JPEG 2000 y pinta la página en blanco sin lanzar error.
+ */
+export const PDF_WASM_URL = `${import.meta.env.BASE_URL}${__PDFJS_WASM_DIR__}`;
+
 /** URL del worker de pdf.js emitida por el bundler, con hash de contenido, desde `node_modules`. */
 export const PDF_WORKER_SRC = workerUrl;

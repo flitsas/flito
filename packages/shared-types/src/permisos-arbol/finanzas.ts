@@ -72,5 +72,24 @@ export const ITEMS_FINANZAS: readonly ItemDef[] = [
   ] },
 ];
 
+/**
+ * Épica #15147 (ADR-0066): «Comprobantes desde Outlook», bajo «Finanzas». Nace tras la siembra (su propia migración,
+ * 0379) y por eso va en un ÍTEM APARTE de `ITEMS_FINANZAS`: los generadores de la 0234 y sus repartos reescriben las
+ * migraciones históricas con el árbol de antes, y una migración aplicada no cambia. Sin default a ningún rol salvo
+ * `admin`; el resto lo concede el panel de permisos. Operaciones en
+ * `apps/api/src/modules/permisos/arbol/acciones-comprobantes-outlook.ts`.
+ */
+export const ITEMS_COMPROBANTES_OUTLOOK: readonly ItemDef[] = [
+  { slug: 'flito_comprobantes_outlook', clave: 'comprobantes_outlook', nombre: 'Comprobantes desde Outlook', elemento: 'financiera', orden: 65, acciones: [
+    a('ver', 'Ver el estado de la conexión', 'Consultar el estado de la conexión del propio buzón de Outlook, su frecuencia y sus remitentes permitidos.'),
+    a('conectar', 'Conectar Outlook', 'Conectar el propio buzón de Outlook para leer los comprobantes que llegan por correo.'),
+    a('desconectar', 'Desconectar Outlook', 'Desconectar el propio buzón: se borra la autorización guardada y se deja de leer el correo.'),
+    a('editar_propia', 'Editar la frecuencia y los remitentes propios', 'Cambiar cada cuántos minutos se lee el buzón propio y de qué remitentes se toman comprobantes.'),
+    a('editar_ajena', 'Editar los remitentes de otro usuario', 'Ver las conexiones de los demás usuarios (sin su autorización) y editar sus remitentes permitidos.'),
+    a('configurar', 'Configurar Outlook para toda la instalación', 'Fijar la aplicación de Entra (id de aplicación y tenant) y encender o apagar la lectura automática del correo para todos los usuarios.'),
+  ] },
+];
+
 /** Ítems y acciones del área, padres antes que hijos. */
 export const ARBOL_FINANZAS: readonly NodoArbolDef[] = itemsANodos(ITEMS_FINANZAS);
+export const ARBOL_COMPROBANTES_OUTLOOK: readonly NodoArbolDef[] = itemsANodos(ITEMS_COMPROBANTES_OUTLOOK);

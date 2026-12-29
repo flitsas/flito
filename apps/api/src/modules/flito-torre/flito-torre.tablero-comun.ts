@@ -3,6 +3,7 @@
 import type { SQL } from 'drizzle-orm';
 import type { FiltroTorre } from '@operaciones/shared-types';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
+import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { hoyColombia } from '../../shared/utils/fecha-rango.js';
 import { DIMS_TRAMITE } from './flito-torre.catalogo.js';
 import {
@@ -39,10 +40,13 @@ export const pct = (parte: number, total: number): number => (total ? r1((parte 
 export const pctONull = (parte: number, total: number): number | null => (total ? r1((parte / total) * 100) : null);
 export const num = (v: unknown): number => (v == null ? 0 : Number(v));
 
-/** Condiciones del filtro + alcance sobre trámites. */
+/**
+ * Condiciones del filtro + alcance sobre trámites VIVOS. Épica #14707 (Bug #14779): un trámite muerto no existe en los
+ * tableros ni en su detalle, igual que en las métricas del catálogo (`fijas: [VIVO]`).
+ */
 export const condTramites = (
   ctx: ContextoTablero, rango: RangoResuelto | null, fecha?: FechaBase, ignorar?: readonly (keyof FiltroTorre)[],
-): SQL[] => condicionesTorre(ctx.filtro, ctx.alcance, DIMS_TRAMITE, { rango, fecha, ignorar });
+): SQL[] => [TRAMITE_VIVO(), ...condicionesTorre(ctx.filtro, ctx.alcance, DIMS_TRAMITE, { rango, fecha, ignorar })];
 
 /** RN-TOR-M8 aplicado a un tablero entero (clave = tablero + filtro + rango + alcance + dinero + día). */
 export async function conCacheTablero<T>(nombre: string, ctx: ContextoTablero, calcular: () => Promise<T>): Promise<T> {

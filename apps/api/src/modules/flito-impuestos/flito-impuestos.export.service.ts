@@ -38,6 +38,7 @@ import {
   bloqueTitular, celdaDesdeJson, ciudadDeOrganismo, expresionesFlitRaw,
 } from '../../shared/export/cola-flito-derivados.js';
 import { conJoinsColaImpuestos, condicionesColaImpuestos, type FiltrosColaImpuestos } from './flito-impuestos.service.js';
+import { textoExcelPrenda } from '../flito-tramites/flito-prenda.js';
 import type { ImpuestoCtx } from './flito-factura-venta.service.js';
 
 /**
@@ -95,6 +96,7 @@ const COLUMNAS_CONSULTA = {
   departamentoFactura: flitoImpuestos.departamentoFactura,
   // HU #14294: valor y `confiable` de las tres claves de la lectura; nunca el jsonb entero (RN-E1).
   ...COLUMNAS_FACTURA_IMPUESTOS,
+  tienePrenda: flitoTramites.tienePrenda,
 } as const;
 
 /**
@@ -296,6 +298,7 @@ async function ensamblarFilas(filas: FilaConsulta[]): Promise<FilaColaExportImpu
       // HU #12403: de `vehicles`, como `carroceria`. Sin dato, la celda va vacía (AC4).
       numeroMotor: celdaTexto(f.numMotor),
       numeroSerie: celdaTexto(f.numSerie),
+      prenda: textoExcelPrenda(f.tienePrenda),
       // HU #14294: las tres de la factura, cada una solo si su lectura es fiable.
       ...celdasFacturaImpuestos(f),
     };

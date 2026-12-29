@@ -29,6 +29,7 @@ export type ClaveAyuda =
   | 'soat'
   | 'flito_impuestos'
   | 'flito_derechos'
+  | 'flito_drives_secretarias'
   | 'flito_revisiones'
   | 'flito_tablero'
   | 'flito_bitacora'
@@ -43,6 +44,7 @@ export type ClaveAyuda =
   | 'finanzas_reporte_costos'
   | 'finanzas_gastos_diarios'
   | 'flito_comprobantes'
+  | 'flito_comprobantes_outlook'
   | 'siigo_parametrizacion'
   | 'siigo_operacion'
   | 'siigo_credenciales'
@@ -105,6 +107,8 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'flito_informes', grupo: 'gestion', etiqueta: 'Informes', to: '/flito/informes', permiso: 'flito_informes' },
   { clave: 'flito_informes_modelos', grupo: 'gestion', etiqueta: 'Modelos de informe', to: '/flito/informes/modelos', permiso: 'flito_informes_modelos' },
   { clave: 'flito_derechos', grupo: 'gestion', etiqueta: 'Derechos', to: '/flito/derechos', permiso: 'flito_derechos' },
+  // Épica #15149 (ADR-0067): carpetas compartidas de las secretarías; orden del menú (tras Derechos).
+  { clave: 'flito_drives_secretarias', grupo: 'gestion', etiqueta: 'Drives y secretarías', to: '/flito/drives-secretarias', permiso: 'flito_drives_secretarias' },
   { clave: 'flito_revisiones', grupo: 'gestion', etiqueta: 'Revisiones OCR', to: '/flito/revisiones', permiso: 'flito_revisiones' },
   { clave: 'flito_bitacora', grupo: 'gestion', etiqueta: 'Bitácora', to: '/flito/bitacora', permiso: 'flito_bitacora' },
   { clave: 'flito_comparendos', grupo: 'gestion', etiqueta: 'Comparendos', to: '/flito/comparendos', permiso: 'flito_comparendos' },
@@ -123,6 +127,7 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'flito_tarifas', grupo: 'finanzas', etiqueta: 'Tarifas', to: '/flito/tarifas', permiso: 'flito_tarifas' },
   { clave: 'flito_servicios_adicionales', grupo: 'finanzas', etiqueta: 'Servicios adicionales', to: '/flito/servicios-adicionales', permiso: 'flito_servicios_adicionales' },
   { clave: 'flito_comprobantes', grupo: 'finanzas', etiqueta: 'Comprobantes', to: '/flito/comprobantes', permiso: 'flito_comprobantes' },
+  { clave: 'flito_comprobantes_outlook', grupo: 'finanzas', etiqueta: 'Desde Outlook', to: '/flito/comprobantes/outlook', permiso: 'flito_comprobantes_outlook' },
   { clave: 'flito_conciliacion', grupo: 'finanzas', etiqueta: 'Conciliación', to: '/flito/conciliacion', permiso: 'flito_conciliacion' },
   { clave: 'siigo_parametrizacion', grupo: 'finanzas', etiqueta: 'Facturación electrónica · Parametrización', to: '/siigo/parametrizacion', permiso: 'siigo_parametrizacion' },
   { clave: 'siigo_operacion', grupo: 'finanzas', etiqueta: 'Facturación electrónica · Operación', to: '/siigo/operacion', permiso: 'siigo_operacion' },

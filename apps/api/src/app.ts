@@ -33,6 +33,7 @@ import flitoSoatIncompletasRoutes from './modules/flito-soat/flito-soat-incomple
 import flitoSoatDocumentosRoutes from './modules/flito-soat/flito-soat-documentos.routes.js';
 import flitoImpuestosRoutes from './modules/flito-impuestos/flito-impuestos.routes.js';
 import flitoDerechosRoutes from './modules/flito-derechos/flito-derechos.routes.js';
+import flitoDerechosSittiVisorRoutes from './modules/flito-derechos/flito-derechos-sitti-visor.routes.js';
 import flitoLiquidacionRoutes from './modules/flito-liquidacion/flito-liquidacion.routes.js';
 import flitoRevisionesRoutes from './modules/flito-revisiones/flito-revisiones.routes.js';
 import flitoLotesRoutes from './modules/flito-lotes/flito-lotes.routes.js'; // Épica #14782 (ADR-0057)
@@ -47,6 +48,8 @@ import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
 import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-360.routes.js';
+import flitoOutlookIngestaRoutes from './modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.js';
+import flitoDrivesSecretariasRoutes from './modules/flito-drives-secretarias/flito-drives-secretarias.routes.js';
 import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
@@ -312,6 +315,8 @@ export function createApp() {
   app.use('/api/flito/soat', conAlcance('soat', flitoSoatRoutes));
   app.use('/api/flito/impuestos', conAlcance('impuestos', flitoSoportesCambioRouter('impuesto'))); // Épica #14783
   app.use('/api/flito/impuestos', conAlcance('impuestos', flitoImpuestosRoutes));
+  // Épica #15156: visor noVNC, sin sesión (lo autoriza su ticket). ANTES del router del módulo, que exige Bearer.
+  app.use('/api/flito/derechos', flitoDerechosSittiVisorRoutes);
   app.use('/api/flito/derechos', conAlcance('derechos', flitoDerechosRoutes));
   app.use('/api/flito/liquidacion', flitoLiquidacionRoutes);
   app.use('/api/flito/revisiones', flitoRevisionesRoutes);
@@ -345,6 +350,13 @@ export function createApp() {
   // Épica #14911 (ADR-0061): ficha «Cliente 360», solo lectura. SIN `conAlcance`: cerrada a todo enlace; cada ruta
   // exige `clients.clientes_360.ver` o `clients.clientes_360.detalle` (ítem `pagina.flito_clientes_360`, 0351, solo `admin`).
   app.use('/api/flito/clientes-360', flitoClientes360Routes);
+  // Épica #15147 (ADR-0066): conexión de Outlook y remitentes de la ingesta de comprobantes. SIN `conAlcance`: cerrada a
+  // todo enlace. Cada ruta exige su `outlook_ingesta.conexion.*` (ítem `pagina.flito_comprobantes_outlook`, 0379, solo
+  // `admin`), salvo `GET /oauth/callback`: es público a propósito (llega Entra, sin JWT) y autentica por `state`.
+  app.use('/api/flito/outlook', flitoOutlookIngestaRoutes);
+  // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google Drive y OneDrive). SIN `conAlcance`: cerrada a todo enlace.
+  // Cada ruta exige su `drives_secretarias.*` (ítem `pagina.flito_drives_secretarias`, 0385, `admin` + quien procesaba Drive de derechos).
+  app.use('/api/flito/drives-secretarias', flitoDrivesSecretariasRoutes);
   // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables. SIN `conAlcance`: cerrada a todo
   // enlace; cada ruta exige `informes.informe.*` o `informes.modelos.*` (ítems de la 0354, solo `admin`).
   app.use('/api/flito/informes', flitoInformesRoutes);

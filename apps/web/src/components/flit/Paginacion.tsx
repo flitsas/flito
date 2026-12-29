@@ -5,7 +5,7 @@ import { Icono } from './kit/Icono';
  * Modo cursor (`total` y `totalPaginas` omitidos): solo anterior/siguiente, con `hayAnterior`/`haySiguiente`.
  */
 export default function Paginacion({
-  total, page, totalPaginas, onPrev, onNext, sustantivo = 'registros', singular, hayAnterior, haySiguiente,
+  total, page, totalPaginas, onPrev, onNext, sustantivo = 'registros', singular, hayAnterior, haySiguiente, porPagina,
 }: {
   total?: number; page: number; totalPaginas?: number;
   onPrev: () => void; onNext: () => void;
@@ -13,6 +13,8 @@ export default function Paginacion({
   singular?: string;
   hayAnterior?: boolean;
   haySiguiente?: boolean;
+  /** Épica #15149: con el tamaño de página, el texto dice el rango visible («Mostrando 26–50 de 61 PDF»). */
+  porPagina?: number;
 }) {
   const cursor = total === undefined || totalPaginas === undefined;
   const puedeAtras = hayAnterior ?? page > 1;
@@ -22,6 +24,14 @@ export default function Paginacion({
       <span className="paginador__texto text-sm">
         {cursor ? (
           <>Página {page}</>
+        ) : porPagina ? (
+          <>
+            Mostrando{' '}
+            <strong className="text-[color:var(--color-text-primary)]">
+              {`${((page - 1) * porPagina + 1).toLocaleString('es-CO')}–${Math.min(page * porPagina, total).toLocaleString('es-CO')}`}
+            </strong>{' '}
+            de {total.toLocaleString('es-CO')} {total === 1 && singular ? singular : sustantivo}
+          </>
         ) : (
           <>
             <strong className="text-[color:var(--color-text-primary)]">{total.toLocaleString('es-CO')}</strong>{' '}

@@ -23,6 +23,8 @@ export interface FiltrosTramites {
   concesiones?: string[];
   /** Épica #14782: entrada a «Asignado» (rango), antigüedad en Asignado («min-max» en días), lote y la vista «Listos para entregar». */
   asignado?: { desde: string; hasta: string }; asignadoDias?: string; lote?: string; listosLote?: boolean;
+  /** Épica #15142. Vacío = todos. */
+  prenda?: '' | 'si' | 'no';
 }
 
 /**
@@ -58,6 +60,7 @@ export function queryTramites(f: FiltrosTramites, page: number, pageSize: number
   }
   if (f.lote) q.set('lote', f.lote);
   if (f.listosLote) q.set('listosLote', '1');
+  if (f.prenda === 'si' || f.prenda === 'no') q.set('prenda', f.prenda);
   q.set('page', String(page)); q.set('pageSize', String(pageSize));
   return q;
 }

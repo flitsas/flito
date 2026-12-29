@@ -1,0 +1,88 @@
+// MAQUETA DESCARTABLE — Épica #15147 «Comprobantes desde Outlook»
+// Spec: docs/ux/epica-15147-comprobantes-outlook.md
+// HTML visual: docs/ux/mockups/epica-15147-outlook-maqueta.html
+// NO es producto. jiwoon implementa en pages/FlitoComprobantesOutlook.tsx con kit real.
+//
+// Árbol objetivo (nombres exactos del kit):
+//
+import type { ReactNode } from 'react';
+// import PageHeaderCard from '../../components/flit/PageHeaderCard';
+// import StatusChip from '../../components/flit/StatusChip';
+// import InlineAlert from '../../components/flit/InlineAlert';
+// import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
+// import FlitModal from '../../components/flit/FlitModal';
+// import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitInp } from '../../components/flit/flitPageKit';
+// import PageContentSkeleton from '../../components/flit/PageContentSkeleton';
+// import { toastOk, toastError } from '../../components/flit/ToastFlito';
+
+export type VistaOutlook =
+  | 'cargando'
+  | 'error'
+  | 'desconectada'
+  | 'activa'
+  | 'activa-dirty'
+  | 'pausada_auth'
+  | 'admin';
+
+/** Primaria por estado — una sola por superficie de visita */
+export const PRIMARIA: Record<VistaOutlook, string | null> = {
+  cargando: null,
+  error: 'Reintentar',
+  desconectada: 'Conectar Outlook',
+  activa: null, // día a día sin CTA dominante; Desconectar es secundaria/alerta
+  'activa-dirty': 'Guardar',
+  pausada_auth: 'Reconectar Outlook',
+  admin: null, // misma card propia + tabla ajenas
+};
+
+export const COPY = {
+  titulo: 'Comprobantes desde Outlook',
+  subtitle:
+    'Conecta tu buzón para que los PDF de remitentes permitidos entren solos a la cola. No movemos correos en Outlook.',
+  vacio: {
+    titulo: 'Aún no hay un buzón conectado.',
+    cuerpo:
+      'Conecta tu Outlook para que FLITO lea los PDF de los remitentes que autorices. Solo lectura: no movemos ni borramos correos.',
+  },
+  pausada: {
+    titulo: 'Outlook dejó de autorizar a FLITO.',
+    cuerpo:
+      'Vuelve a conectar para retomar la lectura. Mientras tanto no entran PDF nuevos por correo.',
+  },
+  error: {
+    titulo: 'No se pudo cargar el estado de Outlook.',
+    cuerpo: 'Comprueba la conexión e inténtalo de nuevo.',
+  },
+  frecuenciaAyuda: 'Mínimo 5 minutos. Por defecto 15.',
+  sinRemitentes: 'Sin remitentes no entra ningún PDF. Agrega al menos un correo o un dominio.',
+  toastConectado: 'Outlook conectado. Configura remitentes y frecuencia.',
+  toastGuardado: 'Configuración guardada.',
+  toastDesconectado: 'Outlook desconectado. Ya no leemos tu bandeja.',
+  modalDesconectar: {
+    titulo: 'Desconectar Outlook',
+    cuerpo:
+      'FLITO dejará de leer tu bandeja y borrará la autorización. Los comprobantes que ya están en la cola no se eliminan. Los correos en Outlook no se mueven ni se borran.',
+  },
+  colaAvisoPausada: 'Tu Outlook está pausado.',
+  colaVacioCorreo: 'No hay comprobantes llegados por correo con estos filtros.',
+} as const;
+
+/**
+ * Pseudocomposición (referencia para jiwoon). No montar en App.tsx.
+ *
+ * Ruta: /flito/comprobantes/outlook
+ * PageSlug: flito_comprobantes_outlook
+ * Query: ?conectado=1 | ?error=oauth
+ */
+export function MaquetaOutlookReferencia(_props: { vista?: VistaOutlook }): ReactNode {
+  return null; // ver HTML interactivo epica-15147-outlook-maqueta.html
+}
+
+/** Delta cola — no rediseñar FlitoComprobantes */
+export const DELTA_COLA = {
+  columnaOrigen: 'Tras Concepto: chip Correo (tone=active); Manual = texto secundario sin chip',
+  filtro: 'select Origen: Todos | Correo | Manual → body origenCarga',
+  filaCorreoMeta: 'text-xs «de {correoRemitente}» truncado',
+  enlaceHeader: 'Desde Outlook (secondary) a la izquierda de Cargar comprobantes',
+  avisoPausada: 'InlineAlert warn + enlace Reconectar → /flito/comprobantes/outlook',
+} as const;

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { useBackdropClose } from '../lib/hooks';
-import { PDF_WORKER_SRC } from '../lib/pdfWorker';
+import { PDF_WASM_URL, PDF_WORKER_SRC } from '../lib/pdfWorker';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import GradientButton from '../components/flit/GradientButton';
 import { flitInp, FlitCard } from '../components/flit/flitPageKit';
@@ -146,7 +146,7 @@ export default function DriveViewer() {
         // compila los glifos con `new Function(...)`. La opción `isEvalSupported` que había aquí como
         // workaround del advisory ya no existe en v6 (0 coincidencias en `build/pdf.mjs`, y no está en
         // `DocumentInitParameters`), así que pasarla sería seguridad aparente. No la vuelvas a añadir.
-        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        const pdf = await pdfjsLib.getDocument({ data: buf, wasmUrl: PDF_WASM_URL }).promise;
         const pages: string[] = [];
         for (let i = 1; i <= pdf.numPages; i++) {
           const pg = await pdf.getPage(i);

@@ -54,6 +54,7 @@ import { exigirProveedorSoatUsable } from '../flito-parametrizacion/flito-provee
 import { archivarFactura, datosCargaPorId, docDe, facturaDuplicada, type DatosCarga } from './flito-soat-factura-datos.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
+import { condicionFiltroPrendaSoat, tienePrendaDeLista } from '../flito-tramites/flito-prenda.js';
 import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
 import { separarSoatPorAsignado } from './flito-soat-fuera-de-asignado.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
@@ -259,7 +260,7 @@ export interface SoatColaItem extends ConceptoAdquirido {
    */
   vigencia: { estado: VigenciaSoatVista; verificadaEn: string | null; venceEl: string | null } | null;
   /** Inicial/Renovación de la solicitud del canal (HU #14017); `null` = fila de trámite, sin solicitud. */
-  tipoSoat: TipoSoat | null;
+  tipoSoat: TipoSoat | null; tienePrenda: boolean | null;
 }
 
 /**
@@ -384,7 +385,7 @@ export interface FiltrosCola {
    * devolvería media cola.
    */
   vigencia?: FiltroVigenciaCola;
-  page?: number; pageSize?: number;
+  prenda?: import('../flito-tramites/flito-prenda.js').FiltroPrenda; page?: number; pageSize?: number;
 }
 
 export interface ColaSoatPaginada {
@@ -613,6 +614,8 @@ export function condicionesCola(ctx: SoatCtx, filtros: FiltrosCola): SQL[] | nul
   // llevan el `no_verificado` por DEFAULT sin haber entrado nunca en la verificación: media cola, y
   // el AC2 sería falso en verde. Es el MISMO predicado que decide si `vigencia` viaja en la fila.
   if (f.vigencia) conds.push(and(EXISTS_COMPROBANTE_SOAT, condicionVigencia(f.vigencia, hoyEnBogota()))!);
+
+  const filtroPrenda = condicionFiltroPrendaSoat(f.prenda); if (filtroPrenda) conds.push(filtroPrenda);
 
   return conds;
 }
@@ -972,7 +975,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx, conPropietario = tru
         // masiva inicial todos los históricos comparten el mismo día.
         fechaCreacion: sql<Date | null>`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`,
         // HU #11947. Una expresión más sobre la lectura que ya se hacía: cero consultas nuevas.
-        tipoTitularFlit: TIPO_TITULAR_FLIT,
+        tipoTitularFlit: TIPO_TITULAR_FLIT, tienePrenda: flitoTramites.tienePrenda,
       })
         .from(flitoTramites).where(inArray(flitoTramites.soatId, ids))
     : [];
@@ -1098,7 +1101,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx, conPropietario = tru
           verificadaEn: r.verificadaEn ? r.verificadaEn.toISOString() : null,
           venceEl: r.venceEl,
         }
-        : null,
+        : null, tienePrenda: tienePrendaDeLista(ts.map((t) => t.tienePrenda)),
     };
   });
 

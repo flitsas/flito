@@ -37,6 +37,7 @@ import { bloqueDireccionDetalle, direccionFlitDe } from './flito-impuestos.direc
 import { bloqueDatosDocumentoFacturaDetalle } from './flito-impuestos.documento-factura.js';
 import { envioDeImpuesto, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { condicionFiltroPrenda, type FiltroPrenda } from '../flito-tramites/flito-prenda.js';
 import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 import { bolsaAlReversarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
@@ -142,6 +143,8 @@ export interface ImpuestoColaItem extends ConceptoAdquirido {
   semaforo: SemaforoImpuesto | null;
   /** Por qué el semáforo es rojo; `null` si no es rojo. La comparación campo a campo va en el detalle. */
   motivoSemaforo: MotivoSemaforoRojo | null;
+  /** Épica #15142. */
+  tienePrenda: boolean | null;
 }
 
 const SELECT_COLA = {
@@ -175,6 +178,7 @@ const SELECT_COLA = {
   // documento entero: la tabla campo a campo es del detalle (`GET /:id`), no de cada fila.
   analisisEstado: flitoImpuestos.analisisEstado, semaforo: flitoImpuestos.semaforo,
   motivoSemaforo: sql<string | null>`${flitoImpuestos.comparacionFacturaRunt}->>'motivo'`,
+  tienePrenda: flitoTramites.tienePrenda,
 } as const;
 
 /**
@@ -251,6 +255,8 @@ export interface FiltrosColaImpuestos {
   liquidadoPendientePago?: boolean;
   /** HU #12830: semáforos factura ↔ RUNT (OR entre ellos, AND con lo demás). Vacío = sin acotar. */
   semaforo?: SemaforoImpuesto[];
+  /** Épica #15142. */
+  prenda?: FiltroPrenda;
   page?: number; pageSize?: number;
 }
 
@@ -355,6 +361,8 @@ export function condicionesColaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuest
   }
   // HU #12830 (preset «Con alertas» = naranja,rojo). `NULL` (sin analizar) nunca entra en el IN.
   if (f.semaforo?.length) conds.push(inArray(flitoImpuestos.semaforo, f.semaforo));
+  const filtroPrenda = condicionFiltroPrenda(f.prenda);
+  if (filtroPrenda) conds.push(filtroPrenda);
 
   return conds;
 }
@@ -591,6 +599,7 @@ async function ensamblar(
       estancado: estaEstancado(r.estado, r.enviadoEn, r.gestionOperaciones, r.organismoSla),
       gestionOperaciones: r.gestionOperaciones,
       motivoRechazo: r.motivoRechazo, creadoEn: r.createdAt.toISOString(),
+      tienePrenda: r.tienePrenda ?? null,
     };
   });
 }

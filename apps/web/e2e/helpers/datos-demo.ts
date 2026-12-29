@@ -397,6 +397,8 @@ function comprobante(i: number, p: Record<string, unknown>) {
     diferenciaAceptada: false, paginas: null, archivo: { nombre: `comprobante-demo-${i}.pdf`, contentType: 'image/svg+xml' },
     createdAt: '2026-10-21T13:30:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
     subidoPorNombre: NOMBRES_DEMO[2], aplicadoPorNombre: null, descartadoPorNombre: null,
+    // Épica #15147: origen de la carga (por defecto a mano; un comprobante demo llega por correo).
+    origenCarga: 'manual', correoRemitente: null, correoAsunto: null,
     ...p,
   };
 }
@@ -406,7 +408,8 @@ export const COMPROBANTES_DEMO = {
   items: [
     comprobante(1, { resolucion: resolucionDemo('una_lectura', { candidatos: [tramiteFilaDemo(1)] }) }),
     comprobante(2, { tipoDocumento: 'factura_soat', concepto: 'soat', valor: 485000, placaLeida: DATOS_DEMO.placasLeidas[4],
-      paginas: [3, 4], resolucion: resolucionDemo('placa_no_existe', { diasReintento: 58, sugeridos: [tramiteFilaDemo(2, { soat: 'admite' })] }) }),
+      paginas: [3, 4], resolucion: resolucionDemo('placa_no_existe', { diasReintento: 58, sugeridos: [tramiteFilaDemo(2, { soat: 'admite' })] }),
+      origenCarga: 'correo', correoRemitente: 'cobros.demo@ejemplo.test', correoAsunto: 'Factura SOAT del vehículo (demo)' }),
     comprobante(3, { tipoDocumento: null, esPago: null, concepto: null, valor: null, placaLeida: null,
       motivoPendiente: 'ocr_no_disponible', numeroDocumento: null, emisor: null, resolucion: resolucionDemo('sin_lectura') }),
     comprobante(4, { placaLeida: DATOS_DEMO.placas[2], valor: 312000, reintentoAutomatico: true,

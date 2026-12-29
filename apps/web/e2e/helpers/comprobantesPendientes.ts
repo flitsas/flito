@@ -28,7 +28,7 @@ export function pendiente(r: Receta): Fila {
     tramite: null, cruce: null, placaLeida: r.placa, vinLeido: null, idFlitLeido: null, valor: r.valor, fechaDocumento: null, numeroDocumento: '7700437', emisor: 'Movilidad Norte',
     marcadoPorDiferencia: false, diferenciaTarifa: null, diferenciaAceptada: false, paginas: null, archivo: { nombre: r.nombre, contentType: 'image/svg+xml' },
     createdAt: r.lote === 1 ? '2026-12-22T15:42:00.000Z' : '2026-12-21T20:15:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
-    subidoPorNombre: 'Usuario de ejemplo', aplicadoPorNombre: null, descartadoPorNombre: null,
+    subidoPorNombre: 'Usuario de ejemplo', aplicadoPorNombre: null, descartadoPorNombre: null, origenCarga: 'manual', correoRemitente: null, correoAsunto: null,
     reintentoAutomatico: !!r.espera, otroReciboIgual: r.falta === 'otro_recibo',
     resolucion: {
       falta: r.falta, espera: !!r.espera, diasReintento: r.dias ?? null, candidatos: filas(r.candidatos), sugeridos: filas(r.sugeridos),
@@ -45,7 +45,7 @@ export function pendiente(r: Receta): Fila {
 /** Los siete casos de la maqueta aprobada: sugerencia, sin placa, placas distintas, otro concepto, en espera, dos trámites y sin sello. */
 export const colaDemo = (): Fila[] => [
   pendiente({ n: 1, nombre: 'derecho_0917.pdf', lote: 1, concepto: 'derecho', valor: 428600, placa: 'QZX461', falta: 'placa_no_existe', dias: 58, sugeridos: [T.sugerido] }),
-  pendiente({ n: 2, nombre: 'foto_recibo_03.jpg', lote: 1, concepto: 'derecho', valor: 428600, placa: null, falta: 'sin_placa' }),
+  pendiente({ n: 2, nombre: 'foto_recibo_03.jpg', lote: 1, concepto: 'derecho', valor: 428600, placa: null, falta: 'sin_placa', mas: { origenCarga: 'correo', correoRemitente: 'recaudos@ejemplo.test' } }),
   pendiente({ n: 3, nombre: 'impuesto_dic_12.pdf', lote: 1, concepto: 'impuesto', valor: 1254000, placa: 'JWK730', falta: 'placas_distintas', sugeridos: [T.a, T.b],
     mas: { fuentesPlaca: { claude: 'JWK730', local: 'JWK780', nombre: null, resultado: 'contradicen' } } }),
   pendiente({ n: 4, nombre: 'recibo_dic_17.pdf', lote: 1, concepto: 'impuesto', valor: 673000, placa: 'HBN264', falta: 'una_lectura', candidatos: [T.concepto], mas: { sugerenciaConcepto: 'derecho' } }),

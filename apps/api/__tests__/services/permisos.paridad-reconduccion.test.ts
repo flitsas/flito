@@ -222,7 +222,6 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // `accion.tramites.registrar_soportes_manual`, solo `admin`); no se siembra.
       'flito-tramites/flito-tramites.routes.ts POST /:id/soat-manual',
       'flito-tramites/flito-tramites.routes.ts POST /:id/impuesto-manual',
-
       // HU #13945: `clients.clientes.estado` nace absorbida por la acción exclusiva del Administrador
       // `accion.clientes.activar_desactivar`; la siembra la 0255 (solo `admin`), no el seed plano.
       'clients/clients.routes.ts GET /:id/impacto',
@@ -300,7 +299,10 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
       // B3: el Excel de la torre del cliente desde la ficha (misma función).
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
+      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
       // exclusiva de `admin`); no se siembra.
+      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
+      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
       // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
       // `accion.envios_config.configurar`, a `admin`); no se siembran.
       // Épica #14712 (0372): `envio_soportes.ajustes.gestionar` nace en el árbol (`accion.envios_config.ajustes`, exclusiva de admin).
@@ -354,10 +356,36 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-informes/flito-informes.routes.ts POST /programaciones',
       'flito-informes/flito-informes.routes.ts PUT /programaciones/:id',
       'flito-informes/flito-informes.routes.ts DELETE /programaciones/:id',
-      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
-      // exclusiva de `admin`); no se siembra.
-      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
-      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
+      // Épica #15147 (ADR-0066): las de la conexión de Outlook nacen en el árbol (0379, `accion.comprobantes_outlook.*`, a `admin`); no se siembran. + GET /historial (mismo código `ver`).
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /conexion',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /remitentes',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /historial',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts POST /oauth/iniciar',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts POST /desconectar',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PATCH /conexion',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /remitentes',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /admin/conexiones',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /admin/conexiones/:id/remitentes',
+      // Épica #15149 (ADR-0067): las de Drives y secretarías nacen en el árbol (0385, `accion.drives_secretarias.*`, a `admin`); no se siembran.
+      // Eran trece; el PR-b retiró `GET /conexiones/:id/archivos` (lo sustituye `POST …/archivos/buscar`).
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts PATCH /conexiones/:id',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/resolver-enlace',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/probar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/resolver-enlace',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/historial',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/historial/:archivoId',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/procesar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts PATCH /conexiones/:id/automatico',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/desactivar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/reactivar',
+      // Épica #15149 (D14, subcarpetas): +3, reutilizan `listar_archivos` (2) y `gestionar`; no se siembran.
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts POST /conexiones/:id/archivos/buscar',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts GET /conexiones/:id/carpetas/excluidas',
+      'flito-drives-secretarias/flito-drives-secretarias.routes.ts PUT /conexiones/:id/carpetas/:carpetaId/exclusion',
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /config', // 0381
+      'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /config', // 0381
     ]);
   });
 });
@@ -365,7 +393,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
 describe('HU #13428 (P-22) — las guardas de Perfil: antes las pasaba cualquiera; después, cada rol por su acción', () => {
   it('las dos filas de Perfil están en la lista y en la foto con los 12 roles que había el día de la foto', () => {
     const filas = RUTAS_RECONDUCIDAS.filter((f) => DE_TODOS.has(f.codigo));
-    expect(filas.map((f) => f.codigo).sort()).toEqual(['perfil.contrasena.cambiar', 'perfil.datos.ver']);
+    expect([...new Set(filas.map((f) => f.codigo))].sort()).toEqual(['perfil.contrasena.cambiar', 'perfil.datos.ver']);
     // Épica #14590: los dos roles de gerencia nacen en la 0303, después de la foto; Perfil se lo da la 0303
     // como a todo rol nuevo (lo comprueba el test siguiente, que pliega las migraciones).
     const deLaFoto = ROLES.filter((r) => !(ROLES_NUEVOS_TORRE as readonly string[]).includes(r));

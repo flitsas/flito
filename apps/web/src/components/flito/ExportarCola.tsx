@@ -77,6 +77,8 @@ export interface FiltrosExportCola {
    * `<cola>.excel.exportar_pago` el servidor responde 403 con su propio texto.
    */
   incluirPago?: boolean;
+  /** Épica #15142. */
+  prenda?: 'si' | 'no';
 }
 
 /** Lo único que distingue a las dos pantallas: el prefijo del archivo y cómo se la nombra al leerla. */
@@ -324,8 +326,8 @@ export function useExportCola(cola: ColaExportable, filtros: FiltrosExportCola):
       sinConfirmar = direccionesSinConfirmar(leer(CABECERA_DIRECCIONES_SIN_CONFIRMAR));
     })
       .then((nombre) => setAviso(sinConfirmar > 0
-        ? { tono: 'aviso', reintentable: false, texto: `Archivo descargado: ${nombre}. ${textoDireccionesSinConfirmar(sinConfirmar)}` }
-        : { tono: 'ok', reintentable: false, texto: `Archivo descargado: ${nombre}` }))
+        ? { tono: 'aviso', reintentable: false, texto: `Archivo descargado: ${nombre}. El Excel incluye la columna Prenda. ${textoDireccionesSinConfirmar(sinConfirmar)}` }
+        : { tono: 'ok', reintentable: false, texto: `Archivo descargado: ${nombre}. El Excel incluye la columna Prenda.` }))
       .catch((e) => setAviso(avisoDeError(e)))
       .finally(() => {
         enVuelo.current = false;

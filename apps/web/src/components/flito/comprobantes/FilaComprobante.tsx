@@ -1,6 +1,6 @@
 // Bug #15217 — una fila de la cola (UX `docs/ux/bug-15217-asociacion-manual-slim.md`). Un pendiente que necesita ayuda se resuelve
 // aquí mismo: placa, trámite, concepto y «Aplicar»; el detalle es opcional. Lo que espera a su trámite, lo aplicado y lo que este
-// usuario no puede aplicar (`resolucion` nula) van en texto. Sin uuid y sin VIN completo en el DOM.
+// usuario no puede aplicar (`resolucion` nula) van en texto. Sin uuid, sin VIN completo y sin remitente en el DOM.
 import { useId, useRef, useState } from 'react';
 import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, TIPO_DOCUMENTO_COMPROBANTE_LABEL, type ComprobanteListaDto, type ConceptoCosto,
@@ -97,7 +97,7 @@ export default function FilaComprobante({ c, op, conCasilla, seleccionable, marc
             </button>
           ) : <span className={`${LINEA} font-semibold max-lg:justify-end`} style={TINTA}><span className="block max-w-[13rem] truncate" title={c.archivo.nombre}>{c.archivo.nombre}</span></span>}
           <span className="block text-xs" style={SUAVE}>
-            {[c.tipoDocumento ? TIPO_DOCUMENTO_COMPROBANTE_LABEL[c.tipoDocumento] : 'Sin identificar', sinPago(c), paginas].filter(Boolean).join(' · ')}
+            {[c.tipoDocumento ? TIPO_DOCUMENTO_COMPROBANTE_LABEL[c.tipoDocumento] : 'Sin identificar', sinPago(c), paginas, c.origenCarga === 'correo' && 'Por correo'].filter(Boolean).join(' · ')}
           </span>
         </div>
       </td>

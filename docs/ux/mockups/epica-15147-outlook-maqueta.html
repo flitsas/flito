@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<!--
+  MAQUETA DESCARTABLE — Épica #15147 «Comprobantes desde Outlook»
+  Spec: docs/ux/epica-15147-comprobantes-outlook.md
+  Calco visual del kit vivo (kit-react / kit-ui / FlitoComprobantes / LecturaConfigEnvios).
+  jiwoon implementa con components/flit/ — esto no es producto.
+  Query: ?vista=desconectada|activa|activa-dirty|pausada|cargando|error|admin|cola-delta
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maqueta — Comprobantes desde Outlook · Épica 15147</title>
+<style>
+  @font-face { font-family: 'Poppins'; font-weight: 400; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 500; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 600; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 700; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
+  :root {
+    --color-surface: #eef5ff; --color-surface-elevated: #ffffff; --color-border: #dfe5ed;
+    --color-border-control: #74839f; --color-heading: #162744;
+    --color-text-primary: #162744; --color-text-secondary: #4a5878; --color-text-tertiary: #5d6b86;
+    --color-action: #3d5fd9; --kit-azul: #557eff; --kit-azul-relleno: #3d5fd9; --kit-tinta-fija: #162744;
+    --kit-verde: #8cc63f; --kit-naranja: #ff4e00; --kit-rojo: #c10000; --kit-rojo-texto: #c10000;
+    --kit-hover: #e1ebfb; --kit-sobre-relleno: #fff; --kit-gris: #8a96b0; --kit-linea: #a9c9fc;
+    --kit-naranja-boton: #ff4e00; --kit-sombra: 0 0 0 3px color-mix(in srgb, var(--kit-azul) 28%, transparent);
+    --kit-velo: color-mix(in srgb, #557eff 35%, transparent);
+    --space-4: 4px; --space-8: 8px; --space-12: 12px; --space-16: 16px; --space-24: 24px;
+    --text-caption: 0.8125rem; --text-body: 0.875rem; --text-h1: 2rem;
+    --radius-md: 12px; --radius-lg: 20px; --motion-fast: .12s; --ease: ease;
+  }
+  [data-theme="dark"] {
+    --color-surface: #0b182d; --color-surface-elevated: #132544; --color-border: #22375c;
+    --color-border-control: #3a5582; --color-heading: #f3f6ff;
+    --color-text-primary: #f3f6ff; --color-text-secondary: #c3cde6; --color-text-tertiary: #97a6c8;
+    --color-action: #8fb0ff; --kit-hover: #22385e; --kit-rojo-texto: #ff6b6b; --kit-gris: #7a8aaa;
+    --kit-linea: #3a5582;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; font-size: var(--text-body); background: var(--color-surface); color: var(--color-text-primary); }
+  :focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+
+  /* Barra de la maqueta (no producto) */
+  .barra-maqueta {
+    position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 10px 16px; background: var(--color-surface-elevated); border-bottom: 1px solid var(--color-border);
+  }
+  .barra-maqueta strong { font-size: .8rem; margin-right: 4px; }
+  .barra-maqueta button.vista {
+    font: inherit; font-size: .75rem; font-weight: 600; padding: 6px 10px; border-radius: 8px;
+    border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-action); cursor: pointer;
+  }
+  .barra-maqueta button.vista:hover { background: var(--kit-hover); }
+  .barra-maqueta button.vista[aria-current="true"] {
+    background: var(--kit-azul-relleno); color: #fff; border-color: var(--kit-azul-relleno);
+  }
+  .tema { margin-left: auto; height: 32px; border-radius: 999px; border: 1px solid var(--color-border);
+    background: var(--color-surface-elevated); color: var(--color-text-primary); font: inherit; font-size: .75rem; padding: 0 12px; cursor: pointer; }
+  .tema:hover { background: var(--kit-hover); }
+
+  /* Contenedor de página = FlitoComprobantes */
+  .pagina { max-width: 1600px; margin: 0 auto; padding: 24px 16px 80px; display: flex; flex-direction: column; gap: 20px; }
+  @media (min-width: 1024px) { .pagina { gap: 24px; } }
+  .nota { font-size: .75rem; color: var(--color-text-tertiary); margin: 0; line-height: 1.45; }
+  .vista-panel[hidden] { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+  /* PageHeaderCard (kit-ui + kit-react) */
+  .page-header {
+    position: relative; display: flex; flex-wrap: wrap; gap: var(--space-16); align-items: center;
+    padding: var(--space-16) var(--space-24) var(--space-16) 92px;
+    border-radius: var(--radius-lg); border: 1px solid var(--color-border); background: var(--color-surface-elevated);
+  }
+  .page-header__ilus {
+    position: absolute; left: 24px; top: 50%; transform: translateY(-50%);
+    width: 56px; height: 56px;
+  }
+  .page-header__texto { flex: 1; min-width: 0; }
+  .page-header h1 { margin: 0; font-size: var(--text-h1); font-weight: 700; color: var(--color-heading); line-height: 1.15; }
+  .page-header p { margin: 6px 0 0; font-size: var(--text-body); color: var(--color-text-primary); max-width: 60ch; line-height: 1.45; }
+  .page-header__acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  @media (max-width: 640px) {
+    .page-header { padding: var(--space-16); }
+    .page-header__ilus { display: none; }
+    .page-header h1 { font-size: 1.625rem; }
+    .page-header__acciones { width: 100%; }
+    .page-header__acciones .btn { width: 100%; }
+  }
+
+  .kit-disco { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: var(--kit-hover); color: var(--kit-azul); }
+  .kit-disco > svg { width: 56%; height: 56%; display: block; }
+
+  /* Miga */
+  .miga { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--space-4); font-size: var(--text-caption); font-weight: 500; }
+  .miga a, .miga span { color: var(--kit-gris); text-decoration: none; }
+  .miga a:hover { color: var(--kit-azul); }
+  .miga i { color: var(--kit-gris); font-style: normal; }
+  .miga .miga__actual { color: var(--kit-azul); border-bottom: 2px solid var(--kit-azul); }
+
+  /* Botones PILDORA (flitPageKit) */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 24px;
+    border-radius: 999px; border: 0; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer;
+    transition: filter var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease);
+    color: #fff;
+  }
+  .btn:hover:not(:disabled) { filter: brightness(0.9); }
+  .btn:active:not(:disabled) { filter: brightness(0.78); transform: translateY(1px); }
+  .btn:disabled { background: var(--kit-gris); opacity: 1; cursor: not-allowed; filter: none; }
+  .btn.primario { background: var(--kit-azul-relleno); }
+  .btn.secundario { background: var(--kit-tinta-fija); }
+  [data-theme="dark"] .btn.secundario { box-shadow: inset 0 0 0 1px var(--kit-linea); }
+  .btn.alerta { background: var(--kit-naranja-boton); }
+  .btn.ghost {
+    background: transparent; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px;
+    height: auto; padding: 8px 12px; font-weight: 500;
+  }
+  .btn.ghost:hover { background: var(--kit-hover); filter: none; }
+  .btn.sm { height: 32px; padding: 0 14px; font-size: .8125rem; font-weight: 500; }
+  .btn.contorno {
+    height: 32px; padding: 0 14px; font-size: .8125rem; font-weight: 400;
+    background: var(--color-surface-elevated); color: var(--color-action);
+    border: 1px solid var(--color-border);
+  }
+  .btn.contorno:hover { border-color: var(--kit-azul); background: var(--kit-hover); filter: none; }
+
+  /* StatusChip = kit-etiqueta con punta */
+  .kit-etiqueta {
+    --c: #5e6a7b; --ct: #5e6a7b; position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 22px 4px 10px; border-radius: 999px 0 0 999px;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 50%, 100% 100%, 0 100%);
+    color: var(--ct); border: 0; font-size: 0.8125rem; font-weight: 700; line-height: 1.25; white-space: nowrap;
+  }
+  .kit-etiqueta::before { content: ""; position: absolute; inset: 0; z-index: -2; border-radius: inherit; clip-path: inherit; background: var(--c); }
+  .kit-etiqueta::after {
+    content: ""; position: absolute; inset: 1px 2px 1px 1px; z-index: -1; border-radius: inherit;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%);
+    background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated));
+  }
+  .kit-etiqueta__punto { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--c); }
+  .kit-etiqueta[data-tono="ok"] { --c: #8cc63f; --ct: #4f7121; }
+  .kit-etiqueta[data-tono="warn"] { --c: #ff4e00; --ct: #bd3a00; }
+  .kit-etiqueta[data-tono="danger"] { --c: #c10000; --ct: #c10000; }
+  .kit-etiqueta[data-tono="info"] { --c: var(--kit-azul); --ct: var(--color-action); }
+  .kit-etiqueta[data-tono="neutro"] { --c: #5e6a7b; --ct: #5e6a7b; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="ok"] { --c: #a6d95f; --ct: #a6d95f; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="warn"] { --c: #ff7a40; --ct: #ff7a40; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="info"] { --c: #8fb0ff; --ct: #8fb0ff; }
+  [data-theme="dark"] .kit-etiqueta[data-tono="neutro"] { --c: #a9b8d4; --ct: #a9b8d4; }
+
+  /* InlineAlert */
+  .kit-alerta {
+    --c: var(--kit-azul); display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; border-radius: 9px;
+    border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated)); color: var(--color-text-primary);
+  }
+  .kit-alerta[data-tono="ok"] { --c: var(--kit-verde); }
+  .kit-alerta[data-tono="warn"] { --c: var(--kit-naranja); }
+  .kit-alerta[data-tono="danger"] { --c: var(--kit-rojo); }
+  .kit-alerta__icono { flex: none; width: 24px; height: 24px; }
+  .kit-alerta__cuerpo { flex: 1; min-width: 0; font-size: .875rem; }
+  .kit-alerta__cuerpo b, .kit-alerta__cuerpo .titulo { display: block; font-weight: 600; margin: 0 0 2px; }
+  .kit-alerta__cuerpo p { margin: 0; }
+  .kit-alerta__accion { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  @media (min-width: 640px) {
+    .kit-alerta { flex-wrap: nowrap; }
+    .kit-alerta__accion { margin-top: 0; margin-left: auto; }
+  }
+  @media (max-width: 639px) { .kit-alerta__accion .btn { width: 100%; } }
+
+  /* FlitCard */
+  .card {
+    border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-elevated);
+    padding: var(--space-16) var(--space-24) var(--space-24); display: flex; flex-direction: column; gap: 16px;
+  }
+  .card__cab { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .card__cab h2 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-text-primary); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .card__meta { font-size: .875rem; color: var(--color-text-secondary); margin: 4px 0 0; }
+
+  /* Fichas (Bloques.Fichas / detalle__fichas) */
+  .fichas { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 0; }
+  .fichas > div { padding: 12px 14px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--kit-azul) 8%, var(--color-surface-elevated)); }
+  .fichas dt { margin: 0 0 4px; color: var(--color-text-tertiary); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .fichas dd { margin: 0; color: var(--color-heading); font-size: .875rem; font-weight: 500; word-break: break-word; }
+
+  .campo { display: flex; flex-direction: column; gap: 6px; max-width: 20rem; }
+  .campo label { font-size: .8rem; font-weight: 600; }
+  .campo .ayuda, .campo .error { font-size: .75rem; color: var(--color-text-tertiary); margin: 0; }
+  .campo .error { color: var(--kit-rojo-texto); }
+  .inp {
+    height: 40px; width: 100%; max-width: 20rem; border-radius: 9px; border: 1px solid var(--color-border-control);
+    padding: 0 14px; font: inherit; font-size: .875rem; color: var(--color-text-primary);
+    background: var(--color-surface-elevated); outline: none;
+    transition: box-shadow .12s, border-color .12s;
+  }
+  .inp:hover { border-color: var(--kit-azul); }
+  .inp:focus { border-color: var(--kit-azul); box-shadow: var(--kit-sombra); }
+  .inp[readonly] { background: var(--kit-hover); color: var(--kit-gris); }
+
+  .remitentes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip-rem {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px 0 12px; border-radius: 999px;
+    border: 1px solid var(--color-border); background: var(--kit-hover); font-size: .8125rem; color: var(--color-action);
+  }
+  .chip-x {
+    width: 28px; height: 28px; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+    color: var(--color-text-secondary); font-size: 1rem; line-height: 1;
+  }
+  .chip-x:hover { background: var(--color-surface-elevated); color: var(--color-text-primary); }
+  .agregar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  .agregar .campo { flex: 1; min-width: 14rem; max-width: 28rem; }
+  .acciones-form { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+  @media (max-width: 639px) { .acciones-form .btn { width: 100%; } }
+
+  /* FlitEmpty */
+  .kit-vacio { display: grid; justify-items: center; gap: 8px; padding: 32px 16px; text-align: center; color: var(--kit-gris); font-weight: 600; }
+  .kit-vacio .kit-disco { width: 72px; height: 72px; color: var(--kit-gris); }
+  .kit-vacio p { margin: 0; max-width: 46ch; font-size: .875rem; }
+  .kit-vacio strong { color: var(--color-text-primary); display: block; margin-bottom: 4px; }
+  .kit-vacio small { font-weight: 400; color: var(--color-text-tertiary); }
+
+  .esqueleto { height: 48px; border-radius: 9px; background: linear-gradient(90deg, var(--kit-hover), var(--color-surface-elevated), var(--kit-hover)); background-size: 200% 100%; }
+  @media (prefers-reduced-motion: no-preference) {
+    .esqueleto { animation: shimmer 1.2s ease-in-out infinite; }
+  }
+  @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+  h2.seccion { margin: 8px 0 0; font-size: 1rem; font-weight: 600; color: var(--color-heading); }
+
+  /* FlitTable */
+  .kit-tabla-flit { border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-elevated); overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  th, td { text-align: left; padding: 10px 12px; vertical-align: top; }
+  .kit-th { background: var(--kit-linea); color: var(--kit-tinta-fija); font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+  [data-theme="dark"] .kit-th { color: var(--color-text-primary); }
+  .kit-tr { border-top: 1px solid var(--color-border); }
+  .kit-tr:hover { background: var(--kit-hover); }
+  .celda-meta { font-size: .75rem; color: var(--color-text-tertiary); margin-top: 2px; }
+
+  /* Pills cola (FlitPillGroup) */
+  .pills { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface-elevated); }
+  .pill {
+    display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 0;
+    font: inherit; font-size: var(--text-caption); font-weight: 600; cursor: pointer;
+    background: transparent; color: var(--color-text-primary);
+  }
+  .pill:hover { background: var(--kit-hover); }
+  .pill[aria-pressed="true"] { background: var(--kit-azul-relleno); color: var(--kit-sobre-relleno); }
+  .filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+
+  /* Toast = kit-aviso arriba (como Comprobantes) */
+  .kit-aviso {
+    --c: var(--kit-verde); position: fixed; left: 1rem; right: 4rem; top: 1rem; z-index: 70;
+    display: none; align-items: center; gap: 10px; width: auto; max-width: 28rem;
+    padding: 10px 8px 10px 12px; border-radius: 9px; border: 1px solid var(--c); font-size: .875rem;
+    background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated));
+    box-shadow: 0 8px 24px rgba(22, 39, 68, .18);
+  }
+  @media (min-width: 640px) {
+    .kit-aviso { left: 50%; right: auto; width: 100%; transform: translateX(-50%); }
+  }
+  .kit-aviso[data-abierto="true"] { display: flex; }
+  .kit-aviso__icono { flex: none; width: 30px; height: 30px; }
+  .kit-aviso__texto { flex: 1; min-width: 0; margin: 0; }
+  .kit-aviso__cerrar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; color: inherit; }
+  .kit-aviso__cerrar:hover { background: var(--kit-hover); }
+
+  /* Modal kit */
+  .kit-velo {
+    position: fixed; inset: 0; z-index: 60; display: none; place-items: center; padding: 16px;
+    background: var(--kit-velo); backdrop-filter: blur(5px);
+  }
+  .kit-velo[data-abierto="true"] { display: grid; }
+  .kit-modal {
+    position: relative; width: min(440px, 100%); border-radius: 9px; border: 1px solid var(--color-border);
+    background: var(--color-surface-elevated); box-shadow: none; color: var(--color-text-primary);
+  }
+  .kit-modal__cabeza { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 56px 4px; text-align: center; }
+  .kit-modal__titulo { margin: 0; color: var(--color-heading); font-size: 1.375rem; font-weight: 700; line-height: 1.2; }
+  .kit-modal__cerrar { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; color: var(--color-text-primary); }
+  .kit-modal__cerrar:hover { background: var(--kit-hover); }
+  .kit-modal__cuerpo { padding: 16px 24px 24px; font-size: .875rem; line-height: 1.5; color: var(--color-text-secondary); }
+  .kit-modal__cuerpo p { margin: 0 0 8px; }
+  .kit-modal__acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  @media (max-width: 639px) { .kit-modal__acciones { flex-direction: column; } .kit-modal__acciones .btn { width: 100%; } }
+</style>
+</head>
+<body>
+  <div class="barra-maqueta" role="navigation" aria-label="Vistas de la maqueta">
+    <strong>Épica 15147 · maqueta</strong>
+    <button type="button" class="vista" data-vista="desconectada">Desconectada</button>
+    <button type="button" class="vista" data-vista="activa">Activa</button>
+    <button type="button" class="vista" data-vista="activa-dirty">Activa + Guardar</button>
+    <button type="button" class="vista" data-vista="pausada">Pausada</button>
+    <button type="button" class="vista" data-vista="cargando">Cargando</button>
+    <button type="button" class="vista" data-vista="error">Error</button>
+    <button type="button" class="vista" data-vista="admin">+ Admin</button>
+    <button type="button" class="vista" data-vista="cola-delta">Delta cola</button>
+    <button type="button" class="tema" id="btn-tema" aria-pressed="false">Tema oscuro</button>
+  </div>
+
+  <main class="pagina">
+    <p class="nota">Maqueta descartable alineada al kit vivo (PageHeaderCard, StatusChip, FlitCard, Fichas, FlitEmpty, kit-aviso). Spec: <code>docs/ux/epica-15147-comprobantes-outlook.md</code>. No es producto.</p>
+
+    <div id="panel-outlook" class="vista-panel" style="display:flex;flex-direction:column;gap:20px">
+      <header class="page-header" data-kit="cabecera">
+        <span class="kit-disco page-header__ilus" aria-hidden="true">
+          <!-- glifo documento (MAPA flito-comprobantes) -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 3.5h7l4 4V20.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1Z"/>
+            <path d="M14 3.5V8h4.5M9 12h6M9 15.5h6M9 19h3.5"/>
+          </svg>
+        </span>
+        <div class="page-header__texto">
+          <nav class="miga" aria-label="Miga de pan">
+            <a href="#">Inicio</a><i aria-hidden="true">›</i>
+            <span>Finanzas</span><i aria-hidden="true">›</i>
+            <a href="#">Comprobantes</a><i aria-hidden="true">›</i>
+            <span class="miga__actual" aria-current="page">Comprobantes desde Outlook</span>
+          </nav>
+          <h1>Comprobantes desde Outlook</h1>
+          <p>Conecta tu buzón para que los PDF de remitentes permitidos entren solos a la cola. No movemos correos en Outlook.</p>
+        </div>
+        <div class="page-header__acciones" id="acciones-header">
+          <a class="btn ghost" href="#">Ver cola de comprobantes</a>
+        </div>
+      </header>
+
+      <div id="zona-avisos" style="display:flex;flex-direction:column;gap:10px"></div>
+
+      <section class="card" aria-labelledby="titulo-conexion">
+        <h2 id="titulo-conexion" class="sr-only">Conexión</h2>
+        <div id="bloque-conexion"></div>
+      </section>
+
+      <section id="bloque-admin" class="vista-panel" hidden>
+        <h2 class="seccion">Otras conexiones</h2>
+        <p class="nota" style="margin-bottom:8px">Solo admin con <code>editar_ajena</code>. Sin tokens. En v1 no se desconecta ajenos.</p>
+        <div class="kit-tabla-flit">
+          <table>
+            <thead>
+              <tr>
+                <th class="kit-th" scope="col">Buzón</th>
+                <th class="kit-th" scope="col">Dueño</th>
+                <th class="kit-th" scope="col">Estado</th>
+                <th class="kit-th" scope="col"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="kit-tr">
+                <td>ops.demo@example.com</td>
+                <td>Ana Pérez</td>
+                <td><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Activa</span></td>
+                <td><button type="button" class="btn contorno">Editar remitentes</button></td>
+              </tr>
+              <tr class="kit-tr">
+                <td>finanzas@demo.example</td>
+                <td>Luis Gómez</td>
+                <td><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pausada</span></td>
+                <td><button type="button" class="btn contorno">Editar remitentes</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Delta cola = FlitoComprobantes + origen -->
+    <div id="panel-cola" class="vista-panel" hidden style="display:flex;flex-direction:column;gap:20px">
+      <header class="page-header" data-kit="cabecera">
+        <span class="kit-disco page-header__ilus" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 3.5h7l4 4V20.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1Z"/>
+            <path d="M14 3.5V8h4.5M9 12h6M9 15.5h6M9 19h3.5"/>
+          </svg>
+        </span>
+        <div class="page-header__texto">
+          <nav class="miga" aria-label="Miga de pan">
+            <a href="#">Inicio</a><i aria-hidden="true">›</i>
+            <span>Finanzas</span><i aria-hidden="true">›</i>
+            <span class="miga__actual" aria-current="page">Finanzas — Comprobantes</span>
+          </nav>
+          <h1>Finanzas — Comprobantes</h1>
+          <p>Sube cualquier comprobante o soporte de un trámite; FLITO lo lee y lo aplica solo cuando cruza con un único trámite. Lo que no, lo asocias desde aquí.</p>
+        </div>
+        <div class="page-header__acciones">
+          <a class="btn secundario" href="#">Desde Outlook</a>
+          <button type="button" class="btn primario">Cargar comprobantes</button>
+        </div>
+      </header>
+
+      <div class="kit-alerta" data-tono="warn" role="status">
+        <img class="kit-alerta__icono" src="https://dev.operaciones.flitsas.online/kit/aviso-alerta.svg" alt="" aria-hidden="true" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'kit-alerta__icono',style:'border-radius:50%;background:var(--c);opacity:.85'}))" />
+        <div class="kit-alerta__cuerpo">
+          <span class="titulo">Tu Outlook está pausado.</span>
+          <p>No entran PDF nuevos por correo hasta que reconectes.</p>
+          <div class="kit-alerta__accion">
+            <a class="btn primario sm" href="#">Reconectar</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 18px">
+        <div class="pills" role="group" aria-label="Estado">
+          <button type="button" class="pill" aria-pressed="true">Pendientes <span style="font-weight:400;margin-left:4px">12</span></button>
+          <button type="button" class="pill" aria-pressed="false">Aplicados</button>
+          <button type="button" class="pill" aria-pressed="false">Descartados</button>
+          <button type="button" class="pill" aria-pressed="false">Todos</button>
+        </div>
+        <label class="campo" style="max-width:14rem;margin:0">
+          <span class="sr-only">Origen de carga</span>
+          <select class="inp" aria-label="Origen de carga">
+            <option>Todos los orígenes</option>
+            <option selected>Correo</option>
+            <option>Manual</option>
+          </select>
+        </label>
+        <button type="button" class="btn secundario sm" style="margin-left:auto">Limpiar filtros</button>
+      </div>
+
+      <div class="kit-tabla-flit">
+        <table aria-label="Cola de comprobantes (delta origen)">
+          <thead>
+            <tr>
+              <th class="kit-th" scope="col">Documento</th>
+              <th class="kit-th" scope="col">Concepto</th>
+              <th class="kit-th" scope="col">Origen</th>
+              <th class="kit-th" scope="col">Asociación</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="kit-tr">
+              <td>Comprobante · ZZA101<div class="celda-meta">hace 2 h</div></td>
+              <td>SOAT</td>
+              <td>
+                <span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Correo</span>
+                <div class="celda-meta">de ops@demo.example</div>
+              </td>
+              <td>Pendiente de asociar</td>
+            </tr>
+            <tr class="kit-tr">
+              <td>Comprobante · ZZB104<div class="celda-meta">hace 1 d</div></td>
+              <td>Impuestos</td>
+              <td><span style="font-size:.8125rem;color:var(--color-text-secondary)">Manual</span></td>
+              <td>Aplicado</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <div class="kit-aviso" id="toast" data-abierto="false" role="status" aria-live="polite">
+    <img class="kit-aviso__icono" src="https://dev.operaciones.flitsas.online/kit/aviso-ok.svg" alt="" aria-hidden="true" onerror="this.style.display='none'" />
+    <p class="kit-aviso__texto" id="toast-texto">Outlook conectado. Configura remitentes y frecuencia.</p>
+    <button type="button" class="kit-aviso__cerrar" aria-label="Cerrar aviso" id="toast-cerrar">✕</button>
+  </div>
+
+  <div class="kit-velo" id="modal-desconectar" data-abierto="false" role="dialog" aria-modal="true" aria-labelledby="titulo-desconectar">
+    <div class="kit-modal">
+      <div class="kit-modal__cabeza">
+        <h2 class="kit-modal__titulo" id="titulo-desconectar">Desconectar Outlook</h2>
+        <button type="button" class="kit-modal__cerrar" id="modal-x" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="kit-modal__cuerpo">
+        <p>¿Desconectar <strong style="color:var(--color-text-primary)">ana.demo@example.com</strong>?</p>
+        <p>FLITO dejará de leer tu bandeja y borrará la autorización. Los comprobantes que ya están en la cola no se eliminan. Los correos en Outlook no se mueven ni se borran.</p>
+        <div class="kit-modal__acciones">
+          <button type="button" class="btn secundario" id="modal-cancelar">Cancelar</button>
+          <button type="button" class="btn alerta" id="modal-confirmar">Desconectar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  let vista = params.get('vista') || 'activa';
+
+  const zonaAvisos = document.getElementById('zona-avisos');
+  const bloque = document.getElementById('bloque-conexion');
+  const panelOutlook = document.getElementById('panel-outlook');
+  const panelCola = document.getElementById('panel-cola');
+  const bloqueAdmin = document.getElementById('bloque-admin');
+  const accionesHeader = document.getElementById('acciones-header');
+  const toast = document.getElementById('toast');
+  const modal = document.getElementById('modal-desconectar');
+
+  const ICONO = {
+    warn: 'https://dev.operaciones.flitsas.online/kit/aviso-alerta.svg',
+    danger: 'https://dev.operaciones.flitsas.online/kit/aviso-error.svg',
+    info: 'https://dev.operaciones.flitsas.online/kit/aviso-info.svg',
+  };
+
+  function chip(tono, texto) {
+    return `<span class="kit-etiqueta" data-tono="${tono}"><span class="kit-etiqueta__punto" aria-hidden="true"></span>${texto}</span>`;
+  }
+
+  function alerta(tono, titulo, cuerpo, accionHtml) {
+    return `
+      <div class="kit-alerta" data-tono="${tono}" role="${tono === 'warn' || tono === 'danger' ? 'alert' : 'status'}">
+        <img class="kit-alerta__icono" src="${ICONO[tono] || ICONO.info}" alt="" aria-hidden="true"
+          onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'kit-alerta__icono',style:'border-radius:50%;background:var(--c);opacity:.85'}))" />
+        <div class="kit-alerta__cuerpo">
+          <span class="titulo">${titulo}</span>
+          <p>${cuerpo}</p>
+          ${accionHtml ? `<div class="kit-alerta__accion">${accionHtml}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function formConfig(opts) {
+    const dirty = !!opts.dirty;
+    const readonly = !!opts.readonly;
+    return `
+      <div class="campo">
+        <label for="intervalo">Cada cuántos minutos consultar</label>
+        <input class="inp" type="number" id="intervalo" name="intervalo" min="5" max="1440" value="${opts.intervalo || 15}" ${readonly ? 'readonly' : ''} />
+        <p class="ayuda">Mínimo 5 minutos. Por defecto 15.</p>
+      </div>
+      <div>
+        <p style="margin:0 0 8px;font-size:.8rem;font-weight:600" id="rotulo-remitentes">Remitentes permitidos</p>
+        <div class="remitentes" role="list" aria-labelledby="rotulo-remitentes">
+          <span class="chip-rem" role="listitem">ops@demo.example
+            <button type="button" class="chip-x" aria-label="Quitar remitente ops@demo.example" ${readonly ? 'disabled' : ''}>×</button>
+          </span>
+          <span class="chip-rem" role="listitem">@aseguradora.example
+            <button type="button" class="chip-x" aria-label="Quitar remitente @aseguradora.example" ${readonly ? 'disabled' : ''}>×</button>
+          </span>
+        </div>
+        ${readonly ? '' : `
+        <div class="agregar" style="margin-top:12px">
+          <div class="campo">
+            <label for="patron">Agregar remitente o dominio</label>
+            <input class="inp" type="text" id="patron" name="patron" placeholder="ops@aseguradora.example o @aseguradora.example" autocomplete="off" />
+          </div>
+          <button type="button" class="btn secundario">Agregar</button>
+        </div>`}
+      </div>
+      ${dirty ? `
+      <div class="acciones-form">
+        <button type="button" class="btn ghost">Cancelar cambios</button>
+        <button type="button" class="btn primario">Guardar</button>
+      </div>` : ''}
+    `;
+  }
+
+  function lecturaActiva() {
+    return `
+      <div class="card__cab">
+        <div class="min-w-0">
+          <h2>ana.demo@example.com ${chip('ok', 'Activa')}</h2>
+          <p class="card__meta">Última consulta: hace 12 min · Histórico al conectar: últimos 7 días; luego solo nuevos.</p>
+        </div>
+        <button type="button" class="btn alerta" data-abrir-desconectar>Desconectar</button>
+      </div>
+      <dl class="fichas">
+        <div><dt>Frecuencia</dt><dd>Cada 15 min</dd></div>
+        <div><dt>Remitentes</dt><dd>ops@demo.example · @aseguradora.example</dd></div>
+        <div><dt>Bandeja</dt><dd>Inbox · solo PDF</dd></div>
+      </dl>
+      <div class="acciones-form">
+        <button type="button" class="btn primario" id="btn-editar-config">Editar configuración</button>
+      </div>`;
+  }
+
+  function render(v) {
+    vista = v;
+    document.querySelectorAll('.barra-maqueta .vista').forEach((b) => {
+      b.setAttribute('aria-current', b.dataset.vista === v ? 'true' : 'false');
+    });
+    const esCola = v === 'cola-delta';
+    panelOutlook.hidden = esCola;
+    panelCola.hidden = !esCola;
+    if (esCola) {
+      panelCola.style.display = 'flex';
+      panelOutlook.style.display = 'none';
+      history.replaceState(null, '', '?vista=cola-delta');
+      return;
+    }
+    panelOutlook.style.display = 'flex';
+    panelCola.style.display = 'none';
+    bloqueAdmin.hidden = v !== 'admin';
+    accionesHeader.style.display = (v === 'desconectada' || v === 'cargando' || v === 'error') ? 'none' : 'flex';
+    zonaAvisos.innerHTML = '';
+    toast.dataset.abierto = 'false';
+
+    if (v === 'cargando') {
+      bloque.innerHTML = `
+        <div class="esqueleto" role="status" aria-label="Cargando estado de Outlook"></div>
+        <div class="esqueleto"></div>
+        <div class="esqueleto"></div>`;
+      history.replaceState(null, '', '?vista=cargando');
+      return;
+    }
+
+    if (v === 'error') {
+      zonaAvisos.innerHTML = alerta('danger', 'No se pudo cargar el estado de Outlook.', 'Comprueba la conexión e inténtalo de nuevo.',
+        '<button type="button" class="btn primario sm">Reintentar</button>');
+      bloque.innerHTML = `<p class="nota" style="margin:0">Sin datos de conexión hasta reintentar.</p>`;
+      history.replaceState(null, '', '?vista=error');
+      return;
+    }
+
+    if (v === 'desconectada') {
+      bloque.innerHTML = `
+        <div class="kit-vacio">
+          <span class="kit-disco" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7.5h16v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-11Z"/>
+              <path d="m4 7.5 8 6 8-6"/>
+            </svg>
+          </span>
+          <p><strong>Aún no hay un buzón conectado.</strong>
+          Conecta tu Outlook para que FLITO lea los PDF de los remitentes que autorices. Solo lectura: no movemos ni borramos correos.</p>
+          <button type="button" class="btn primario" id="btn-conectar" style="margin-top:8px">Conectar Outlook</button>
+        </div>`;
+      history.replaceState(null, '', '?vista=desconectada');
+      return;
+    }
+
+    if (v === 'pausada') {
+      zonaAvisos.innerHTML = alerta('warn', 'Outlook dejó de autorizar a FLITO.',
+        'Vuelve a conectar para retomar la lectura. Mientras tanto no entran PDF nuevos por correo.',
+        '<button type="button" class="btn primario sm" id="btn-reconectar">Reconectar Outlook</button>');
+      bloque.innerHTML = `
+        <div class="card__cab">
+          <div class="min-w-0">
+            <h2>ana.demo@example.com ${chip('warn', 'Pausada')}</h2>
+            <p class="card__meta">La autorización venció o se revocó en Microsoft. Reconecta para seguir.</p>
+          </div>
+          <button type="button" class="btn alerta" data-abrir-desconectar>Desconectar</button>
+        </div>
+        ${formConfig({ dirty: false })}`;
+      history.replaceState(null, '', '?vista=pausada');
+      return;
+    }
+
+    const dirty = v === 'activa-dirty';
+    if (params.get('conectado') === '1' || sessionStorage.getItem('maqueta-toast-conectado')) {
+      toast.dataset.abierto = 'true';
+    }
+    if (dirty) {
+      bloque.innerHTML = `
+        <div class="card__cab">
+          <div class="min-w-0">
+            <h2>ana.demo@example.com ${chip('ok', 'Activa')}</h2>
+            <p class="card__meta">Última consulta: hace 12 min · Histórico al conectar: últimos 7 días; luego solo nuevos.</p>
+          </div>
+          <button type="button" class="btn alerta" data-abrir-desconectar>Desconectar</button>
+        </div>
+        ${formConfig({ dirty: true, intervalo: 10 })}`;
+    } else {
+      bloque.innerHTML = lecturaActiva();
+    }
+    history.replaceState(null, '', dirty ? '?vista=activa-dirty' : (v === 'admin' ? '?vista=admin' : '?vista=activa'));
+  }
+
+  document.querySelectorAll('.barra-maqueta .vista').forEach((b) => {
+    b.addEventListener('click', () => render(b.dataset.vista));
+  });
+
+  document.getElementById('btn-tema').addEventListener('click', () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (dark) document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', 'dark');
+    const pressed = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.getElementById('btn-tema').setAttribute('aria-pressed', String(pressed));
+    document.getElementById('btn-tema').textContent = pressed ? 'Tema claro' : 'Tema oscuro';
+  });
+
+  document.getElementById('toast-cerrar').addEventListener('click', () => {
+    toast.dataset.abierto = 'false';
+    sessionStorage.removeItem('maqueta-toast-conectado');
+  });
+
+  document.body.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && t.matches && t.matches('[data-abrir-desconectar]')) {
+      modal.dataset.abierto = 'true';
+      document.getElementById('modal-cancelar').focus();
+    }
+    if (t && t.id === 'btn-editar-config') render('activa-dirty');
+  });
+  document.getElementById('modal-cancelar').addEventListener('click', () => { modal.dataset.abierto = 'false'; });
+  document.getElementById('modal-x').addEventListener('click', () => { modal.dataset.abierto = 'false'; });
+  document.getElementById('modal-confirmar').addEventListener('click', () => {
+    modal.dataset.abierto = 'false';
+    render('desconectada');
+  });
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.dataset.abierto = 'false'; });
+
+  render(vista);
+})();
+</script>
+</body>
+</html>

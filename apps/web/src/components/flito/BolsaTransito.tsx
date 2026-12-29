@@ -23,6 +23,8 @@ import {
   avisoAutogestionTransito, cobroTransito, errorBolsa, fechaHora, hoyColombia, MOTIVO_MINIMO, nombreSecretaria,
   paresOcupados, periodoActual, pesos, saldoConSigno, TONO_NIVEL_TRANSITO,
 } from '../../lib/bolsas';
+import { toastValorGuardado, validarValorMiles } from '../../lib/valorMiles';
+import CampoValorMiles from '../flit/CampoValorMiles';
 import Campo from './BolsaCampo';
 import { RegionDesplazable } from './BolsaDetalleCompania';
 import BolsaForm, { AvisoAutogestionTransito } from './BolsaForm';
@@ -423,26 +425,24 @@ function ModalCarga({ bolsa, onClose, onHecho, onInactiva }: {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const valorNum = Number(valor);
-  const valorInvalido = valor.trim() === '' || !Number.isFinite(valorNum) || valorNum <= 0;
-  const puedeGuardar = !valorInvalido && !enviando;
+  const valorOk = validarValorMiles(valor);
+  const valorInvalido = !valorOk.ok;
+  const puedeGuardar = valorOk.ok && !enviando;
 
   async function guardar() {
-    if (!puedeGuardar) return;
+    if (!puedeGuardar || !valorOk.ok) return;
     setEnviando(true);
     setError(null);
     try {
       const form = new FormData();
-      form.append('valor', String(valorNum));
+      form.append('valor', String(valorOk.valor));
       form.append('fecha', fecha);
       if (observacion.trim()) form.append('observacion', observacion.trim());
       // Opcional: la carga se registra el día en que se ordena la transferencia, que suele ser antes
       // de que el banco emita el comprobante.
       if (archivo) form.append('soporte', archivo);
-      const r = await bolsasApi.cargarTransito(bolsa.id, form);
-      toastOk(typeof r?.saldo === 'number'
-        ? `Carga registrada. Saldo de ${bolsa.nombre}: ${saldoConSigno(r.saldo)}.`
-        : 'Carga registrada.');
+      await bolsasApi.cargarTransito(bolsa.id, form);
+      toastOk(toastValorGuardado(valorOk.valor));
       onHecho();
     } catch (e) {
       const { status, codigo } = errorBolsa(e);
@@ -467,9 +467,8 @@ function ModalCarga({ bolsa, onClose, onHecho, onInactiva }: {
           descuenta primero la deuda.
         </p>
         <Campo etiqueta="Valor de la carga *"
-          error={valor.trim() !== '' && valorInvalido ? 'El valor de la carga debe ser mayor que cero.' : null}>
-          <input type="number" min="1" step="1" className={flitInp} value={valor} required
-            onChange={(e) => setValor(e.target.value)} />
+          error={valor.trim() !== '' && valorInvalido ? valorOk.mensaje : null}>
+          <CampoValorMiles valor={valor} onCambio={setValor} required />
         </Campo>
         <Campo etiqueta="Fecha">
           <input type="date" className={flitInp} value={fecha} onChange={(e) => setFecha(e.target.value)} />

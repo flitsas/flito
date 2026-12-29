@@ -234,7 +234,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
       '01-compuerta.png', '02-mapeo-de-conceptos.png', '03-editar-concepto.png', '04-terceros.png', '05-sincronizar-terceros.png'] },
     siigo_operacion: { version: '1.7', fecha: '2026-11-25', diagrama: 'camino-caso-detenido.svg', capturas: [
       '01-bandeja.png', '02-ver-caso.png', '03-reintentar-varios.png'] },
-    flito_comprobantes: { version: '1.10', fecha: '2026-12-22', diagrama: 'camino-comprobante.svg', capturas: [
+    flito_comprobantes: { version: '1.17', fecha: '2026-12-28', diagrama: 'camino-comprobante.svg', capturas: [
       '01-cargar.png', '02-cola.png', '03-asociar.png'] },
     flito_conciliacion: { version: '1.7', fecha: '2026-11-25', diagrama: 'ciclo-boleta.svg', capturas: [
       '01-cargar-boleta.png', '02-bandeja.png', '03-detalle-sin-cuadrar.png', '04-conciliar.png', '05-comprobante-pse.png'] },
@@ -319,13 +319,14 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
     // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.6, con el paso 6 del Bug #14908).
     // Épica #14782 PR3: la generación de lotes pasa al módulo «Entregas a FLIT 2» (v4.0).
+    // Épica #14712: sección «Envíos» del detalle (v4.1; 04-detalle regenerada, el índice suma «Envíos»).
     // Épica #14782: un lote cerrado no muestra el texto ni «Copiar para FLIT 2», sino un aviso (v4.2; capturas sin
     // cambio: ninguna muestra el detalle de un lote).
     flito_tramites: { version: '4.2', fecha: '2026-12-11', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
-    flito_revisiones: { version: '1.8', fecha: '2026-11-25', diagrama: 'resolver-o-descartar.svg', capturas: [
+    flito_revisiones: { version: '1.9', fecha: '2026-12-28', diagrama: 'resolver-o-descartar.svg', capturas: [
       '01-cola-y-documento.png', '02-revisar-campos.png', '04-reintentar-lectura.png', '03-constancia.png'] },
     flito_bitacora: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-movimientos.png'] },
     flito_comparendos: { version: '1.7', fecha: '2026-11-25', diagrama: 'ciclo-monitoreo.svg', capturas: [
@@ -342,7 +343,13 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14712: pestaña «Envío de soportes» con los correos de la compañía (v3.12; capturas sin cambio:
     // la pestaña solo sale con «Ver la configuración de envíos», que el usuario demo de las capturas no tiene).
     // Épica #14911: «Ver Cliente 360» en el ⋮ de la fila (v3.13; capturas sin cambio: el ⋮ queda fuera del encuadre).
-    clients: { version: '3.13', fecha: '2026-12-11', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #15021, bloque 2: «Destino al cerrar la OT» bajo el proveedor de logística (v3.14; capturas sin cambio: la
+    // compañía del cuadro Editar de 02 tiene la logística apagada).
+    // Épica #15021, B4-UI: pestaña «Direcciones de entrega» de la compañía (v3.15; capturas sin cambio: el usuario demo de
+    // las capturas no tiene `logistica.direcciones.ver` y la pestaña no sale en el cuadro Editar de 02).
+    // Épica #15055, B2: proveedor de logística opcional también con la logística apagada (v3.16; cambia la captura 02).
+    // B3: a quién pasan los documentos al cambiar el proveedor (v3.17; sin cambio de capturas).
+    clients: { version: '3.17', fecha: '2026-12-15', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).
@@ -529,8 +536,9 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #14782: Usuarios (1.9) y Roles y permisos (1.6) suben al regenerar sus capturas (barra de áreas, Dr. Flit, «Fuera de áreas»); el texto no cambia.
   const ADMIN_13774: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     privacy_log_pii: { version: '1.2', fecha: '2026-11-17', diagrama: null, capturas: ['01-resumen.png', '02-filtros.png'] },
-    users: { version: '1.9', fecha: '2026-12-09', diagrama: 'ciclo-usuario.svg', capturas: ['01-usuarios.png', '02-nuevo-usuario.png', '03-historial.png'] },
-    roles_permisos: { version: '1.6', fecha: '2026-12-09', diagrama: 'reparto-de-permisos.svg', capturas: [
+    users: { version: '1.12', fecha: '2026-12-11', diagrama: 'ciclo-usuario.svg', capturas: [
+      '01-usuarios.png', '02-nuevo-usuario.png', '03-dos-pasos.png', '04-historial.png'] },
+    roles_permisos: { version: '1.7', fecha: '2026-12-11', diagrama: 'reparto-de-permisos.svg', capturas: [
       '01-roles.png', '02-arbol.png', '03-sin-guardar.png', '04-nuevo-rol.png'] },
     drive: { version: '1.2', fecha: '2026-11-17', diagrama: 'procesar-cuentas.svg', capturas: ['01-carpeta-raiz.png', '02-carpeta.png', '03-resultado.png'] },
     privacy: { version: '1.2', fecha: '2026-11-17', diagrama: 'derecho-al-olvido.svg', capturas: ['01-documento.png', '02-registros-afectados.png'] },

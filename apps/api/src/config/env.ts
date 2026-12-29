@@ -113,14 +113,24 @@ const envSchema = z.object({
   S3_ACCESS_KEY: z.string().min(3, 'S3_ACCESS_KEY es requerido'),
   S3_SECRET_KEY: z.string().min(8, 'S3_SECRET_KEY es requerido'),
   GOOGLE_DRIVE_KEY_PATH: z.string().optional(),
-  // Barrido diario del Drive de derechos: DESHABILITADO salvo '1' explícito. Puerta positiva a
-  // propósito — gasta OCR de pago, y no debe encenderse por deducir el entorno. Igual que
-  // PRIVACY_RETENTION_CRON_ENABLED.
-  DRIVE_DERECHOS_CRON_ENABLED: z.string().optional().transform((v) => v === '1'),
-  // Hora local de Colombia a la que barre. Configurable para poder probarlo sin esperar al día
-  // siguiente; en producción no hay razón para moverlo de las 9.
-  DRIVE_DERECHOS_CRON_HORA: z.coerce.number().int().min(0).max(23).default(9),
   GOOGLE_DRIVE_FOLDER_ID: z.string().default('1cWFfPFpesQbHS6lLikumbDKYHO88G8DC'),
+  // OneDrive/SharePoint SITTI — pestaña Drive · Medellín de derechos (Épica #15156).
+  // Sustituye GOOGLE_DRIVE_FOLDER_ID en ese flujo. Sesión = cookies en storage_state (ops);
+  // la API solo hace fetch REST v2.0, sin Chromium en el pod.
+  SITTI_BASE_SITE_URL: z.string().url().optional(),
+  SITTI_DRIVE_ID: z.string().min(1).optional(),
+  SITTI_FLIT_FOLDER_ITEM_ID: z.string().min(1).optional(),
+  SITTI_STORAGE_STATE_PATH: z.string().min(1).optional(),
+  // URL que abre el navegador remoto al renovar (p. ej. la carpeta compartida, para cuentas
+  // invitadas sin acceso a la raíz). Sin ella, SITTI_BASE_SITE_URL. https y mismo host que la base.
+  SITTI_LOGIN_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  // Cuántas carpetas mensuales aplanar al listar (más recientes primero). Default 3.
+  SITTI_MESES_LISTADO: z.coerce.number().int().min(1).max(24).default(3),
+  // Sidecar renovación sesión UI (Épica #15156, ADR-0067). Opcionales: sin ellas el Drive
+  // sigue listando; POST …/sesion/iniciar responde 503 genérico. Solo DEV en este incremento.
+  SITTI_SESSION_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  SITTI_SESSION_INTERNAL_TOKEN: z.preprocess(vacioComoAusente, z.string().min(16).optional()),
+  SITTI_SESSION_TICKET_SECRET: z.preprocess(vacioComoAusente, z.string().min(16).optional()),
   // RNDC (Sprint 4 Fase 4.2): clave maestra AES-256-GCM (32 bytes hex = 64 chars).
   // En desarrollo se genera al boot si falta; en producción es obligatoria.
   RNDC_ENC_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'RNDC_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
@@ -506,6 +516,37 @@ const envSchema = z.object({
   // Apagado por defecto: solo `true`/`1` lo enciende. El drenaje inmediato tras «Enviar» no depende de la puerta.
   INFORMES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
   INFORMES_CRON_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
+  // ── Ingesta de comprobantes desde Outlook (Épica #15147, ADR-0066) ───────────────────────────────────────────────
+  // Todas OPCIONALES: sin ellas el módulo responde 503 al conectar y nada más cae (el boot no las exige). El secreto de
+  // la app de Entra y la llave viven en el gestor de secretos del ambiente (flit-gitops), nunca en el repo.
+  // El id de aplicación, el tenant y el interruptor de la ingesta YA NO son del ambiente: los captura un administrador en
+  // pantalla y viven en `flito_outlook_config` (0381). Si el ambiente aún trae OUTLOOK_CLIENT_ID / OUTLOOK_TENANT_ID /
+  // OUTLOOK_INGESTA_CRON, se IGNORAN (este esquema no los declara).
+  OUTLOOK_CLIENT_SECRET: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  /** URL exacta registrada en Entra: `https://<api>/api/flito/outlook/oauth/callback`. */
+  OUTLOOK_REDIRECT_URI: z.preprocess(vacioComoAusente, z.string().url().optional()),
+  /** Llave AES-256-GCM dedicada del refresh token (64 hex). Sin derivación de respaldo en desarrollo. */
+  OUTLOOK_ENC_KEY: z.preprocess(
+    vacioComoAusente,
+    z.string().regex(/^[0-9a-fA-F]{64}$/, 'OUTLOOK_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
+  ),
+  // Latido del cron de la ingesta (el interruptor vive en BD, `flito_outlook_config.ingesta_activa`).
+  OUTLOOK_INGESTA_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
+  // ── Catálogo de Drives de secretarías (Épica #15149, ADR-0067) ─────────────────────────────────────────────────────
+  // Todas OPCIONALES y SIN valores por defecto sensibles: sin ellas OneDrive con identidad FLITO responde 503 al probar o procesar
+  // y nada más cae. Los secretos viven en el gestor de secretos del ambiente (flit-gitops), nunca en el repo ni por carpeta.
+  /** App Entra «Files» (permisos de APLICACIÓN), distinta de la de Outlook. */
+  ONEDRIVE_CLIENT_ID: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  ONEDRIVE_CLIENT_SECRET: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  ONEDRIVE_TENANT_ID: z.preprocess(vacioComoAusente, z.string().min(1).optional()),
+  /** Llave AES-256-GCM dedicada de las credenciales propias por conexión (64 hex). Sin derivación de respaldo en desarrollo. */
+  DRIVES_ENC_KEY: z.preprocess(
+    vacioComoAusente,
+    z.string().regex(/^[0-9a-fA-F]{64}$/, 'DRIVES_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
+  ),
+  // Kill-switch positivo del cron multi-conexión (bloque 2): apagado salvo `true`/`1`. No sustituye el switch por fila.
+  DRIVES_SECRETARIAS_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  DRIVES_SECRETARIAS_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
 }).superRefine((data, ctx) => {
   // Feature #13978 (ADR-0034 D2): etapa estática de las llaves PII. La de arranque, con BD, está en
   // `modules/privacy/rotacion/comprobar-llaves.ts`. `process.env` porque el esquema descarta `PII_ENC_KEY_V<n>`.

@@ -382,6 +382,13 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
     fechaCreacionFlit: fechaValida(it.fechaCreacion),
     // Gestor (Épica #14713): ausente conserva, vacío explícito limpia; enmascarado (RN-19, sin el scope PII) no se escribe. Anchos 200 / 254.
     ...(modo.conPii ? gestorSiViene(gestorAcotado(it.nombreGestor, 200), gestorAcotado(it.correoGestor, 254)) : {}),
+    ...(it.tienePrenda === undefined && porId
+      ? {}
+      : {
+        tienePrenda: it.tienePrenda === true ? true : it.tienePrenda === false ? false : null,
+        prendaReferencia: it.tienePrenda === true ? acotado(it.prenda?.referencia ?? null, 200) : null,
+        prendaAcreedor: it.tienePrenda === true ? acotado(it.prenda?.acreedor ?? null, 200) : null,
+      }),
     flitRaw: it.raw,
     processStatus: porId?.processStatus ?? null,
     plateComplete,

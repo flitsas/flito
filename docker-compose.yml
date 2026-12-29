@@ -84,8 +84,6 @@ x-api-env: &api-env
   # una credencial. Para apuntar a otro archivo del host usa GOOGLE_DRIVE_KEY_FILE.
   GOOGLE_DRIVE_KEY_PATH: /run/secrets/google-service-account.json
   GOOGLE_DRIVE_FOLDER_ID: ${GOOGLE_DRIVE_FOLDER_ID:-1cWFfPFpesQbHS6lLikumbDKYHO88G8DC}
-  # Barrido diario: apagado salvo '1' explícito (gasta OCR de pago). Igual que en env.ts.
-  DRIVE_DERECHOS_CRON_ENABLED: ${DRIVE_DERECHOS_CRON_ENABLED:-}
 
 services:
   postgres:

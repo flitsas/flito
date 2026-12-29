@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { resolverValidacionVigentePorDocumento, validacionesVigentesPorDocumento } from '@operaciones/shared-types';
-import { PDF_WORKER_SRC } from '../lib/pdfWorker';
+import { PDF_WASM_URL, PDF_WORKER_SRC } from '../lib/pdfWorker';
 import { COPY_PDF_PROTEGIDO, esPdfProtegido, mensajeErrorPdf } from '../lib/pdf-protegido';
 import { flitBtnSecondary } from './flit/flitPageKit';
 import GradientButton from './flit/GradientButton';
@@ -235,7 +235,7 @@ export default function ExpedienteVisor({ tramiteId, vehiculo, comprador, vin, a
         // workaround del advisory ya no existe en v6 (0 coincidencias en `build/pdf.mjs`, y no está en
         // `DocumentInitParameters`), así que pasarla sería seguridad aparente. No la vuelvas a añadir.
         // Aplica a LAS DOS llamadas del archivo.
-        const pdf = await pdfjsLib.getDocument({ data: buf }).promise; const pngs: string[] = [];
+        const pdf = await pdfjsLib.getDocument({ data: buf, wasmUrl: PDF_WASM_URL }).promise; const pngs: string[] = [];
         for (let i = 1; i <= pdf.numPages; i++) {
           const pg = await pdf.getPage(i); const vp = pg.getViewport({ scale: 2.0 });
           const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
@@ -257,7 +257,7 @@ export default function ExpedienteVisor({ tramiteId, vehiculo, comprador, vin, a
     const buf = await res.arrayBuffer(); const blob = new Blob([buf], { type: 'application/pdf' });
     const pdfjsLib = await import('pdfjs-dist'); pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
     // CVE-2024-4367 — lo corrige la propia v6; ver la nota del `getDocument` de arriba.
-    const pdf = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise; const pngs: string[] = [];
+    const pdf = await pdfjsLib.getDocument({ data: buf.slice(0), wasmUrl: PDF_WASM_URL }).promise; const pngs: string[] = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const pg = await pdf.getPage(i); const vp = pg.getViewport({ scale: 2.0 });
       const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;

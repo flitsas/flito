@@ -2,12 +2,15 @@
 //
 // Salen de `flito_impuestos.extraccion_factura_venta`, que lleva también la dirección del comprador y
 // el VIN: por eso se proyectan `valor` y `confiable` de cada clave, una a una, y nunca el jsonb entero
-// (RN-E1). Cero joins y cero consultas nuevas. Una celda solo se llena si su lectura es fiable; dudosa,
-// ausente, o sin esa clave por ser una lectura anterior, va vacía y la fila sale igual.
+// (RN-E1). Cero joins y cero consultas nuevas. Número y fecha solo se llenan si su lectura es fiable;
+// el avalúo se llena siempre que haya un importe, fiable o no (Bug #15236: la advertencia y la
+// corrección viven en la UI). Ausente, o sin esa clave por ser una lectura anterior, va vacía y la fila
+// sale igual.
 
 import { sql } from 'drizzle-orm';
 import { CampoDocumentoFacturaImpuesto } from '@operaciones/shared-types';
 import { flitoImpuestos } from '../../db/schema.js';
+import { importeFacturaN } from '../flito-ocr/flito-ocr-factura-flit.js';
 import {
   celdaFecha, celdaNumero, celdaTexto, type CeldasFacturaImpuestos,
 } from '../../shared/export/cola-flito-excel.js';
@@ -30,11 +33,18 @@ export type FilaConsultaFacturaImpuestos = Record<keyof typeof COLUMNAS_FACTURA_
 
 const siFiable = (valor: string | null, confiable: string | null): string | null => (confiable === 'true' ? valor : null);
 
-/** Las tres celdas de UNA fila. Un avalúo de 0 fiable es 0: el vacío solo significa «sin dato fiable». */
+/**
+ * Un avalúo dudoso puede ser el texto crudo de la factura: pasa por el normalizador de importes para
+ * que un formato ambiguo (`1.234`) quede vacío y no salga como otro número.
+ */
+const avaluoExportable = (valor: string | null, confiable: string | null): string | null =>
+  confiable === 'true' || !valor ? valor : importeFacturaN(valor);
+
+/** Las tres celdas de UNA fila. Un avalúo de 0 es 0: el vacío significa «sin dato» (número y fecha: «sin dato fiable»). */
 export function celdasFacturaImpuestos(f: FilaConsultaFacturaImpuestos): CeldasFacturaImpuestos {
   return {
     numeroFactura: celdaTexto(siFiable(f.numeroFacturaValor, f.numeroFacturaConfiable)),
     fechaFactura: celdaFecha(siFiable(f.fechaFacturaValor, f.fechaFacturaConfiable)),
-    avaluoComercial: celdaNumero(siFiable(f.avaluoComercialValor, f.avaluoComercialConfiable)),
+    avaluoComercial: celdaNumero(avaluoExportable(f.avaluoComercialValor, f.avaluoComercialConfiable)),
   };
 }
