@@ -304,6 +304,24 @@ test.describe('FLITO — Derechos · Drive de la secretaría', () => {
   });
 });
 
+test.describe('FLITO — Derechos · cuenta sin permiso sobre la carpeta', () => {
+  test('dice que falta permiso, no que la sesión caducó, y deja renovar', async ({ page }) => {
+    await loginAs(page, { ...OPERACIONES_USER, funciones: [...funcionesDe(OPERACIONES_USER), 'derechos.drive.procesar'] });
+    await mockListas(page);
+    await page.route(/\/api\/flito\/derechos\/drive\/archivos/, (route) => route.fulfill({
+      status: 503, contentType: 'application/json',
+      body: JSON.stringify({ error: 'La cuenta no tiene permiso.', code: 'SittiNoAccessError' }),
+    }));
+
+    await page.goto('/flito/derechos');
+    await page.getByRole('tab', { name: /Drive · Medellín/ }).click();
+
+    await expect(page.getByText('La cuenta no tiene permiso sobre la carpeta de OneDrive SITTI.')).toBeVisible();
+    await expect(page.getByText(/caducó/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Renovar acceso' })).toBeVisible();
+  });
+});
+
 test.describe('FLITO — Derechos · Renovar acceso con otra renovación en curso', () => {
   // `cancelar` = respuesta del POST cancelar; `iniciar` queda ocupado hasta que alguien descarta.
   async function abrirModalOcupado(page: import('@playwright/test').Page, cancelar: { status: number; body: object }) {

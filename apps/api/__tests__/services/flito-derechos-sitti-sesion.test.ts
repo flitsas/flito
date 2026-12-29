@@ -5,6 +5,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const envMock = {
+  SITTI_LOGIN_URL: undefined as string | undefined,
+  SITTI_DRIVE_ID: 'drive-test',
+  SITTI_FLIT_FOLDER_ITEM_ID: 'folder-flit',
   SITTI_BASE_SITE_URL: 'https://sitticol-my.sharepoint.com/personal/demo_sitti_com_co',
   SITTI_STORAGE_STATE_PATH: '/data/sitti_storage_state.json',
   SITTI_SESSION_URL: 'http://sitti-session.test:8080',
@@ -50,6 +53,7 @@ beforeEach(() => {
   envMock.SITTI_SESSION_TICKET_SECRET = 'test-ticket-secret-32chars!!!!!';
   envMock.SITTI_BASE_SITE_URL = 'https://sitticol-my.sharepoint.com/personal/demo_sitti_com_co';
   envMock.SITTI_STORAGE_STATE_PATH = '/data/sitti_storage_state.json';
+  envMock.SITTI_LOGIN_URL = undefined;
 });
 
 afterEach(() => {
@@ -179,6 +183,45 @@ describe('flito-derechos-sitti-sesion — iniciar / estado / cancelar', () => {
   it('cancelar sin job ni en la API ni en el sidecar → 404', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(404, {}));
     await expect(cancelarSesion()).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('flito-derechos-sitti-sesion — URL de login, verificación y permiso', () => {
+  const job = { jobId: '77777777-7777-7777-7777-777777777777', status: 'starting' };
+  const enviado = () => JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+
+  it('sin SITTI_LOGIN_URL abre la base y manda la consulta de la carpeta como verificación', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, job));
+    await iniciarSesion(1);
+    expect(enviado().loginUrl).toBe(envMock.SITTI_BASE_SITE_URL);
+    expect(enviado().verifyUrl).toBe(
+      `${envMock.SITTI_BASE_SITE_URL}/_api/v2.0/drives/drive-test/items/folder-flit/children?$top=1`,
+    );
+  });
+
+  it('con SITTI_LOGIN_URL abre esa URL y la verificación sigue sobre la base', async () => {
+    envMock.SITTI_LOGIN_URL = 'https://sitticol-my.sharepoint.com/personal/demo_sitti_com_co/Documents/FLIT';
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, job));
+    await iniciarSesion(1);
+    expect(enviado().loginUrl).toBe(envMock.SITTI_LOGIN_URL);
+    expect(enviado().verifyUrl).toContain(`${envMock.SITTI_BASE_SITE_URL}/_api/`);
+  });
+
+  it.each([
+    'https://otro.sharepoint.com/carpeta',
+    'http://sitticol-my.sharepoint.com/carpeta',
+  ])('SITTI_LOGIN_URL %s → 503 de configuración sin llamar al sidecar', async (url) => {
+    envMock.SITTI_LOGIN_URL = url;
+    await expect(iniciarSesion(1)).rejects.toMatchObject({ status: 503, message: PUBLIC_MSG.MSG_CONFIG });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('job NO_ACCESS → mensaje de permiso, no de sesión', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(201, job))
+      .mockResolvedValueOnce(jsonResponse(200, { status: 'failed', errorCode: 'NO_ACCESS' }));
+    await iniciarSesion(1);
+    expect(await estadoSesion()).toMatchObject({ status: 'failed', message: PUBLIC_MSG.MSG_NO_ACCESS });
   });
 });
 

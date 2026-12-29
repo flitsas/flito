@@ -154,7 +154,8 @@ async function abrirSoporte(soporteId: string): Promise<void> {
  *
  * Origen: OneDrive/SharePoint de SITTI (consolidados diarios). Misma UX: listar + Procesar a
  * demanda; el resultado se ve en las pestañas de al lado. Si la sesión caducó
- * (`code === 'SessionExpiredError'`), CTA «Renovar acceso» + modal noVNC; en
+ * (`code === 'SessionExpiredError'`) o la cuenta no tiene permiso (`SittiNoAccessError`, se puede
+ * entrar con otra), CTA «Renovar acceso» + modal noVNC; en
  * `SittiConfigError` no se ofrece renovar (config incompleta ≠ cookies).
  *
  * Es bajo demanda: se elige el día. Nada se sube desde la máquina de quien opera.
@@ -172,8 +173,12 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
   const [nonce, setNonce] = useState(0);
   const [modalRenovar, setModalRenovar] = useState(false);
   const renovarBtnRef = useRef<HTMLButtonElement>(null);
-  const sesionCaducada = errorCode === 'SessionExpiredError';
-  const mostrarCtaRenovar = sesionCaducada && puedeRenovarSesion;
+  const avisoSesion = errorCode === 'SessionExpiredError'
+    ? { titulo: 'La sesión de OneDrive SITTI caducó.', detalle: 'Renueva el acceso e inténtalo de nuevo.', cuenta: 'Inicia sesión con la cuenta de contabilidad.' }
+    : errorCode === 'SittiNoAccessError'
+      ? { titulo: 'La cuenta no tiene permiso sobre la carpeta de OneDrive SITTI.', detalle: 'Renueva el acceso con una cuenta autorizada o avisa a operaciones.', cuenta: 'Inicia sesión con una cuenta que pueda abrir la carpeta de recibos.' }
+      : null;
+  const mostrarCtaRenovar = avisoSesion !== null && puedeRenovarSesion;
 
   useEffect(() => {
     api.get<RegistroRow[]>('/flito/derechos/drive/registro')
@@ -340,7 +345,7 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
       {error && (archivos ?? []).length > 0 && (
         <InlineAlert
           tono="danger"
-          titulo={sesionCaducada ? 'La sesión de OneDrive SITTI caducó.' : undefined}
+          titulo={avisoSesion?.titulo}
           accion={mostrarCtaRenovar ? (
             <GradientButton
               ref={renovarBtnRef}
@@ -352,11 +357,11 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
             </GradientButton>
           ) : undefined}
         >
-          {sesionCaducada ? (
+          {avisoSesion ? (
             <>
-              <p className="m-0 mt-1">Renueva el acceso e inténtalo de nuevo.</p>
+              <p className="m-0 mt-1">{avisoSesion.detalle}</p>
               <p className="m-0 mt-1 text-[color:var(--color-text-secondary)]">
-                Inicia sesión con la cuenta de contabilidad. Si no puedes renovar ahora, carga los
+                {avisoSesion.cuenta} Si no puedes renovar ahora, carga los
                 recibos a mano desde «Cargar recibos» arriba.
               </p>
             </>
@@ -365,19 +370,19 @@ function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void })
       )}
 
       <FlitCard>
-        {estadoArchivos === 'error' && sesionCaducada ? (
+        {estadoArchivos === 'error' && avisoSesion ? (
           <div className="kit-vacio" role="alert" data-kit="error" data-testid="ui-error">
             <span className="kit-disco h-[72px] w-[72px] !text-[color:var(--kit-naranja)]">
               <Icono nombre="nube-alerta" size={36} />
             </span>
             <p className="!text-[color:var(--color-text-primary)] font-semibold">
-              La sesión de OneDrive SITTI caducó.
+              {avisoSesion.titulo}
             </p>
             <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
-              Renueva el acceso e inténtalo de nuevo.
+              {avisoSesion.detalle}
             </p>
             <p className="m-0 max-w-md text-sm text-[color:var(--color-text-tertiary)]">
-              Inicia sesión con la cuenta de contabilidad. Si no puedes renovar ahora, carga los
+              {avisoSesion.cuenta} Si no puedes renovar ahora, carga los
               recibos a mano desde «Cargar recibos» arriba.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">

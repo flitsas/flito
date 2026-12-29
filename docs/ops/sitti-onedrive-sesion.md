@@ -11,7 +11,7 @@ Cuando Drive · Medellín responde **503** `code: SessionExpiredError`, el opera
 1. `POST /api/flito/derechos/drive/sesion/iniciar` → el API pide un job al sidecar `flito-sitti-session` (ClusterIP) y setea cookie HttpOnly de ticket.
 2. La SPA abre noVNC same-origin (`GET …/drive/sesion/vnc`, proxy HTTP/WS del API).
 3. El operador inicia sesión (MFA si aplica) en el Chromium del sidecar.
-4. El sidecar escribe **atómico** el JSON en el PVC compartido (`SITTI_STORAGE_STATE_PATH`); el API relee el archivo en el siguiente listado **sin redeploy**.
+4. Solo cuando la consulta de la carpeta FLIT responde 200 en ese navegador, el sidecar escribe **atómico** el JSON en el PVC compartido (`SITTI_STORAGE_STATE_PATH`); el API relee el archivo en el siguiente listado **sin redeploy**.
 5. `GET …/drive/sesion/estado` → `succeeded`; cancelar con `POST …/drive/sesion/cancelar`.
 
 Sidecar: `apps/sitti-session/` (README + Dockerfile). Manifests GitOps **solo `flito-dev`** en este incremento (tarhos). **No** Ingress público al sidecar.
@@ -38,7 +38,8 @@ Vars del API para el sidecar:
 
 | Variable | Uso |
 |---|---|
-| `SITTI_BASE_SITE_URL` | Origen HTTPS del sitio personal SITTI (también `loginUrl` del job) |
+| `SITTI_BASE_SITE_URL` | Origen HTTPS del sitio personal SITTI (base de las consultas) |
+| `SITTI_LOGIN_URL` | Opcional: URL que abre el navegador al renovar (la carpeta, si la cuenta es invitada y no entra a la raíz). https y mismo host que la base; si falta, la base |
 | `SITTI_DRIVE_ID` | Id del drive |
 | `SITTI_FLIT_FOLDER_ITEM_ID` | Id de la carpeta `FLIT` |
 | `SITTI_STORAGE_STATE_PATH` | Ruta al JSON de cookies (PVC compartido con sidecar) |
@@ -48,7 +49,8 @@ Vars del API para el sidecar:
 
 ## Si falla
 
-- HTTP **503** + `code: SessionExpiredError` → cookies inválidas/401/403. Renovar desde la UI (DEV) o con el PoC.
+- HTTP **503** + `code: SessionExpiredError` → cookies inválidas, 401 o redirección. Renovar desde la UI (DEV) o con el PoC.
+- HTTP **503** + `code: SittiNoAccessError` → SharePoint devolvió 403: la cuenta no tiene permiso sobre la carpeta. Dar permiso o renovar con otra cuenta. El job de renovación termina con `errorCode: NO_ACCESS`.
 - HTTP **503** + `code: SittiConfigError` → vars incompletas: **no** se ofrece renovar en UI; avisar a operaciones.
 - **No** loguear cookies ni el contenido del storage_state ni tickets en claro.
 - Vigencia típica PoC: `FedAuth`/`rtFa` ~5 días; renovar antes o al primer 503.

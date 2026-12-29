@@ -22,6 +22,8 @@ export const MSG_SITTI_NO_DISPONIBLE =
   'OneDrive SITTI no está disponible. Avise a operaciones.';
 export const MSG_SITTI_SESION =
   'La sesión de OneDrive SITTI caducó o no está disponible. Avise a operaciones para renovarla e intente de nuevo.';
+export const MSG_SITTI_SIN_PERMISO =
+  'La cuenta de OneDrive SITTI no tiene permiso sobre la carpeta de recibos. Renueve el acceso con una cuenta autorizada o avise a operaciones.';
 export const MSG_SITTI_PDF_INVALIDO =
   'El archivo descargado de OneDrive SITTI no es un PDF válido.';
 
@@ -29,6 +31,14 @@ export class SessionExpiredError extends Error {
   constructor(message: string = MSG_SITTI_SESION) {
     super(message);
     this.name = 'SessionExpiredError';
+  }
+}
+
+/** 403 de SharePoint: la sesión vale, pero la cuenta no puede ver la carpeta o el archivo. */
+export class SittiNoAccessError extends Error {
+  constructor(message: string = MSG_SITTI_SIN_PERMISO) {
+    super(message);
+    this.name = 'SittiNoAccessError';
   }
 }
 
@@ -227,6 +237,16 @@ function parseChildren(items: unknown[]): SittiDriveItem[] {
 
 type FetchLike = typeof fetch;
 
+/** 403 es falta de permiso; 401 y las redirecciones, sesión caducada. */
+function errorDeRechazo(status: number): Error {
+  return status === 403 ? new SittiNoAccessError() : new SessionExpiredError();
+}
+
+/** Listado de hijos de una carpeta: lo usa el conector y la verificación del sidecar al renovar. */
+export function sittiChildrenUrl(baseSiteUrl: string, driveId: string, itemId: string, top: number): string {
+  return `${baseSiteUrl.replace(/\/$/, '')}/_api/v2.0/drives/${driveId}/items/${encodeURIComponent(itemId)}/children?$top=${top}`;
+}
+
 async function fetchPaginatedV2(
   initialUrl: string,
   cookieHeader: string,
@@ -248,7 +268,7 @@ async function fetchPaginatedV2(
 
     if (resp.status === 401 || resp.status === 403) {
       log.warn({ status: resp.status, path: new URL(nextUrl).pathname }, 'SharePoint rechazó listado SITTI');
-      throw new SessionExpiredError();
+      throw errorDeRechazo(resp.status);
     }
     if (resp.status >= 300 && resp.status < 400) {
       // Redirect a login de Entra suele indicar sesión muerta.
@@ -274,7 +294,7 @@ async function listChildren(
   cfg: ReturnType<typeof requireConfig>,
   fetchImpl: FetchLike,
 ): Promise<SittiDriveItem[]> {
-  const url = `${cfg.baseSiteUrl}/_api/v2.0/drives/${cfg.driveId}/items/${encodeURIComponent(itemId)}/children?$top=200`;
+  const url = sittiChildrenUrl(cfg.baseSiteUrl, cfg.driveId, itemId, 200);
   const raw = await fetchPaginatedV2(url, cookieHeader, cfg.baseSiteUrl, fetchImpl);
   return parseChildren(raw);
 }
@@ -335,7 +355,7 @@ export async function downloadSittiPdf(
     });
     if (metaResp.status === 401 || metaResp.status === 403 || (metaResp.status >= 300 && metaResp.status < 400)) {
       log.warn({ status: metaResp.status, fileId }, 'SharePoint rechazó metadatos SITTI');
-      throw new SessionExpiredError();
+      throw errorDeRechazo(metaResp.status);
     }
     if (!metaResp.ok) {
       log.warn({ status: metaResp.status, fileId }, 'metadatos SITTI no disponibles');
@@ -351,7 +371,7 @@ export async function downloadSittiPdf(
   });
   if (resp.status === 401 || resp.status === 403) {
     log.warn({ status: resp.status, fileId, name }, 'SharePoint rechazó descarga SITTI');
-    throw new SessionExpiredError();
+    throw errorDeRechazo(resp.status);
   }
   if (!resp.ok) {
     log.warn({ status: resp.status, fileId, name }, 'descarga SITTI falló');
