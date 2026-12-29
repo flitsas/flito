@@ -68,7 +68,7 @@ async function buildApp() {
 
 /** El titular existe y su clave actual verifica (o no). */
 function titular(id: number, role: string, actualOk = true) {
-  selectMock.mockReturnValueOnce(chain([{ id, passwordHash: 'hash-viejo', role, active: true, deletedAt: null }]));
+  selectMock.mockReturnValueOnce(chain([{ id, username: `u${id}`, passwordHash: 'hash-viejo', role, active: true, deletedAt: null }]));
   argonVerifyMock.mockResolvedValueOnce(actualOk);
 }
 

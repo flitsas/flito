@@ -108,14 +108,14 @@ describe('POST /api/auth/login — validación zod', () => {
 });
 
 describe('POST /api/auth/login — lockout', () => {
-  it('cuenta bloqueada (locked=true) → 429 con remainingMins', async () => {
+  it('cuenta bloqueada (locked=true) → 429 con remainingMins, sin verificar la contraseña', async () => {
+    selectMock.mockReturnValueOnce(chain([])); // Bug #15273: primero se resuelve la cuenta
     checkLockoutMock.mockResolvedValueOnce({ locked: true, remainingMins: 12 });
     const app = await buildApp();
     const r = await request(app).post('/api/auth/login').send({ username: 'u', password: 'p' });
     expect(r.status).toBe(429);
     expect(r.body.error).toMatch(/12 minutos/);
-    // No tocó BD
-    expect(selectMock).not.toHaveBeenCalled();
+    expect(argonVerifyMock).not.toHaveBeenCalled();
   });
 });
 

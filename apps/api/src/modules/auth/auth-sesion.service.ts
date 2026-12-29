@@ -8,7 +8,7 @@
 import type { Request } from 'express';
 import { z } from 'zod';
 import { SignJWT } from 'jose';
-import { asc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNull, sql, type SQL } from 'drizzle-orm';
 import type { MfaResumenUsuario, PendienteDesafio, RespuestaSesion } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoGestorOrganismos, permisosRoles, users } from '../../db/schema.js';
@@ -84,11 +84,15 @@ export async function sobreDePermisos(userId: number, companiaId: number | null)
 // Username case-insensitive: 'edison' debe matchear 'Edison'/'EDISON'/etc.
 // HU #13255 (D1): `rolNombre` = `permisos_roles.nombre` en la MISMA consulta (LEFT JOIN, sin una
 // lectura de más por login); `null` si el rol no tiene fila en el catálogo.
-async function cargarUsuario(donde: SQL) {
-  const [user] = await db.select({ ...getTableColumns(users), rolNombre: permisosRoles.nombre })
+function cargarUsuarios(donde: SQL, limite: number) {
+  return db.select({ ...getTableColumns(users), rolNombre: permisosRoles.nombre })
     .from(users)
     .leftJoin(permisosRoles, eq(permisosRoles.codigo, users.role))
-    .where(donde).limit(1);
+    .where(donde).limit(limite);
+}
+
+async function cargarUsuario(donde: SQL) {
+  const [user] = await cargarUsuarios(donde, 1);
   return user;
 }
 
@@ -96,6 +100,37 @@ export type UsuarioLogin = NonNullable<Awaited<ReturnType<typeof cargarUsuario>>
 
 export function usuarioPorUsername(username: string) {
   return cargarUsuario(sql`lower(${users.username}) = lower(${username})`);
+}
+
+export interface IdentificadorResuelto {
+  /** La cuenta a la que apunta lo tecleado; `undefined` si no hay ninguna o el correo es de varias. */
+  user: UsuarioLogin | undefined;
+  /**
+   * Con qué se lleva el lockout (Bug #15273): el `username` de la cuenta, para que entrar por usuario o por correo
+   * sume al mismo contador; sin cuenta, lo tecleado.
+   */
+  claveLockout: string;
+}
+
+/**
+ * Bug #15273: el campo `username` del login admite nombre de usuario o correo. Con `@` se busca primero por correo
+ * entre las cuentas habilitadas; como `users.email` no es único (ADR-0059 D8), si es de más de una no se elige
+ * ninguna. Sin coincidencia por correo se busca por username (cuentas históricas con `@`).
+ */
+export async function usuarioPorIdentificador(identificador: string): Promise<IdentificadorResuelto> {
+  if (!identificador.includes('@')) {
+    const user = await usuarioPorUsername(identificador);
+    return { user, claveLockout: user?.username ?? identificador };
+  }
+  // Los teclados móviles dejan espacios al autocompletar un correo; sin recortarlos, además, cada variante de un
+  // correo inexistente llevaría su propio contador y la diferencia delataría a los que sí existen.
+  const correo = identificador.trim();
+  const porCorreo = await cargarUsuarios(
+    and(sql`lower(${users.email}) = lower(${correo})`, eq(users.active, true), isNull(users.deletedAt))!, 2,
+  );
+  if (porCorreo.length > 1) return { user: undefined, claveLockout: correo };
+  const user = porCorreo[0] ?? await usuarioPorUsername(identificador);
+  return { user, claveLockout: user?.username ?? correo };
 }
 
 export function usuarioPorId(id: number) {

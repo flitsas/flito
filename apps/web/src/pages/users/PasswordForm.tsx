@@ -37,7 +37,7 @@ export default function PasswordForm({ user, isSelf, onClose, onSaved }: { user:
       <form onSubmit={submit} className="space-y-4">
         {isSelf && (
           <Field label="Contraseña actual">
-            <input required type="password" value={f.currentPassword} onChange={(e) => setF({ ...f, currentPassword: e.target.value })} className={inputCls} />
+            <input required type="password" autoComplete="current-password" value={f.currentPassword} onChange={(e) => setF({ ...f, currentPassword: e.target.value })} className={inputCls} />
           </Field>
         )}
         {!isSelf && (
@@ -46,12 +46,12 @@ export default function PasswordForm({ user, isSelf, onClose, onSaved }: { user:
           </InlineAlert>
         )}
         <Field label="Contraseña nueva">
-          <input required type="password" minLength={8} pattern={PASSWORD_PATTERN} title={PASSWORD_TITLE}
+          <input required type="password" minLength={8} autoComplete="new-password" pattern={PASSWORD_PATTERN} title={PASSWORD_TITLE}
             value={f.newPassword} onChange={(e) => setF({ ...f, newPassword: e.target.value })} className={inputCls} />
           <p className="mt-1 text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{PASSWORD_TITLE}</p>
         </Field>
         <Field label="Confirmar nueva">
-          <input required type="password" minLength={8} value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} className={inputCls} />
+          <input required type="password" minLength={8} autoComplete="new-password" value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} className={inputCls} />
         </Field>
         <Footer onClose={onClose} submitting={submitting} label="Cambiar contraseña" />
       </form>

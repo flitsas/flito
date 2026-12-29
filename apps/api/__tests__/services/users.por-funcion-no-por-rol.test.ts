@@ -90,7 +90,7 @@ describe('HU #13425 AC2 — un rol LLAMADO admin sin la función → 403', () =>
 describe('HU #13425 AC2/AC7 — otro nombre de rol con la función → pasa', () => {
   it('rol `gestor_personas` con `usuarios.contrasena.cambiar_ajena` cambia la contraseña ajena → 200', async () => {
     const auth = await sesion(404, 'gestor_personas', ['usuarios.contrasena.cambiar_ajena']);
-    selectMock.mockReturnValueOnce(chain([{ id: 9, passwordHash: 'h', role: 'auditor', active: true, deletedAt: null }]));
+    selectMock.mockReturnValueOnce(chain([{ id: 9, username: 'ajeno', passwordHash: 'h', role: 'auditor', active: true, deletedAt: null }]));
     const r = await request(await buildApp()).patch('/api/users/9/password').set('Authorization', auth)
       .send({ currentPassword: 'x', newPassword: STRONG_PWD });
     expect(r.status).toBe(200);

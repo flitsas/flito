@@ -104,7 +104,7 @@ test.describe('Ingreso con MFA (L2-L5, V1-V2)', () => {
       await ingresar(page, desafio(['mfa'], expiraEn()));
       await page.getByLabel('Código de 6 dígitos').fill('123456');
       await page.getByRole('button', { name: 'Verificar' }).click();
-      await expect(page.getByText('Pasó demasiado tiempo. Vuelve a ingresar tu usuario y contraseña.')).toBeVisible();
+      await expect(page.getByText('Pasó demasiado tiempo. Vuelve a ingresar tu usuario o correo y tu contraseña.')).toBeVisible();
       await expect(page.getByText('El inicio de sesión venció.')).toHaveCount(0);
       await expect(page.locator('#login-username')).toBeVisible();
       await expect(page.locator('#login-password')).toHaveValue('');
