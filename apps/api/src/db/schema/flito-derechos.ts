@@ -1,6 +1,6 @@
 // FLITO Derechos de tránsito: `flito_derechos_tramite` y los pendientes por reintento. Se re-exporta desde `../schema.ts` (HU #13984).
 import {
-  pgTable, varchar, boolean, timestamp, integer, date, index, jsonb, numeric, uuid, check,
+  pgTable, varchar, boolean, timestamp, integer, date, index, jsonb, numeric, uuid, check, smallint,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { ExtraccionDerechoTramite } from '@operaciones/shared-types';
@@ -107,4 +107,22 @@ export const flitoDerechosPendientes = pgTable('flito_derechos_pendientes', {
   // El reintento barre solo los no resueltos; el índice por placa es el que usa ese barrido.
   pendientePlacaIdx: index('idx_flito_derechos_pendientes_placa').on(t.placa, t.resuelto),
   pendienteConceptoIdx: index('idx_flito_pendientes_concepto').on(t.concepto, t.resuelto),
+}));
+
+// Épica #15156 (0395): interruptor y hora de la corrida automática del Drive de derechos. UNA fila
+// (`id = 1`) sembrada APAGADA; fila ausente = apagado.
+export const flitoDerechosDriveAutomatico = pgTable('flito_derechos_drive_automatico', {
+  id: smallint('id').primaryKey().default(1),
+  activo: boolean('activo').notNull().default(false),
+  /** Hora en punto de Bogotá, 0-23. */
+  hora: smallint('hora').notNull().default(9),
+  /** Corte del último encendido: la corrida solo toma lo modificado después. */
+  activadoDesde: timestamp('activado_desde', { withTimezone: true }),
+  /** Día (Bogotá) ya corrido; evita repetir tras un reinicio. */
+  ultimaCorridaDia: date('ultima_corrida_dia'),
+  actualizadoEn: timestamp('actualizado_en', { withTimezone: true }),
+  actualizadoPor: integer('actualizado_por').references(() => users.id),
+}, (t) => ({
+  unaFila: check('ck_flito_derechos_drive_automatico_una_fila', sql`${t.id} = 1`),
+  horaRango: check('ck_flito_derechos_drive_automatico_hora', sql`${t.hora} BETWEEN 0 AND 23`),
 }));

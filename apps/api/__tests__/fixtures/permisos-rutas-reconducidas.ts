@@ -238,6 +238,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/iniciar', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/sesion/estado', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/sesion/cancelar', codigo: 'derechos.drive.procesar' },
+  // Épica #15156: corrida automática y «Procesar todo».
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/automatico', codigo: 'derechos.drive.listar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'PUT', ruta: '/drive/automatico', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/lote/previa', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/drive/lote', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/lote', codigo: 'derechos.drive.procesar' },
+  { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'POST', ruta: '/drive/lote/detener', codigo: 'derechos.drive.procesar' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/candidatos/:placa', codigo: 'derechos.candidatos.ver' },
   { fichero: 'flito-derechos/flito-derechos.routes.ts', metodo: 'GET', ruta: '/soporte/:id', codigo: 'derechos.soporte.descargar' },
   // flito-tramites/flito-tramites.routes.ts

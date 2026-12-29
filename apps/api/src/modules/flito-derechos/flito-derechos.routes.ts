@@ -11,6 +11,7 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { alcanceDe, soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
 import { audit } from '../../shared/middleware/audit.js';
+import { loggerFor } from '../../shared/logger.js';
 import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
 import { firmarDescargaEntidad } from '../../services/storage.js';
 import { storageKeySoporte } from '../flito-revisiones/flito-revisiones.service.js';
@@ -19,14 +20,21 @@ import {
   type DerechoCtx,
 } from './flito-derechos.service.js';
 import {
-  archivosDelDrive, procesarArchivoDrive, registroProcesados, ProcesadorError,
+  archivosDelDrive, procesarArchivoDrive, registroProcesados, ArchivoEnProcesoError, ProcesadorError,
 } from './flito-derechos-drive.service.js';
+import { guardarAutomatico, leerAutomatico } from './flito-derechos-drive.automatico.service.js';
+import {
+  LoteEnCursoError, SinLoteEnCursoError, detenerLote, esFechaReal, estadoLote, iniciarLote, pendientesDeLote,
+} from './flito-derechos-drive.lote.service.js';
+import { errorSinPii } from './flito-derechos-drive.log.js';
 import {
   InvalidPdfDownloadError, SessionExpiredError, SittiConfigError, SittiNoAccessError,
 } from '../../services/sittiDrive.js';
 import type { ArchivoPlano } from '../../shared/archivos/expandir-zip.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
-import { drFlitGestionLimiter, sittiCancelarLimiter, sittiSesionLimiter } from '../../shared/middleware/rateLimiter.js';
+import {
+  derechosLoteLimiter, drFlitGestionLimiter, sittiCancelarLimiter, sittiSesionLimiter,
+} from '../../shared/middleware/rateLimiter.js';
 import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import type { ResultadoGestion, TarjetaDerechoGestion } from '@operaciones/shared-types';
@@ -35,14 +43,12 @@ import {
 } from './flito-derechos-sitti-sesion.service.js';
 
 const router = Router();
+const log = loggerFor('flito-derechos-routes');
 
 router.use(authMiddleware);
 
 // `financiera` sale de aquí (HU #10979): los derechos de tránsito los gestiona Operaciones, que es
 // quien carga los recibos. Finanzas ve su valor en el reporte de costos, que es lo que necesita.
-
-/** Archivos del Drive en curso, para no procesar el mismo dos veces a la vez. */
-const procesando = new Set<string>();
 
 const MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'application/zip', 'application/x-zip-compressed'];
 const upload = multerUtf8({
@@ -190,13 +196,8 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
   const parsed = procesarSchema.safeParse(req.body ?? {});
   if (!parsed.success) { res.status(400).json({ error: 'Falta el archivo a procesar' }); return; }
 
-  const fileId = parsed.data.fileId;
-  // Dos procesamientos del mismo archivo a la vez duplicarían el gasto de OCR para llegar al mismo
-  // resultado; el segundo espera a que termine el primero.
-  if (procesando.has(fileId)) { res.status(409).json({ error: 'Ese archivo ya se está procesando' }); return; }
-  procesando.add(fileId);
   try {
-    const r = await procesarArchivoDrive(fileId, await contexto(req));
+    const r = await procesarArchivoDrive(parsed.data.fileId, await contexto(req));
     await audit(req, {
       action: 'update', resource: 'flito_derecho_tramite',
       detail: `Drive «${r.archivo}»: ${r.placasUnicas} placa(s), ${r.registrados.length} registrado(s), `
@@ -204,6 +205,7 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
     });
     res.json(r);
   } catch (e) {
+    if (e instanceof ArchivoEnProcesoError) { res.status(409).json({ error: e.message }); return; }
     if (e instanceof ProcesadorError) { res.status(e.status).json({ error: e.message }); return; }
     if (e instanceof SessionExpiredError || e instanceof SittiNoAccessError || e instanceof SittiConfigError) {
       res.status(503).json({ error: e.message, code: e.name });
@@ -214,8 +216,90 @@ router.post('/drive/procesar', soloSinEnlace(), exigirFuncion('derechos.drive.pr
       return;
     }
     handleError(res, e);
-  } finally {
-    procesando.delete(fileId);
+  }
+});
+
+// ── Corrida automática y «Procesar todo» (Épica #15156) ──────────────────────
+// Ver si está encendida basta con listar; cambiarla y lanzar el lote, las guardas de /drive/procesar.
+const automaticoSchema = z.object({ activo: z.boolean(), hora: z.number().int().min(0).max(23) });
+/** `desde` opcional; una fecha que no existe en el calendario (31-02) es un 400, no un filtro raro. */
+const desdeSchema = z.object({
+  desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(esFechaReal).optional(),
+});
+const DESDE_INVALIDO = 'La fecha «desde» debe ser una fecha válida con formato AAAA-MM-DD';
+
+/** El listado de SharePoint falló: 503 con mensaje de usuario, el detalle solo al log. */
+function errorListado(res: Response, e: unknown): void {
+  if (e instanceof SessionExpiredError || e instanceof SittiNoAccessError || e instanceof SittiConfigError) {
+    res.status(503).json({ error: e.message, code: e.name });
+    return;
+  }
+  log.error(errorSinPii(e), 'No se pudieron listar los consolidados pendientes');
+  res.status(503).json({ error: 'OneDrive SITTI no está disponible. Avise a operaciones.' });
+}
+
+router.get('/drive/automatico', soloSinEnlace(), exigirFuncion('derechos.drive.listar'), async (_req: Request, res: Response) => {
+  res.json(await leerAutomatico());
+});
+
+router.put('/drive/automatico', soloSinEnlace(), exigirFuncion('derechos.drive.procesar'), async (req: Request, res: Response) => {
+  const parsed = automaticoSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Indique si queda encendido (activo) y la hora en punto, de 0 a 23 (hora)' });
+    return;
+  }
+  const { activo, hora } = parsed.data;
+  const estado = await guardarAutomatico(activo, hora, Number(req.user!.sub));
+  await audit(req, {
+    action: 'update', resource: 'flito_derechos_drive_automatico', resourceId: '1',
+    detail: `Corrida automática del Drive: ${activo ? 'encendida' : 'apagada'}, hora ${hora}:00`,
+  });
+  res.json(estado);
+});
+
+router.get('/drive/lote/previa', soloSinEnlace(), exigirFuncion('derechos.drive.procesar'), async (req: Request, res: Response) => {
+  const parsed = desdeSchema.safeParse(req.query);
+  if (!parsed.success) { res.status(400).json({ error: DESDE_INVALIDO }); return; }
+  try {
+    res.json({ total: (await pendientesDeLote(parsed.data.desde)).length });
+  } catch (e) { errorListado(res, e); }
+});
+
+router.get('/drive/lote', soloSinEnlace(), exigirFuncion('derechos.drive.procesar'), (_req: Request, res: Response) => {
+  res.json(estadoLote());
+});
+
+router.post('/drive/lote', soloSinEnlace(), exigirFuncion('derechos.drive.procesar'), derechosLoteLimiter, async (req: Request, res: Response) => {
+  const parsed = desdeSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: DESDE_INVALIDO }); return; }
+  const { desde } = parsed.data;
+  try {
+    const estado = await iniciarLote(await contexto(req), desde, (fin) => audit(req, {
+      action: 'update', resource: 'flito_derecho_tramite',
+      detail: `Procesar todo del Drive ${fin.estado}: ${fin.procesados} procesado(s), ${fin.fallidos.length} fallido(s) de ${fin.total}`,
+    }));
+    await audit(req, {
+      action: 'update', resource: 'flito_derecho_tramite',
+      detail: `Procesar todo del Drive iniciado: ${estado.total} consolidado(s), ${desde ? `desde ${desde}` : 'todos'}`,
+    });
+    res.status(202).json(estado);
+  } catch (e) {
+    if (e instanceof LoteEnCursoError) { res.status(409).json({ error: e.message }); return; }
+    errorListado(res, e);
+  }
+});
+
+router.post('/drive/lote/detener', soloSinEnlace(), exigirFuncion('derechos.drive.procesar'), async (req: Request, res: Response) => {
+  try {
+    const estado = detenerLote();
+    await audit(req, {
+      action: 'update', resource: 'flito_derecho_tramite',
+      detail: `Procesar todo del Drive: detención pedida con ${estado.procesados} de ${estado.total} procesado(s)`,
+    });
+    res.json(estado);
+  } catch (e) {
+    if (e instanceof SinLoteEnCursoError) { res.status(409).json({ error: e.message }); return; }
+    throw e;
   }
 });
 

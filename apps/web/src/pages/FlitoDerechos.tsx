@@ -9,9 +9,9 @@
 // La resolución de ambigüedades (una placa con varios trámites) NO vive aquí: se hace en la cola
 // de revisión que ya existe, para que Operaciones tenga una sola bandeja que atender.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { api, codigoDeError, errorMessage } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import { FlitCard, FlitTable, FlitTh, FlitTr, flitInp } from '../components/flit/flitPageKit';
 import GradientButton from '../components/flit/GradientButton';
@@ -20,30 +20,20 @@ import PanelFiltros, { type FiltroAplicado } from '../components/flit/PanelFiltr
 import FlitUploadBox from '../components/flit/FlitUploadBox';
 import DataTable, { type ColumnaTabla } from '../components/flit/DataTable';
 import Paginacion from '../components/flit/Paginacion';
-import InlineAlert from '../components/flit/InlineAlert';
 import { EstadoVista } from '../components/flit/Cargador';
 import { EtiquetaEstado } from '../components/flit/Bloques';
-import { Icono } from '../components/flit/kit/Icono';
 import { registrarEstados, type EstadoKit } from '../components/flit/kit/tonos';
-import StatusChip, { type ChipTone } from '../components/flit/StatusChip';
+import StatusChip from '../components/flit/StatusChip';
 import ThFiltroMulti from '../components/flit/ThFiltroMulti';
 import RangoFechas from '../components/flit/RangoFechas';
 import FiltrosInteligentes, { type Preset } from '../components/flit/FiltrosInteligentes';
 import { CeldaTramite, CeldaVehiculo, CeldaFechas, ENCABEZADOS_COMUNES } from '../components/flit/columnasComunes';
 import VisorSoportes from '../components/flit/VisorSoportes';
-import ModalRenovarSesionSitti from '../components/flito/derechos/ModalRenovarSesionSitti';
-import { useAuth } from '../lib/auth';
+import TabDrive from '../components/flito/derechos/TabDrive';
+import { pesos, type ItemDerecho, type ResultadoCarga } from '../components/flito/derechos/tipos';
 
 const PAGE_SIZE = 50;
 
-interface ItemDerecho {
-  archivo: string; placa: string | null; idFlit: string | null;
-  registroId: string | null; valor: string | null; detalle: string;
-}
-interface ResultadoCarga {
-  registrados: ItemDerecho[]; enRevision: ItemDerecho[]; duplicados: ItemDerecho[];
-  pendientes: ItemDerecho[]; omitidas: ItemDerecho[]; fallidos: ItemDerecho[];
-}
 interface DerechoRow {
   id: string; tramiteId: string; idFlit: string; placa: string | null;
   organismoCodigo: string | null; empresa: string | null; valor: string | null;
@@ -84,30 +74,6 @@ function ArchivoOrigen({ d }: { d: DerechoRow }) {
   );
 }
 
-interface ArchivoDrive {
-  fileId: string; nombre: string; tamanoBytes: number | null;
-  modificadoEn: string | null; modificadoPor: string | null;
-  procesadoEn: string | null; omitidoEn: string | null;
-}
-interface ResultadoProcesoDrive extends ResultadoCarga {
-  archivo: string; totalPaginas: number; cuentasDetectadas: number; placasUnicas: number;
-}
-
-/** Una pasada del procesador. Sobrevive al archivo: por eso hay `sigueEnDrive`. */
-interface RegistroRow {
-  id: number; fileId: string | null; nombreArchivo: string | null; estado: string;
-  modificadoPor: string | null; modificadoEn: string | null;
-  totalPaginas: number | null; cuentasDetectadas: number | null; placasUnicas: number | null;
-  valorTotal: string | null; error: string | null; procesadoEn: string; sigueEnDrive: boolean;
-}
-const TONO_ESTADO_PROC: Record<string, ChipTone> = {
-  completado: 'success', error: 'danger', omitido: 'neutral', procesando: 'active',
-};
-const ETIQUETA_ESTADO_PROC: Record<string, string> = {
-  completado: 'Procesado', error: 'Con error', omitido: 'Dado por visto', procesando: 'En curso',
-};
-
-
 // Cada canasta con su tono: lo que exige intervención humana no puede verse igual que lo resuelto.
 // Tono y glifo del UI Kit 2026 (decisión de diseño D7): el duplicado por hash se descarta (papelera,
 // amarillo «revocado»); turquesa no, porque en el kit es un resultado positivo.
@@ -122,8 +88,6 @@ const CANASTAS = [
 
 registrarEstados(Object.fromEntries(CANASTAS.map((c) => [`derecho-${c.clave}`, { tono: c.tono, glifo: c.glifo }])));
 
-const pesos = (v: string | null): string =>
-  v === null ? '—' : `$ ${Number(v).toLocaleString('es-CO', { maximumFractionDigits: 0 })}`;
 /**
  * `fechaPago` es una fecha SIN hora (columna `date`): formatearla con `new Date(...)` la interpreta
  * como medianoche UTC y, al renderizarla en hora de Colombia (UTC−5), retrocede un día — el recibo
@@ -134,11 +98,6 @@ const fecha = (v: string | null): string => {
   const [y, m, d] = v.slice(0, 10).split('-');
   return `${Number(d)}/${Number(m)}/${y}`;
 };
-const tamano = (b: number | null): string =>
-  b === null ? '—' : b > 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
-const fechaHora = (v: string): string =>
-  new Date(v).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
-
 /** Abre el soporte en una pestaña nueva. La URL viene firmada y caduca. */
 async function abrirSoporte(soporteId: string): Promise<void> {
   try {
@@ -147,288 +106,6 @@ async function abrirSoporte(soporteId: string): Promise<void> {
   } catch (e) {
     toast.error(errorMessage(e));
   }
-}
-
-/**
- * Pestaña Drive · Medellín (HU #11010 / Épica #15156).
- *
- * Origen: OneDrive/SharePoint de SITTI (consolidados diarios). Misma UX: listar + Procesar a
- * demanda; el resultado se ve en las pestañas de al lado. Si la sesión caducó
- * (`code === 'SessionExpiredError'`) o la cuenta no tiene permiso (`SittiNoAccessError`, se puede
- * entrar con otra), CTA «Renovar acceso» + modal noVNC; en
- * `SittiConfigError` no se ofrece renovar (config incompleta ≠ cookies).
- *
- * Es bajo demanda: se elige el día. Nada se sube desde la máquina de quien opera.
- */
-function TabDrive({ onProcesado }: { onProcesado: (r: ResultadoCarga) => void }) {
-  const { hasFuncion } = useAuth();
-  // Misma guarda que POST /drive/sesion/* (`derechos.drive.procesar`, admin-only; AC6).
-  const puedeRenovarSesion = hasFuncion('derechos.drive.procesar');
-  const [archivos, setArchivos] = useState<ArchivoDrive[] | null>(null);
-  const [registro, setRegistro] = useState<RegistroRow[] | null>(null);
-  const [verRegistro, setVerRegistro] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [procesando, setProcesando] = useState<string | null>(null);
-  const [nonce, setNonce] = useState(0);
-  const [modalRenovar, setModalRenovar] = useState(false);
-  const renovarBtnRef = useRef<HTMLButtonElement>(null);
-  const avisoSesion = errorCode === 'SessionExpiredError'
-    ? { titulo: 'La sesión de OneDrive SITTI caducó.', detalle: 'Renueva el acceso e inténtalo de nuevo.', cuenta: 'Inicia sesión con la cuenta de contabilidad.' }
-    : errorCode === 'SittiNoAccessError'
-      ? { titulo: 'La cuenta no tiene permiso sobre la carpeta de OneDrive SITTI.', detalle: 'Renueva el acceso con una cuenta autorizada o avisa a operaciones.', cuenta: 'Inicia sesión con una cuenta que pueda abrir la carpeta de recibos.' }
-      : null;
-  const mostrarCtaRenovar = avisoSesion !== null && puedeRenovarSesion;
-
-  useEffect(() => {
-    api.get<RegistroRow[]>('/flito/derechos/drive/registro')
-      .then(setRegistro)
-      .catch(() => setRegistro([]));
-  }, [nonce]);
-
-  useEffect(() => {
-    setArchivos(null); setError(null); setErrorCode(null);
-    api.get<ArchivoDrive[]>('/flito/derechos/drive/archivos')
-      .then(setArchivos)
-      .catch((e) => {
-        setError(errorMessage(e));
-        setErrorCode(codigoDeError(e));
-        setArchivos([]);
-      });
-  }, [nonce]);
-
-  async function procesar(a: ArchivoDrive) {
-    setProcesando(a.fileId); setError(null); setErrorCode(null);
-    try {
-      const r = await api.post<ResultadoProcesoDrive>('/flito/derechos/drive/procesar', { fileId: a.fileId });
-      toast.success(
-        r.registrados.length > 0
-          ? `${r.registrados.length} derecho(s) registrado(s) de ${a.nombre}`
-          : `${a.nombre} procesado — revisa el detalle`,
-      );
-      onProcesado(r);
-      setNonce((n) => n + 1);
-    } catch (e) {
-      toast.error(errorMessage(e));
-      setError(errorMessage(e));
-      setErrorCode(codigoDeError(e));
-    } finally {
-      setProcesando(null);
-    }
-  }
-
-  const reintentarListado = () => setNonce((n) => n + 1);
-
-  const colsRegistro: ColumnaTabla<RegistroRow>[] = [
-    {
-      key: 'archivo', header: 'Archivo', render: (r) => (
-        <>
-          <div className="font-medium">{r.nombreArchivo ?? '—'}</div>
-          {!r.sigueEnDrive && (
-            <div className="text-xs text-[color:var(--kit-naranja-texto)]">
-              Ya no está en el Drive
-            </div>
-          )}
-        </>
-      ),
-    },
-    {
-      key: 'estado', header: 'Estado', render: (r) => (
-        <>
-          <StatusChip tone={TONO_ESTADO_PROC[r.estado] ?? 'neutral'}>
-            {ETIQUETA_ESTADO_PROC[r.estado] ?? r.estado}
-          </StatusChip>
-          {r.estado === 'error' && r.error && (
-            <div className="mt-1 text-xs text-[color:var(--kit-rojo-texto)]">{r.error}</div>
-          )}
-        </>
-      ),
-    },
-    { key: 'por', header: 'Subido por', className: 'text-xs', render: (r) => r.modificadoPor ?? '—' },
-    {
-      key: 'extraido', header: 'Extraído', className: 'text-xs tabular-nums', render: (r) => (
-        r.cuentasDetectadas !== null
-          ? `${r.cuentasDetectadas} cuenta(s) · ${r.placasUnicas ?? 0} placa(s)`
-          : '—'
-      ),
-    },
-    { key: 'valor', header: 'Valor', className: 'text-xs tabular-nums', render: (r) => pesos(r.valorTotal) },
-    { key: 'procesado', header: 'Procesado', className: 'text-xs', render: (r) => fechaHora(r.procesadoEn) },
-  ];
-
-  const colsArchivos: ColumnaTabla<ArchivoDrive>[] = [
-    { key: 'archivo', header: 'Archivo', className: 'font-medium', render: (a) => a.nombre },
-    {
-      // La fecha sola no era accionable: en una carpeta compartida lo que hace falta es saber a quién preguntar.
-      key: 'modificado', header: 'Modificado', className: 'text-xs', render: (a) => (
-        <>
-          <div>{a.modificadoEn ? fechaHora(a.modificadoEn) : '—'}</div>
-          {a.modificadoPor && (
-            <div className="text-[color:var(--color-text-tertiary)]">por {a.modificadoPor}</div>
-          )}
-        </>
-      ),
-    },
-    { key: 'tamano', header: 'Tamaño', className: 'text-xs tabular-nums', render: (a) => tamano(a.tamanoBytes) },
-    {
-      // Informativo, no una prohibición: si el organismo reemplazó el archivo del día hay que poder
-      // releerlo. Lo que impide duplicar es el hash de cada recibo.
-      key: 'procesado', header: 'Procesado', className: 'text-xs', render: (a) => (
-        a.procesadoEn
-          ? <StatusChip tone="success">{fechaHora(a.procesadoEn)}</StatusChip>
-          : a.omitidoEn
-            // Ya estaba en la carpeta cuando se encendió el barrido: se dio por visto
-            // sin gastar OCR en histórico que nadie pidió. Se puede procesar a mano.
-            ? (
-              <span title="Ya estaba en la carpeta al encender el barrido automático. Se puede procesar a mano.">
-                <StatusChip tone="neutral">Dado por visto</StatusChip>
-              </span>
-            )
-            : <span className="text-[color:var(--color-text-tertiary)]">Nunca</span>
-      ),
-    },
-    {
-      key: 'accion', header: 'Acción', align: 'center', acciones: true, render: (a) => (
-        <GradientButton
-          variant="secondary" size="sm"
-          disabled={procesando !== null}
-          onClick={() => procesar(a)}
-        >
-          {procesando === a.fileId ? 'Procesando…' : a.procesadoEn ? 'Reprocesar' : 'Procesar'}
-        </GradientButton>
-      ),
-    },
-  ];
-
-  // Los 4 estados del listado del Drive. Un fallo al PROCESAR deja la lista a la vista y se avisa encima.
-  const estadoArchivos = !archivos && !error ? 'loading'
-    : error && (archivos ?? []).length === 0 ? 'error'
-      : (archivos ?? []).length === 0 ? 'empty' : 'ready';
-
-  return (
-    <>
-      <p className="text-sm text-[color:var(--color-text-secondary)]">
-        Consolidados de Medellín en OneDrive SITTI. Elige el día y procésalo: se lee cada cuenta,
-        se asocia a su trámite por placa y el resultado aparece en las pestañas de al lado.
-        Las demás secretarías se cargan a mano desde arriba.
-      </p>
-
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="text-[color:var(--color-text-secondary)]">
-          Barrido automático diario a las 9:00. El botón queda para procesar cualquier día a demanda.
-        </span>
-        <GradientButton variant="ghost" size="sm" onClick={() => setVerRegistro((v) => !v)}>
-          {verRegistro ? 'Ocultar el registro' : `Ver el registro${registro ? ` (${registro.length})` : ''}`}
-        </GradientButton>
-      </div>
-
-      {verRegistro && (
-        <FlitCard>
-          <h3 className="mb-1 text-base font-bold text-[color:var(--color-action)]">
-            Registro de procesamientos
-          </h3>
-          <p className="mb-3 text-sm text-[color:var(--color-text-tertiary)]">
-            Queda constancia de cada pasada, incluidas las de archivos que ya <strong>no están</strong> en
-            el Drive: la carpeta la manejan personas del organismo y un consolidado puede desaparecer.
-          </p>
-          <DataTable
-            ariaLabel="Registro de procesamientos"
-            columnas={colsRegistro}
-            filas={registro ?? []}
-            getKey={(r) => String(r.id)}
-            status={registro ? 'ready' : 'loading'}
-            emptyMessage="Todavía no se ha procesado ningún archivo."
-          />
-        </FlitCard>
-      )}
-
-      {error && (archivos ?? []).length > 0 && (
-        <InlineAlert
-          tono="danger"
-          titulo={avisoSesion?.titulo}
-          accion={mostrarCtaRenovar ? (
-            <GradientButton
-              ref={renovarBtnRef}
-              type="button"
-              size="sm"
-              onClick={() => setModalRenovar(true)}
-            >
-              Renovar acceso
-            </GradientButton>
-          ) : undefined}
-        >
-          {avisoSesion ? (
-            <>
-              <p className="m-0 mt-1">{avisoSesion.detalle}</p>
-              <p className="m-0 mt-1 text-[color:var(--color-text-secondary)]">
-                {avisoSesion.cuenta} Si no puedes renovar ahora, carga los
-                recibos a mano desde «Cargar recibos» arriba.
-              </p>
-            </>
-          ) : error}
-        </InlineAlert>
-      )}
-
-      <FlitCard>
-        {estadoArchivos === 'error' && avisoSesion ? (
-          <div className="kit-vacio" role="alert" data-kit="error" data-testid="ui-error">
-            <span className="kit-disco h-[72px] w-[72px] !text-[color:var(--kit-naranja)]">
-              <Icono nombre="nube-alerta" size={36} />
-            </span>
-            <p className="!text-[color:var(--color-text-primary)] font-semibold">
-              {avisoSesion.titulo}
-            </p>
-            <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
-              {avisoSesion.detalle}
-            </p>
-            <p className="m-0 max-w-md text-sm text-[color:var(--color-text-tertiary)]">
-              {avisoSesion.cuenta} Si no puedes renovar ahora, carga los
-              recibos a mano desde «Cargar recibos» arriba.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {mostrarCtaRenovar ? (
-                <GradientButton
-                  ref={renovarBtnRef}
-                  type="button"
-                  size="sm"
-                  onClick={() => setModalRenovar(true)}
-                >
-                  Renovar acceso
-                </GradientButton>
-              ) : null}
-              <GradientButton type="button" variant="secondary" size="sm" onClick={reintentarListado}>
-                <Icono nombre="reintento" size={16} />
-                Reintentar
-              </GradientButton>
-            </div>
-          </div>
-        ) : (
-          <EstadoVista
-            status={estadoArchivos}
-            cargando="Consultando OneDrive SITTI…"
-            errorMessage={error ?? undefined}
-            onRetry={reintentarListado}
-            emptyMessage="No hay PDF en las carpetas mensuales de OneDrive SITTI."
-          >
-            <DataTable ariaLabel="Consolidados OneDrive SITTI" columnas={colsArchivos} filas={archivos ?? []} getKey={(a) => a.fileId} />
-          </EstadoVista>
-        )}
-        {procesando && (
-          <p className="mt-2 text-sm text-[color:var(--color-text-tertiary)]">
-            Se lee cada página con OCR, así que un consolidado grande tarda. No cierres la pestaña.
-          </p>
-        )}
-      </FlitCard>
-
-      {modalRenovar && puedeRenovarSesion && (
-        <ModalRenovarSesionSitti
-          restoreFocusRef={renovarBtnRef}
-          onClose={() => setModalRenovar(false)}
-          onRenovado={reintentarListado}
-        />
-      )}
-    </>
-  );
 }
 
 export default function FlitoDerechos() {
@@ -726,7 +403,7 @@ export default function FlitoDerechos() {
           </EstadoVista>
         </>
       ) : (
-        <TabDrive onProcesado={(r) => { setResultado(r); recargar(); }} />
+        <TabDrive onProcesado={(r) => { setResultado(r); recargar(); }} onAvance={recargar} />
       )}
 
       {soportesDe && (

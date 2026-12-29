@@ -304,3 +304,19 @@ describe('procesarArchivoDrive — el consolidado del día', () => {
     await expect(procesarArchivoDrive('f1', CTX)).rejects.toThrow('El archivo debe ser PDF');
   });
 });
+
+describe('procesarArchivoDrive — un archivo a la vez', () => {
+  it('el segundo sobre el mismo archivo responde 409 sin gastar OCR', async () => {
+    listSittiPdfsMock.mockResolvedValue([]);
+    altaAuditoria();
+    cierreAuditoria();
+    let soltar!: (e: Error) => void;
+    analizarPdfDeDriveMock.mockReturnValueOnce(new Promise((_r, reject) => { soltar = reject; }));
+
+    const primero = procesarArchivoDrive('f9', CTX);
+    await expect(procesarArchivoDrive('f9', CTX)).rejects.toMatchObject({ status: 409 });
+    await vi.waitFor(() => expect(analizarPdfDeDriveMock).toHaveBeenCalledTimes(1));
+    soltar(new Error('fin'));
+    await expect(primero).rejects.toThrow('fin');
+  });
+});
