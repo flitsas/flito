@@ -496,8 +496,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_derechos",
     "etiqueta": "Derechos",
     "resumen": "Lo que el organismo cobra por radicar.",
-    "version": "1.10",
-    "fecha": "2026-12-28",
+    "version": "1.11",
+    "fecha": "2026-12-29",
     "palabrasClave": [
       "derechos",
       "organismo de tránsito",

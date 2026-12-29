@@ -8,8 +8,8 @@ palabras_clave:
 consultas:
   - cuánto cobra el organismo por radicar
   - cómo registro el pago de derechos
-version: 1.10
-fecha: 2026-12-28
+version: 1.11
+fecha: 2026-12-29
 ---
 ## Qué es
 
