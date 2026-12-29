@@ -247,6 +247,14 @@ export function sittiChildrenUrl(baseSiteUrl: string, driveId: string, itemId: s
   return `${baseSiteUrl.replace(/\/$/, '')}/_api/v2.0/drives/${driveId}/items/${encodeURIComponent(itemId)}/children?$top=${top}`;
 }
 
+// Con las cookies de la sesión web, SharePoint responde 403 a quien no se identifica como navegador
+// (comprobado en DEV: misma sesión, 403 sin la cabecera y 200 con ella). Épica #15156.
+const UA_NAVEGADOR = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function cabeceras(cookieHeader: string, accept?: string): Record<string, string> {
+  return { 'User-Agent': UA_NAVEGADOR, Cookie: cookieHeader, ...(accept ? { Accept: accept } : {}) };
+}
+
 async function fetchPaginatedV2(
   initialUrl: string,
   cookieHeader: string,
@@ -259,10 +267,7 @@ async function fetchPaginatedV2(
   while (nextUrl) {
     const resp = await fetchImpl(nextUrl, {
       method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        Cookie: cookieHeader,
-      },
+      headers: cabeceras(cookieHeader, 'application/json'),
       redirect: 'manual',
     });
 
@@ -350,7 +355,7 @@ export async function downloadSittiPdf(
   if (!name) {
     const metaUrl = `${cfg.baseSiteUrl}/_api/v2.0/drives/${cfg.driveId}/items/${encodeURIComponent(fileId)}`;
     const metaResp = await fetchImpl(metaUrl, {
-      headers: { Accept: 'application/json', Cookie: cookieHeader },
+      headers: cabeceras(cookieHeader, 'application/json'),
       redirect: 'manual',
     });
     if (metaResp.status === 401 || metaResp.status === 403 || (metaResp.status >= 300 && metaResp.status < 400)) {
@@ -366,7 +371,7 @@ export async function downloadSittiPdf(
   }
 
   const resp = await fetchImpl(contentUrl, {
-    headers: { Cookie: cookieHeader },
+    headers: cabeceras(cookieHeader),
     redirect: 'follow',
   });
   if (resp.status === 401 || resp.status === 403) {
