@@ -412,6 +412,12 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/derechos/drive/archivos',                                   'soloSinEnlace'],
   ['GET /api/flito/derechos/drive/registro',                                   'soloSinEnlace'],
   ['POST /api/flito/derechos/drive/procesar',                                  'soloSinEnlace'],
+  ['GET /api/flito/derechos/drive/automatico',                                   'soloSinEnlace'],
+  ['PUT /api/flito/derechos/drive/automatico',                                   'soloSinEnlace'],
+  ['GET /api/flito/derechos/drive/lote/previa',                                  'soloSinEnlace'],
+  ['GET /api/flito/derechos/drive/lote',                                         'soloSinEnlace'],
+  ['POST /api/flito/derechos/drive/lote',                                        'soloSinEnlace'],
+  ['POST /api/flito/derechos/drive/lote/detener',                                 'soloSinEnlace'],
   // Épica #15156: renovar sesión SITTI (misma frontera que Drive · Medellín).
   ['POST /api/flito/derechos/drive/sesion/iniciar',                            'soloSinEnlace'],
   ['GET /api/flito/derechos/drive/sesion/estado',                              'soloSinEnlace'],

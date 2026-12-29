@@ -229,6 +229,13 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${DER} POST /drive/sesion/iniciar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} GET /drive/sesion/estado`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} POST /drive/sesion/cancelar`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  // Épica #15156: corrida automática y «Procesar todo»; mismo permiso que procesar (sin función nueva).
+  op(`${DER} GET /drive/automatico`, 'derechos.drive.listar', 'Ver los archivos de derechos en Drive', 'Listar los recibos que esperan proceso en la carpeta de Drive.'),
+  op(`${DER} PUT /drive/automatico`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} GET /drive/lote/previa`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} GET /drive/lote`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} POST /drive/lote`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
+  op(`${DER} POST /drive/lote/detener`, 'derechos.drive.procesar', 'Procesar los recibos de Drive', 'Lanzar la lectura de los recibos pendientes en la carpeta de Drive.'),
   op(`${DER} GET /candidatos/:placa`, 'derechos.candidatos.ver', 'Ver los trámites candidatos de una placa', 'Consultar a qué trámites podría corresponder un recibo por su placa.'),
   op(`${DER} GET /soporte/:id`, 'derechos.soporte.descargar', 'Descargar el soporte de un derecho', 'Abrir el archivo del recibo de derechos.'),
 

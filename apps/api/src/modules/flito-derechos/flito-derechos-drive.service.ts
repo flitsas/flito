@@ -4,16 +4,17 @@
 // #15156 el origen es OneDrive/SharePoint de SITTI (cookies + REST v2.0), no Google Drive. El
 // explorador admin `/drive` sigue en Google; este módulo no lo toca.
 //
-// Es BAJO DEMANDA, a propósito: quien opera elige el día y lo procesa. Un barrido automático se
-// comería el OCR de los cincuenta PDF acumulados en la carpeta sin que nadie lo pidiera.
+// Quien opera elige el día y lo procesa. La corrida automática (`-drive.automatico.service.ts`) nace
+// apagada y solo toma lo modificado después de encenderla; el histórico solo se procesa a pedido
+// (`-drive.lote.service.ts`), porque cada página es una llamada de OCR.
 //
 // Sustituye al barrido genérico por organismo de la HU #10952. Aquel recorría los organismos con
 // carpeta configurada, pero ninguno la tenía ni había forma de ponérsela desde la aplicación: era
 // generalidad sin demanda. El resto de secretarías siguen cargando sus recibos a mano.
 
-import { desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { ESTADO_PROCESAMIENTO, procesamientoCuentas, systemKv } from '../../db/schema.js';
+import { ESTADO_PROCESAMIENTO, procesamientoCuentas } from '../../db/schema.js';
 import { downloadSittiPdf, listSittiPdfs } from '../../services/sittiDrive.js';
 import { loggerFor } from '../../shared/logger.js';
 import {
@@ -46,7 +47,7 @@ export interface ArchivoDrive {
   modificadoPor: string | null;
   /** Si ya se procesó antes, cuándo. Null = nunca. */
   procesadoEn: string | null;
-  /** Si se dio por visto sin procesar (arranque del cron). Excluye del barrido automático. */
+  /** Dado por visto sin procesar por el barrido anterior (ya no se escribe). */
   omitidoEn: string | null;
 }
 
@@ -107,6 +108,33 @@ export interface ResultadoProcesoDrive extends ResultadoDerechos {
  * dónde salió el archivo, y eso queda registrado en `origen`.
  */
 export async function procesarArchivoDrive(fileId: string, ctx: DerechoCtx): Promise<ResultadoProcesoDrive> {
+  // «Procesar», el lote y la corrida automática comparten este candado: dos a la vez sobre el mismo
+  // archivo pagarían el OCR dos veces. Se toma antes del primer `await`.
+  if (enProceso.has(fileId)) throw new ArchivoEnProcesoError();
+  enProceso.add(fileId);
+  try {
+    return await procesarConsolidado(fileId, ctx);
+  } finally {
+    enProceso.delete(fileId);
+  }
+}
+
+export class ArchivoEnProcesoError extends ProcesadorError {
+  constructor() { super(409, 'Ese archivo ya se está procesando'); }
+}
+
+/** Archivos en curso. En memoria: hay una sola réplica de la API. */
+const enProceso = new Set<string>();
+
+/** Si el archivo ya tiene un proceso exitoso. El lote y la corrida lo miran justo antes de cada uno. */
+export async function yaProcesado(fileId: string): Promise<boolean> {
+  const [fila] = await db.select({ id: procesamientoCuentas.id }).from(procesamientoCuentas)
+    .where(and(eq(procesamientoCuentas.driveFileId, fileId), eq(procesamientoCuentas.estado, ESTADO_PROCESAMIENTO.COMPLETADO)))
+    .limit(1);
+  return fila !== undefined;
+}
+
+async function procesarConsolidado(fileId: string, ctx: DerechoCtx): Promise<ResultadoProcesoDrive> {
   // Se toma el «modificado por» ANTES de procesar: si el archivo desaparece del Drive después, el
   // registro sigue diciendo quién lo había subido, que es de lo que sirve un registro.
   const metadatos = (await archivosDelDrive().catch(() => [])).find((a) => a.fileId === fileId);
@@ -201,7 +229,7 @@ export async function procesarArchivoDrive(fileId: string, ctx: DerechoCtx): Pro
 
 export { ProcesadorError };
 
-// ─────────────────────── Registro y barrido automático ──────────────────────
+// ────────────────────────────────── Registro ────────────────────────────────
 
 export interface RegistroProceso {
   id: number;
@@ -251,70 +279,4 @@ export async function registroProcesados(limite = 200): Promise<RegistroProceso[
     procesadoEn: f.createdAt.toISOString(),
     sigueEnDrive: f.driveFileId ? enCarpeta.has(f.driveFileId) : false,
   }));
-}
-
-export interface ResultadoBarrido {
-  /** Archivos de la carpeta que no tenían registro y por tanto entraban al barrido. */
-  candidatos: number;
-  procesados: string[];
-  fallidos: Array<{ archivo: string; detalle: string }>;
-  /** Si fue el primer barrido: cuántos se dieron por vistos sin gastar OCR. */
-  omitidosPorArranque: number;
-}
-
-/**
- * Barrido de la carpeta: procesa lo que aún no tiene registro.
- *
- * EL PRIMER BARRIDO NO PROCESA NADA. Marca como `omitido` todo lo que ya estaba en la carpeta y sale.
- * La razón es dinero: hay un centenar de consolidados acumulados, a unas trece páginas cada uno, y
- * cada página es una llamada de OCR. Cargar el histórico entero porque alguien encendió un cron no es
- * una decisión que deba tomar un cron. Lo que quede pendiente se procesa a mano, archivo por archivo,
- * desde la pestaña.
- */
-export async function barrerDrive(ctx: DerechoCtx): Promise<ResultadoBarrido> {
-  const archivos = await archivosDelDrive();
-  const pendientes = archivos.filter((a) => !a.procesadoEn && !a.omitidoEn);
-
-  const arrancado = await yaArrancado();
-  if (!arrancado) {
-    for (const a of pendientes) {
-      await db.insert(procesamientoCuentas).values({
-        usuarioId: ctx.userId, driveFileId: a.fileId, nombreArchivo: a.nombre,
-        estado: ESTADO_PROCESAMIENTO.OMITIDO, organismoCodigo: ORGANISMO_DRIVE,
-        modificadoPor: a.modificadoPor,
-        driveModifiedTime: a.modificadoEn ? new Date(a.modificadoEn) : null,
-        error: 'Ya estaba en la carpeta al encender el barrido automático: se da por visto sin procesar.',
-      });
-    }
-    await marcarArrancado();
-    log.info({ omitidos: pendientes.length }, 'Primer barrido del Drive: histórico dado por visto, sin OCR');
-    return { candidatos: pendientes.length, procesados: [], fallidos: [], omitidosPorArranque: pendientes.length };
-  }
-
-  const res: ResultadoBarrido = { candidatos: pendientes.length, procesados: [], fallidos: [], omitidosPorArranque: 0 };
-  for (const a of pendientes) {
-    try {
-      await procesarArchivoDrive(a.fileId, ctx);
-      res.procesados.push(a.nombre);
-    } catch (e) {
-      // Un consolidado que falla no detiene los demás: el error queda en su propio registro.
-      res.fallidos.push({ archivo: a.nombre, detalle: e instanceof Error ? e.message : 'Error desconocido' });
-    }
-  }
-  log.info({ ...res, procesados: res.procesados.length }, 'Barrido del Drive completado');
-  return res;
-}
-
-/** Marca de que el barrido ya se estrenó, en `system_kv` (mismo patrón que el reconciliador SOAT). */
-const CLAVE_ARRANQUE = 'flito:drive:barrido:arrancado';
-
-async function yaArrancado(): Promise<boolean> {
-  const [row] = await db.select({ v: systemKv.v }).from(systemKv).where(eq(systemKv.k, CLAVE_ARRANQUE)).limit(1);
-  return row !== undefined;
-}
-
-async function marcarArrancado(): Promise<void> {
-  await db.insert(systemKv)
-    .values({ k: CLAVE_ARRANQUE, v: { desde: new Date().toISOString() }, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: systemKv.k, set: { updatedAt: new Date() } });
 }
