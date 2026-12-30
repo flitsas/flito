@@ -64657,13 +64657,53 @@ paths:
                 required:
                   - error
                   - motivo
+  /api/flito/outlook/oauth/arrancar:
+    post:
+      operationId: post-api-flito-outlook-oauth-arrancar
+      tags:
+        - flito-outlook-ingesta
+      summary: POST /api/flito/outlook/oauth/arrancar
+      description: "── EXCEPCIONES PÚBLICAS EXPLÍCITAS (RN-OUT-A): sin JWT. ──────────────────────────────────────────────────────────── Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                boleto:
+                  type: string
+                  maxLength: 200
+              required:
+                - boleto
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "302":
+          description: Redirección.
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /api/flito/outlook/oauth/callback:
     get:
       operationId: get-api-flito-outlook-oauth-callback
       tags:
         - flito-outlook-ingesta
       summary: GET /api/flito/outlook/oauth/callback
-      description: "── EXCEPCIÓN PÚBLICA EXPLÍCITA (RN-OUT-A): sin JWT, autentica por `state`. ───────────────────────────────────────── Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      description: "Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
       security: []
       parameters:
         - name: state
@@ -64713,7 +64753,7 @@ paths:
       tags:
         - flito-outlook-ingesta
       summary: POST /api/flito/outlook/oauth/iniciar
-      description: "→ `RespuestaIniciarOauthOutlook` (`{ url }`). 503 si falta configuración o Redis. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.conectar."
+      description: "→ `RespuestaIniciarOauthOutlook` (`{ url, boleto }`). 503 si falta configuración o Redis. Fuente: apps/api/src/modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.ts. Exige la función: outlook_ingesta.conexion.conectar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -64728,8 +64768,11 @@ paths:
                 properties:
                   url:
                     type: string
+                  boleto:
+                    type: string
                 required:
                   - url
+                  - boleto
         "400":
           description: Petición inválida.
           content:
@@ -89383,6 +89426,106 @@ paths:
                       - error
                       - funcion
                       - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/tramites/exportar:
+    post:
+      operationId: post-api-flito-tramites-exportar
+      tags:
+        - flito-tramites
+      summary: POST /api/flito/tramites/exportar
+      description: "Fuente: apps/api/src/modules/flito-tramites/flito-tramites.routes.ts. Exige la función: tramites.excel.exportar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.excel.exportar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                filtros:
+                  type: object
+                  additionalProperties:
+                    type: string
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                required:
+                  - error
+                  - codigo
         "429":
           description: Límite de peticiones superado.
           headers:

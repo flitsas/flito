@@ -34,7 +34,7 @@ import {
   OutlookConexionNoEncontradaError, OutlookIntercambioError, OutlookNoConfiguradoError, OutlookStateInvalidoError,
 } from './flito-outlook-ingesta.errors.js';
 import { validarPatrones } from './flito-outlook-ingesta.esquemas.js';
-import { configOutlook, consumirState, crearUrlAutorizacion, intercambiarCodigo, leerBuzonUpn } from './flito-outlook-ingesta.oauth.js';
+import { atarNavegador, configOutlook, consumirState, crearBoleto, intercambiarCodigo, leerBuzonUpn } from './flito-outlook-ingesta.oauth.js';
 
 const log = loggerFor('flito-outlook-ingesta');
 
@@ -70,22 +70,39 @@ export async function obtenerConexionPropia(userId: number): Promise<ConexionOut
   return fila ? aDto(fila) : null;
 }
 
-/** `POST /oauth/iniciar`: la URL de Entra. 503 si falta configuración o Redis. */
-export async function iniciarConexion(userId: number): Promise<string> {
-  return crearUrlAutorizacion(userId);
+/** `POST /oauth/iniciar`: a dónde hacer el salto y con qué boleto. 503 si falta configuración o Redis. */
+export async function iniciarConexion(userId: number): Promise<{ url: string; boleto: string }> {
+  return crearBoleto(userId);
+}
+
+export type ResultadoArranque = { ok: true; urlEntra: string; nonce: string } | { ok: false; codigo: ErrorCallbackOutlook };
+
+/** `POST /oauth/arrancar` (RN-OUT-S). Nunca lanza: es una navegación y el resultado decide a dónde redirigir. */
+export async function arrancarNavegador(boleto: string | undefined): Promise<ResultadoArranque> {
+  try {
+    return { ok: true, ...(await atarNavegador(boleto)) };
+  } catch (err) {
+    if (err instanceof OutlookNoConfiguradoError) return { ok: false, codigo: 'no_configurado' };
+    if (err instanceof OutlookStateInvalidoError) return { ok: false, codigo: 'state_invalido' };
+    log.error({ operacion: 'oauth_arrancar', err: err instanceof Error ? err.name : 'desconocido' }, 'fallo en el salto de Outlook');
+    return { ok: false, codigo: 'intercambio_fallido' };
+  }
 }
 
 export type ResultadoCallback = { ok: true } | { ok: false; codigo: ErrorCallbackOutlook };
 
 /**
- * `GET /oauth/callback`: no hay JWT; el `state` ES la autenticación y fija a qué usuario se conecta el buzón. Nunca lanza:
+ * `GET /oauth/callback`: no hay JWT; el `state` más la cookie del navegador que hizo el salto SON la autenticación y fijan
+ * a qué usuario se conecta el buzón. Nunca lanza:
  * el navegador volvería a una pantalla de error del API. El resultado decide la redirección a la SPA.
  */
-export async function procesarCallback(q: { code?: string; state?: string; error?: string }): Promise<ResultadoCallback> {
+export async function procesarCallback(
+  q: { code?: string; state?: string; error?: string }, nonce: string | undefined,
+): Promise<ResultadoCallback> {
   let userId: number | null = null;
   try {
     await configOutlook();
-    const dato = await consumirState(q.state);
+    const dato = await consumirState(q.state, nonce);
     userId = dato.userId;
     if (q.error) return { ok: false, codigo: 'acceso_denegado' };
     if (!q.code) return { ok: false, codigo: 'intercambio_fallido' };

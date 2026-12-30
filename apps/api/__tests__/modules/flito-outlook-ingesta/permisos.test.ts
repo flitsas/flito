@@ -104,8 +104,10 @@ describe('guardas de las rutas', () => {
     expect(RUTAS.indexOf("router.get('/oauth/callback'")).toBeLessThan(RUTAS.indexOf('router.use(authMiddleware);'));
     expect(RUTAS.indexOf("router.get('/conexion'")).toBeGreaterThan(RUTAS.indexOf('router.use(authMiddleware);'));
   });
-  it('el callback lleva su propio freno por IP', () => {
+  it('las dos excepciones públicas (salto y callback) van antes de la sesión y con freno por IP', () => {
     expect(RUTAS).toContain("router.get('/oauth/callback', outlookCallbackLimiter,");
+    expect(RUTAS).toContain("router.post('/oauth/arrancar', outlookCallbackLimiter,");
+    expect(RUTAS.indexOf("router.post('/oauth/arrancar'")).toBeLessThan(RUTAS.indexOf('router.use(authMiddleware);'));
   });
   it.each([
     ['get', '/conexion', 'outlook_ingesta.conexion.ver'],

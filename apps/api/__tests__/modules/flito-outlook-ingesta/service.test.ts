@@ -32,7 +32,7 @@ vi.mock('../../../src/db/client.js', () => ({ db: h.db }));
 vi.mock('../../../src/shared/middleware/audit.js', () => ({ audit: h.audit }));
 vi.mock('../../../src/shared/pii-audit.js', () => ({ logPiiAccess: h.pii }));
 vi.mock('../../../src/modules/flito-outlook-ingesta/flito-outlook-ingesta.oauth.js', () => ({
-  configOutlook: h.oauth.config, consumirState: h.oauth.consumir, intercambiarCodigo: h.oauth.cambiar, leerBuzonUpn: h.oauth.buzon,
+  configOutlook: h.oauth.config, consumirState: h.oauth.consumir, crearBoleto: vi.fn(), atarNavegador: vi.fn(), intercambiarCodigo: h.oauth.cambiar, leerBuzonUpn: h.oauth.buzon,
   crearUrlAutorizacion: vi.fn(),
 }));
 
@@ -124,7 +124,7 @@ describe('procesarCallback', () => {
 
   it('conecta al usuario del state (no al de ninguna sesión), con el token cifrado y sin guardarlo en claro', async () => {
     preparar();
-    expect(await procesarCallback({ code: 'cod', state: 's' })).toEqual({ ok: true });
+    expect(await procesarCallback({ code: 'cod', state: 's' }, 'n')).toEqual({ ok: true });
     expect(h.oauth.cambiar).toHaveBeenCalledWith('cod', 'v'.repeat(43));
     const v = h.llamadas.values[0] as Record<string, unknown>;
     expect(v).toMatchObject({ usuarioId: 41, estado: 'activa', mailboxUpn: 'ana@empresa.com', refreshKeyVersion: 1 });
@@ -136,43 +136,43 @@ describe('procesarCallback', () => {
 
   it('state inválido/expirado → state_invalido, sin llamar a Entra', async () => {
     h.oauth.consumir.mockRejectedValue(new OutlookStateInvalidoError());
-    expect(await procesarCallback({ code: 'c', state: 'x' })).toEqual({ ok: false, codigo: 'state_invalido' });
+    expect(await procesarCallback({ code: 'c', state: 'x' }, 'n')).toEqual({ ok: false, codigo: 'state_invalido' });
     expect(h.oauth.cambiar).not.toHaveBeenCalled();
   });
 
   it('el usuario negó el consentimiento → acceso_denegado, sin intercambiar nada', async () => {
     h.oauth.consumir.mockResolvedValue({ userId: 41, verificador: 'v' });
-    expect(await procesarCallback({ error: 'access_denied', state: 's' })).toEqual({ ok: false, codigo: 'acceso_denegado' });
+    expect(await procesarCallback({ error: 'access_denied', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'acceso_denegado' });
     expect(h.oauth.cambiar).not.toHaveBeenCalled();
   });
 
   it('sin code → intercambio_fallido; usuario inactivo → state_invalido', async () => {
     h.oauth.consumir.mockResolvedValue({ userId: 41, verificador: 'v' });
-    expect(await procesarCallback({ state: 's' })).toEqual({ ok: false, codigo: 'intercambio_fallido' });
+    expect(await procesarCallback({ state: 's' }, 'n')).toEqual({ ok: false, codigo: 'intercambio_fallido' });
     h.colas.select.push([{ active: false }]);
-    expect(await procesarCallback({ code: 'c', state: 's' })).toEqual({ ok: false, codigo: 'state_invalido' });
+    expect(await procesarCallback({ code: 'c', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'state_invalido' });
     expect(h.oauth.cambiar).not.toHaveBeenCalled();
   });
 
   it('mapea los fallos de Entra a su código corto y nunca lanza', async () => {
     preparar();
     h.oauth.cambiar.mockRejectedValue(new OutlookIntercambioError('sin_refresh'));
-    expect(await procesarCallback({ code: 'c', state: 's' })).toEqual({ ok: false, codigo: 'sin_refresh' });
+    expect(await procesarCallback({ code: 'c', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'sin_refresh' });
     h.colas.select.push([{ active: true }]);
     h.oauth.cambiar.mockResolvedValue({ accessToken: 'a', refreshToken: 'r' });
     h.oauth.buzon.mockRejectedValue(new OutlookIntercambioError('buzon_ilegible'));
-    expect(await procesarCallback({ code: 'c', state: 's' })).toEqual({ ok: false, codigo: 'buzon_ilegible' });
+    expect(await procesarCallback({ code: 'c', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'buzon_ilegible' });
     h.oauth.config.mockImplementation(() => { throw new OutlookNoConfiguradoError(); });
-    expect(await procesarCallback({ code: 'c', state: 's' })).toEqual({ ok: false, codigo: 'no_configurado' });
+    expect(await procesarCallback({ code: 'c', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'no_configurado' });
     h.oauth.config.mockReturnValue({});
     h.oauth.consumir.mockRejectedValue(new Error('boom con datos'));
-    expect(await procesarCallback({ code: 'c', state: 's' })).toEqual({ ok: false, codigo: 'intercambio_fallido' });
+    expect(await procesarCallback({ code: 'c', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'intercambio_fallido' });
   });
 
   it('sin llave de cifrado no guarda nada: no_configurado', async () => {
     preparar();
     (env as unknown as Record<string, string | undefined>).OUTLOOK_ENC_KEY = undefined;
-    expect(await procesarCallback({ code: 'c', state: 's' })).toEqual({ ok: false, codigo: 'no_configurado' });
+    expect(await procesarCallback({ code: 'c', state: 's' }, 'n')).toEqual({ ok: false, codigo: 'no_configurado' });
     expect(h.db.insert).not.toHaveBeenCalled();
   });
 });

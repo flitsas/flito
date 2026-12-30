@@ -17,7 +17,7 @@ const configGlobal = (extra: Record<string, unknown> = {}) => ({
   clientId: CLIENT_ID, tenantId: TENANT_ID, ingestaActiva: true, entornoCompleto: true, conexionesConAutorizacion: 0,
   actualizadoEn: '2026-12-17T10:00:00.000Z', actualizadoPorId: 1, ...extra,
 });
-const URL_ENTRA = 'https://login.microsoftonline.example/oauth2/authorize?state=opaco';
+const URL_SALTO = 'https://api.flito.example/api/flito/outlook/oauth/arrancar';
 
 const conexion = (extra: Record<string, unknown> = {}) => ({
   id: 'c1', estado: 'activa', mailbox: 'ana.demo@example.com', intervaloMinutos: 15, historicoDesde: '2026-12-10T00:00:00.000Z',
@@ -41,7 +41,7 @@ async function mockOutlook(
     if (ruta === '/remitentes' && req.method() === 'PUT') return route.fulfill(json(remitentes(...(req.postDataJSON() as { patrones: string[] }).patrones)));
     if (ruta === '/config' && req.method() === 'GET') return route.fulfill(json(extra.config ?? configGlobal()));
     if (ruta === '/config' && req.method() === 'PUT') return route.fulfill(json({ ...configGlobal(extra.config), ...(req.postDataJSON() as object) }));
-    if (ruta === '/oauth/iniciar') return route.fulfill(json({ url: URL_ENTRA }));
+    if (ruta === '/oauth/iniciar') return route.fulfill(json({ url: URL_SALTO, boleto: 'boleto-opaco' }));
     if (ruta === '/desconectar') return route.fulfill({ status: 204 });
     return route.fulfill(json({}, 404));
   });
@@ -51,14 +51,19 @@ async function mockOutlook(
 test.describe('Épica #15147 · Comprobantes desde Outlook', () => {
   test.beforeEach(async ({ page }) => { await loginAs(page, ADMIN_USER, { funciones: FUNCIONES }); });
 
-  test('sin conexión: vacío con una sola primaria; «Conectar Outlook» pide la URL y navega a Microsoft (mata: popup o sin POST)', async ({ page }) => {
+  test('sin conexión: vacío con una sola primaria; «Conectar Outlook» pide el boleto y hace el salto por el host del API (mata: popup, GET o sin boleto)', async ({ page }) => {
     const llamadas = await mockOutlook(page, null);
-    await page.route('https://login.microsoftonline.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Entra</title>' }));
+    let salto: { metodo: string; cuerpo: string | null } | null = null;
+    await page.route(URL_SALTO, (route) => {
+      salto = { metodo: route.request().method(), cuerpo: route.request().postData() };
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Salto</title>' });
+    });
     await page.goto(RUTA);
     await expect(page.getByText('Aún no hay un buzón conectado.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Conectar Outlook' })).toHaveCount(1);
     await page.getByRole('button', { name: 'Conectar Outlook' }).click();
-    await page.waitForURL(/login\.microsoftonline\.example/);
+    await page.waitForURL(URL_SALTO);
+    expect(salto).toEqual({ metodo: 'POST', cuerpo: 'boleto=boleto-opaco' });
     expect(llamadas.some((l) => l.metodo === 'POST' && l.ruta === '/oauth/iniciar')).toBe(true);
   });
 
@@ -66,7 +71,7 @@ test.describe('Épica #15147 · Comprobantes desde Outlook', () => {
     test(`Conectar con una URL ${etiqueta} NO navega: toast de error y el botón se rehabilita (mata: quitar la guarda https)`, async ({ page }) => {
       await mockOutlook(page, null);
       let iniciar = 0;
-      await page.route(/\/api\/flito\/outlook\/oauth\/iniciar$/, (route) => { iniciar += 1; return route.fulfill(json({ url: urlMala })); });
+      await page.route(/\/api\/flito\/outlook\/oauth\/iniciar$/, (route) => { iniciar += 1; return route.fulfill(json({ url: urlMala, boleto: 'boleto-opaco' })); });
       // Si la guarda faltara, la navegación a http:// saldría a la red: se intercepta para que el fallo sea limpio.
       await page.route('http://login.microsoftonline.example/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Entra</title>' }));
       await page.goto(RUTA);

@@ -1,6 +1,6 @@
 // Épica #15147 (ADR-0066) — Ingesta automática de comprobantes desde Outlook (PR 1: conexión OAuth y remitentes).
-// Contrato HTTP de `/api/flito/outlook`; cada ruta exige su función (`exigirFuncion`), salvo `GET /oauth/callback`,
-// que no lleva JWT (el navegador llega desde Entra) y autentica por el `state` opaco que guardó `POST /oauth/iniciar`.
+// Contrato HTTP de `/api/flito/outlook`; cada ruta exige su función (`exigirFuncion`), salvo `POST /oauth/arrancar` y `GET /oauth/callback`,
+// navegaciones sin JWT: el callback autentica por el `state` de `POST /oauth/iniciar` más la cookie que puso `arrancar`.
 // Diseño: docs/diseno/epica-15147-ingesta-outlook-comprobantes.md.
 //
 // Ley 1581: ningún token (access ni refresh) sale del API ni entra en un DTO. El buzón (`mailbox`) y los remitentes son
@@ -99,8 +99,11 @@ export interface GuardarConfigOutlookBody {
   ingestaActiva: boolean;
 }
 
-/** `POST /oauth/iniciar`: la URL de autorización de Entra a la que el navegador debe ir. */
-export interface RespuestaIniciarOauthOutlook { url: string }
+/**
+ * `POST /oauth/iniciar`: el navegador debe enviar un formulario `POST` a `url` (host del API, `…/oauth/arrancar`) con el
+ * campo `boleto`. Ese salto pone la cookie que exige el callback y redirige a Microsoft.
+ */
+export interface RespuestaIniciarOauthOutlook { url: string; boleto: string }
 
 /** `PATCH /conexion` (`.strict()`). */
 export interface EditarConexionOutlookBody { intervaloMinutos?: number }

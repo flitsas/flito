@@ -100,3 +100,23 @@ export function errorDeTenantId(crudo: string): string | null {
   if (RE_GUID.test(v) || RE_DOMINIO_TENANT.test(v) || (TENANTS_COMODIN_OUTLOOK as readonly string[]).includes(v)) return null;
   return 'Usa el ID de directorio (un identificador), el dominio del tenant (contoso.onmicrosoft.com) o common, organizations o consumers.';
 }
+
+/**
+ * Lleva el navegador al salto del API (`…/oauth/arrancar`) con un formulario `POST`: es el host que recibe el callback y
+ * el que debe poner la cookie que ata la autorización a este navegador. Solo https (http únicamente en localhost).
+ */
+export function irAAutorizar({ url, boleto }: { url: string; boleto: string }): void {
+  const destino = new URL(url);
+  const local = destino.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(destino.hostname);
+  if (destino.protocol !== 'https:' && !local) throw new Error('url');
+  const formulario = document.createElement('form');
+  formulario.method = 'post';
+  formulario.action = destino.toString();
+  const campo = document.createElement('input');
+  campo.type = 'hidden';
+  campo.name = 'boleto';
+  campo.value = boleto;
+  formulario.append(campo);
+  document.body.append(formulario);
+  formulario.submit();
+}
