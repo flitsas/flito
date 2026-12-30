@@ -115,13 +115,19 @@ export function dbFake() {
 
 /** `auth-sesion.service` real salvo la carga del usuario, que sale de `rutas.usuarios`. */
 export function sesionFake(actual: typeof Sesion): typeof Sesion {
+  const porUsername = (async (username: string) => {
+    const u = [...rutas.usuarios.values()].find((x) => x.username.toLowerCase() === username.toLowerCase());
+    if (u) rutas.ultimoId = u.id;
+    return u ? { ...u } : undefined;
+  }) as unknown as typeof actual.usuarioPorUsername;
   return {
     ...actual,
-    usuarioPorUsername: (async (username: string) => {
-      const u = [...rutas.usuarios.values()].find((x) => x.username.toLowerCase() === username.toLowerCase());
-      if (u) rutas.ultimoId = u.id;
-      return u ? { ...u } : undefined;
-    }) as unknown as typeof actual.usuarioPorUsername,
+    usuarioPorUsername: porUsername,
+    // Bug #15273: el login resuelve usuario o correo; este arnés solo entra por usuario.
+    usuarioPorIdentificador: async (identificador: string) => {
+      const user = await porUsername(identificador);
+      return { user, claveLockout: user?.username ?? identificador };
+    },
     usuarioPorId: (async (id: number) => {
       rutas.ultimoId = id;
       const u = rutas.usuarios.get(id);

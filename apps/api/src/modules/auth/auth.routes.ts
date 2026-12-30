@@ -9,7 +9,7 @@ import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { checkLockout, registerFailed, clearLockout } from './loginLockout.js';
 import {
-  compuertasDeAcceso, emitirSesion, pendientesDe, sobreDePermisos, transitoCodigoDesdePuente, usuarioPorUsername,
+  compuertasDeAcceso, emitirSesion, pendientesDe, sobreDePermisos, transitoCodigoDesdePuente, usuarioPorIdentificador,
 } from './auth-sesion.service.js';
 import { resumenMfa } from './mfa/mfa.service.js';
 import { firmarDesafio } from './mfa/desafio.js';
@@ -18,8 +18,12 @@ import mfaRoutes from './auth-mfa.routes.js';
 
 const router = Router();
 
+// Hash argon2id de un valor aleatorio descartado, con los parámetros por defecto de `argon2.hash` (los de las
+// contraseñas reales). Sin cuenta habilitada se verifica contra él para que el tiempo de respuesta no diga si existe.
+const HASH_FICTICIO = '$argon2id$v=19$m=65536,t=3,p=4$YPD1+CZRHyueMkp8iUzVQA$9/HcKPs10nMzPAYh31ofP/RqMVOkSy9BQ37owDIZBSE';
+
 const loginSchema = z.object({
-  username: z.string().min(1),
+  username: z.string().min(1).max(150),
   password: z.string().min(1),
 });
 
@@ -28,6 +32,8 @@ const loginSchema = z.object({
  * siempre, más el discriminante). Con MFA activo o exigido, o sin correo válido → `estado: 'desafio'` SIN token de
  * sesión; los pasos van por `/api/auth/desafio/*`. Con MFA activo o exigido la contraseña correcta NO limpia el
  * lockout (D4): se limpia solo al emitir la sesión.
+ *
+ * Bug #15273: `username` es el nombre de usuario o el correo; el lockout se lleva por la cuenta resuelta.
  */
 router.post('/login', async (req: Request, res: Response) => {
   const parsed = loginSchema.safeParse(req.body);
@@ -38,19 +44,20 @@ router.post('/login', async (req: Request, res: Response) => {
 
   const { username, password } = parsed.data;
 
-  // VUL-09: Chequeo de lockout distribuido (Redis-backed) antes de consultar BD.
-  const lock = await checkLockout(username);
+  // Los conductores tipean en móvil y los usernames se crearon con mayúsculas mixtas (búsqueda sin distinguir).
+  const { user, claveLockout } = await usuarioPorIdentificador(username);
+
+  // VUL-09: lockout distribuido (Redis-backed), antes de verificar la contraseña.
+  const lock = await checkLockout(claveLockout);
   if (lock.locked) {
     res.status(429).json({ error: `Cuenta bloqueada. Intente en ${lock.remainingMins} minutos.` });
     return;
   }
 
-  // Los conductores tipean en móvil y los usernames se crearon con mayúsculas mixtas (búsqueda sin distinguir).
-  const user = await usuarioPorUsername(username);
-
   if (!user || !user.active || user.deletedAt) {
+    await argon2.verify(HASH_FICTICIO, password);
     await audit(req, { action: 'login_failed', resource: 'auth', detail: `Username: ${username.slice(0, 3)}*** - no encontrado, inactivo o de baja` });
-    await registerFailed(username);
+    await registerFailed(claveLockout);
     res.status(401).json({ error: 'Credenciales inválidas' });
     return;
   }
@@ -58,7 +65,7 @@ router.post('/login', async (req: Request, res: Response) => {
   const valid = await argon2.verify(user.passwordHash, password);
   if (!valid) {
     await audit(req, { action: 'login_failed', resource: 'auth', detail: `Username: ${username.slice(0, 3)}*** - contraseña incorrecta` });
-    await registerFailed(username);
+    await registerFailed(claveLockout);
     res.status(401).json({ error: 'Credenciales inválidas' });
     return;
   }
@@ -74,7 +81,7 @@ router.post('/login', async (req: Request, res: Response) => {
   const pendiente = pendientesDe(user, mfa);
   // ADR-0059 D4: con MFA activo o exigido, la contraseña buena no reinicia el contador (si no, contraseña + 4 códigos
   // malos + volver a entrar lo reiniciaría sin fin). Sin MFA, el comportamiento de siempre.
-  if (mfa.estado !== 'activo' && !mfa.exigido) await clearLockout(username);
+  if (mfa.estado !== 'activo' && !mfa.exigido) await clearLockout(claveLockout);
 
   if (pendiente.length > 0) {
     res.json({ estado: 'desafio', ...(await firmarDesafio(user.id, pendiente)) });
