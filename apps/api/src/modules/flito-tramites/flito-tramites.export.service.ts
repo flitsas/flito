@@ -5,11 +5,12 @@
 // páginas. Anulados, abortados y revocados entran, con su estado y vigencia. Las columnas son una LISTA BLANCA
 // (`COLUMNAS_EXPORT_TRAMITES`). Tope duro con `tope + 1` filas: por encima se lanza y no hay archivo.
 // Inyección de fórmulas: igual que el export de SOAT, cada celda se escribe como TEXTO (ExcelJS no evalúa cadenas).
-import { and, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { FuenteTramite, VigenciaTramite } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
-import { flitoCompradores } from '../../db/schema.js';
+import { flitoCompradores, flitoTramites, vehicles } from '../../db/schema.js';
+import { celdaDesdeJson, expresionesFlitRaw } from '../../shared/export/cola-flito-derivados.js';
 import {
   celdaInstante, celdaTexto, ExportColaDemasiadoGrandeError,
 } from '../../shared/export/cola-flito-excel.js';
@@ -80,11 +81,29 @@ function celdaCompradores(compradores: readonly CompradorFila[], dato: DatoCompr
   return valores.map((v) => v ?? '-').join(SEPARADOR_COMPRADORES);
 }
 
+/** Las tres expresiones `->>` que usa este archivo. `linea` es la línea comercial; `modelo` allí es el AÑO. */
+const { clase, marca, linea } = expresionesFlitRaw(flitoTramites.flitRaw);
+
 /**
- * `claseFlit` = `vehicles.vehicle_class`, la clase que escribe la sincronización de FLIT: es la que manda, como en el
- * export de SOAT. `tipo_vehiculo` (enum de flota) la sincronización no lo llena y queda de respaldo.
+ * Clase, marca y línea que mandó FLIT, por trámite. En casi todo FLIT 1 `vehicles` no las tiene y solo están en
+ * `flit_raw`. Consulta propia para no cargar `proyeccion()`, que comparten el listado y el detalle.
  */
-function filaExport(t: TramiteFila, claseFlit: string | null): Record<string, string | null> {
+async function datosFlitDe(tramiteIds: string[]) {
+  const filas = await db.select({
+    tramiteId: flitoTramites.id, claseColumna: vehicles.vehicleClass, clase, marca, linea,
+  }).from(flitoTramites)
+    .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
+    .where(inArray(flitoTramites.id, tramiteIds));
+  return new Map(filas.map((f) => [f.tramiteId, f]));
+}
+
+type DatosFlit = Awaited<ReturnType<typeof datosFlitDe>> extends Map<string, infer D> ? D : never;
+
+/**
+ * En marca, línea y tipo de vehículo manda la columna de `vehicles` y `flit_raw` es el respaldo. El tipo cae al final
+ * a `tipo_vehiculo` (enum de flota), que la sincronización no llena.
+ */
+function filaExport(t: TramiteFila, flit: DatosFlit | undefined): Record<string, string | null> {
   return {
     idFlit: celdaTexto(t.idFlit),
     fuente: ETIQUETA_FUENTE[t.fuente] ?? celdaTexto(t.fuente),
@@ -100,9 +119,9 @@ function filaExport(t: TramiteFila, claseFlit: string | null): Record<string, st
     ciudad: celdaTexto(t.ciudad),
     placa: celdaTexto(t.vehiculo.placa),
     vin: celdaTexto(t.vehiculo.vin),
-    marca: celdaTexto(t.vehiculo.marca),
-    linea: celdaTexto(t.vehiculo.linea),
-    tipoVehiculo: celdaTexto(claseFlit) ?? celdaTexto(t.vehiculo.tipoVehiculo),
+    marca: celdaTexto(t.vehiculo.marca) ?? celdaDesdeJson(flit?.marca),
+    linea: celdaTexto(t.vehiculo.linea) ?? celdaDesdeJson(flit?.linea),
+    tipoVehiculo: celdaTexto(flit?.claseColumna) ?? celdaDesdeJson(flit?.clase) ?? celdaTexto(t.vehiculo.tipoVehiculo),
     servicio: celdaTexto(t.vehiculo.tipoServicio),
     compradorNombre: celdaCompradores(t.compradores, 'nombreCompleto'),
     compradorDocumento: celdaCompradores(t.compradores, 'numeroDocumento'),
@@ -131,13 +150,15 @@ export async function construirFilasExportTramites(
   const rows = await proyeccion().where(and(...conds)).orderBy(...ordenDelListado(filtros.orden)).limit(tope + 1);
   if (rows.length > tope) throw new ExportColaDemasiadoGrandeError(tope);
   if (rows.length === 0) return [];
+  const tramiteIds = rows.map((r) => r.tramiteId);
 
   const compradores = await db.select({
     tramiteId: flitoCompradores.tramiteId, nombreCompleto: flitoCompradores.nombreCompleto,
     numeroDocumento: flitoCompradores.numeroDocumento, correo: flitoCompradores.correo,
     celular: flitoCompradores.celular, direccion: flitoCompradores.direccion,
     orden: flitoCompradores.orden, porcentajeParticipacion: flitoCompradores.porcentajeParticipacion,
-  }).from(flitoCompradores).where(inArray(flitoCompradores.tramiteId, rows.map((r) => r.tramiteId)));
+  }).from(flitoCompradores).where(inArray(flitoCompradores.tramiteId, tramiteIds));
+  const datosFlit = await datosFlitDe(tramiteIds);
 
   const porTramite = new Map<string, typeof compradores>();
   for (const c of compradores) {
@@ -146,7 +167,7 @@ export async function construirFilasExportTramites(
     if (lista) lista.push(c); else porTramite.set(c.tramiteId, [c]);
   }
 
-  return rows.map((r) => filaExport(aFila(r, porTramite.get(r.tramiteId) ?? []), r.claseFlit));
+  return rows.map((r) => filaExport(aFila(r, porTramite.get(r.tramiteId) ?? []), datosFlit.get(r.tramiteId)));
 }
 
 /** `tramites_YYYYMMDD-HHmm.xlsx`, en hora de Colombia. */

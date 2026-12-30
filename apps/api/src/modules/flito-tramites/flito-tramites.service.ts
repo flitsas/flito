@@ -403,7 +403,6 @@ export function proyeccion() {
     marca: vehicles.brand,
     linea: vehicles.model,
     tipoVehiculo: vehicles.tipoVehiculo,
-    claseFlit: vehicles.vehicleClass, // Bug #15272: solo la usa el export; `aFila` no la publica.
     tipoServicio: vehicles.tipoServicio,
     // Épica #14713: lo que falta para la condición del impuesto (`tipoServicio` y `facturaVentaFlitId` ya están).
     // El EXISTS es subconsulta en el SELECT: no multiplica filas ni toca los joins.

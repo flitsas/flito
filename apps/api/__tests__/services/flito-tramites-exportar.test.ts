@@ -7,7 +7,9 @@ import request from 'supertest';
 import ExcelJS from 'exceljs';
 import { testToken } from '../helpers/auth.js';
 import { conAlcance } from '../helpers/frontera.js';
-import { vehicles } from '../../src/db/schema.js';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { flitoTramites, vehicles } from '../../src/db/schema.js';
 import type { crearCaptura } from '../helpers/alcance-captura.js';
 
 const h = vi.hoisted(() => {
@@ -30,6 +32,8 @@ await import('../../src/db/client.js');
 
 const URL = '/api/flito/tramites/exportar';
 const T1 = '00000000-0000-0000-0000-0000000000b1';
+const T2 = '00000000-0000-0000-0000-0000000000b2';
+const T3 = '00000000-0000-0000-0000-0000000000b3';
 const C = 42;
 
 async function app() {
@@ -51,8 +55,8 @@ const deCompania = async () => `Bearer ${await testToken({
 const fila = {
   tramiteId: T1, idFlit: 'FLIT-0132456', fuente: 'flit2', estadoTramite: 'anulado', flitEstado: 'Revocado',
   placa: 'QTQ100', vin: '9BWZZZ377VT004251', marca: 'MAZDA', linea: 'CX-30', tipoServicio: 'Particular',
-  // Como llega de FLIT: la sincronización escribe `vehicle_class` y deja `tipo_vehiculo` (enum de flota) en null.
-  tipoVehiculo: null, claseFlit: 'AUTOMOVIL',
+  // Como llega de FLIT: la sincronización deja `tipo_vehiculo` (enum de flota) en null.
+  tipoVehiculo: null,
   companiaId: C, companiaNombre: '=HYPERLINK("http://x","y")', companiaNit: '900123456', concesion: 'Concesión Norte',
   soatAutogestionable: false, impuestosAutogestionable: false,
   tipoTramite: 'Matrícula inicial', ciudad: 'Bogotá', transitoNombreFlit: 'STT Bogotá',
@@ -62,6 +66,8 @@ const fila = {
   tienePrenda: true, prendaReferencia: 'REF-9', prendaAcreedor: 'Banco X',
   sincronizadoEn: new Date('2026-10-03T10:00:00Z'),
 };
+/** La fila de la consulta de datos de FLIT de un trámite que no trae ninguno. */
+const sinDatosFlit = { tramiteId: T1, claseColumna: null, clase: null, marca: null, linea: null };
 const compradores = [
   { tramiteId: T1, nombreCompleto: 'Luis Gómez', numeroDocumento: '222', correo: null, celular: '3002222222', direccion: null, orden: 2, porcentajeParticipacion: 50 },
   { tramiteId: T1, nombreCompleto: 'Ana Pérez', numeroDocumento: '111', correo: 'ana@correo.co', celular: '3001111111', direccion: 'Cra 1, casa 2', orden: 1, porcentajeParticipacion: 50 },
@@ -149,27 +155,51 @@ describe('Bug #15272 · POST /exportar — archivo', () => {
     expect(todo).not.toMatch(/123456,|987654|"123456"/);
   });
 
+  // `columna` = lo que hay en `vehicles`; `crudo` = lo que extrae `expresionesFlitRaw` de `flit_raw`.
   it.each([
-    ['solo la clase sincronizada de FLIT', null, 'MOTOCICLETA', 'MOTOCICLETA'],
-    ['los dos: manda la clase de FLIT', 'camioneta', 'CAMPERO', 'CAMPERO'],
-    ['solo el tipo de flota: es el respaldo', 'camioneta', null, 'camioneta'],
-    ['ninguno: celda vacía', null, null, null],
-    ['clase en blanco: celda vacía', null, '  ', null],
-  ])('«Tipo de vehículo» con %s', async (_n, tipoVehiculo, claseFlit, esperado) => {
-    h.cap.responder([{ ...fila, tipoVehiculo, claseFlit }], []);
+    ['Marca', 'solo la columna', { marca: 'MAZDA' }, {}, 'MAZDA'],
+    ['Marca', 'solo flit_raw', { marca: null }, { marca: 'YAMAHA' }, 'YAMAHA'],
+    ['Marca', 'ambos: manda la columna', { marca: 'MAZDA' }, { marca: 'YAMAHA' }, 'MAZDA'],
+    ['Marca', 'ninguno: celda vacía', { marca: null }, { marca: ' ' }, null],
+    ['Línea', 'solo la columna', { linea: 'CX-30' }, {}, 'CX-30'],
+    ['Línea', 'solo flit_raw', { linea: null }, { linea: 'YCZ110' }, 'YCZ110'],
+    ['Línea', 'ambos: manda la columna', { linea: 'CX-30' }, { linea: 'YCZ110' }, 'CX-30'],
+    ['Línea', 'ninguno: celda vacía', { linea: null }, { linea: null }, null],
+    ['Tipo de vehículo', 'solo la columna', {}, { claseColumna: 'CAMPERO' }, 'CAMPERO'],
+    ['Tipo de vehículo', 'solo flit_raw', {}, { clase: 'MOTOCICLETA' }, 'MOTOCICLETA'],
+    ['Tipo de vehículo', 'ambos: manda la columna', {}, { claseColumna: 'CAMPERO', clase: 'MOTOCICLETA' }, 'CAMPERO'],
+    ['Tipo de vehículo', 'flit_raw antes que el tipo de flota', { tipoVehiculo: 'camioneta' }, { clase: 'MOTOCICLETA' }, 'MOTOCICLETA'],
+    ['Tipo de vehículo', 'clase en blanco: respaldo del tipo de flota', { tipoVehiculo: 'camioneta' }, { claseColumna: '  ', clase: ' ' }, 'camioneta'],
+    ['Tipo de vehículo', 'ninguno: celda vacía', {}, {}, null],
+  ])('«%s» con %s', async (cabecera, _n, columna, crudo, esperado) => {
+    h.cap.responder([{ ...fila, ...columna }], [], [{ ...sinDatosFlit, ...crudo }]);
     const { celda } = await hoja((await descargar(await admin())).body as Buffer);
-    expect(celda('Tipo de vehículo').value).toBe(esperado);
+    expect(celda(cabecera).value).toBe(esperado);
   });
 
-  // El doble de BD devuelve la fixture sin mirar la proyección: sin esto, no pedir la columna pasaría en verde.
-  it('la consulta pide `vehicles.vehicle_class` para «Tipo de vehículo»', async () => {
+  it('cada trámite recibe los datos de FLIT suyos, y sin ellos queda vacío', async () => {
+    const vacia = { ...fila, marca: null };
+    h.cap.responder([{ ...vacia }, { ...vacia, tramiteId: T2 }, { ...vacia, tramiteId: T3 }], [],
+      [{ ...sinDatosFlit, tramiteId: T2, marca: 'YAMAHA' }, { ...sinDatosFlit, marca: 'SUZUKI' }]);
+    const { celda } = await hoja((await descargar(await admin())).body as Buffer);
+    expect([2, 3, 4].map((f) => celda('Marca', f).value)).toEqual(['SUZUKI', 'YAMAHA', null]);
+  });
+
+  // El doble de BD devuelve la fixture sin mirar la proyección: sin esto, pedir otra clave pasaría en verde.
+  it('la consulta pide las claves correctas: la línea sale de `modelo`, nunca de `modeloAno`, y no trae `flit_raw` entera', async () => {
     const select = vi.spyOn(h.cap.db, 'select');
     try {
       h.cap.responder([fila], []);
       await descargar(await admin());
-      const campos = (select.mock.calls as unknown[][]).map(([c]) => c as Record<string, unknown> | undefined);
-      const pedida = campos.find((c) => c && 'idFlit' in c)?.claseFlit;
-      expect(pedida === vehicles.vehicleClass).toBe(true);
+      const campos = (select.mock.calls as unknown[][]).map(([c]) => (c ?? {}) as Record<string, unknown>);
+      const datos = campos.find((c) => 'claseColumna' in c) ?? {};
+      expect(Object.keys(datos).sort()).toEqual(['clase', 'claseColumna', 'linea', 'marca', 'tramiteId']);
+      expect(datos.claseColumna === vehicles.vehicleClass).toBe(true);
+      const claves = (campo: string) => new Set(new PgDialect().sqlToQuery(datos[campo] as SQL).params);
+      expect(claves('marca')).toEqual(new Set(['marca', 'vehiculo']));
+      expect(claves('linea')).toEqual(new Set(['modelo', 'vehiculo', 'linea']));
+      expect(claves('clase')).toEqual(new Set(['clase', 'vehiculo']));
+      expect(campos.some((c) => Object.values(c).includes(flitoTramites.flitRaw))).toBe(false);
     } finally { select.mockRestore(); }
   });
 
