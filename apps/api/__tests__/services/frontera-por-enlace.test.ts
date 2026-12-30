@@ -254,7 +254,7 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
     }
   });
 
-  it('TC-05c: las transversales son un array congelado de veintiuna, cada una con su porqué; su forma es exacta', () => {
+  it('TC-05c: las transversales son un array congelado de veintitrés, cada una con su porqué; su forma es exacta', () => {
     // HU #13428 (P-22): «Ver mis datos» (`GET /api/auth/perfil`, solo datos propios) se suma a las de sesión.
     expect(RUTAS_TRANSVERSALES.map((r) => `${r.metodo} ${r.patron}`)).toEqual([
       'GET /api/auth/me', 'GET /api/permisos/mios', 'POST /api/auth/logout', 'PATCH /api/users/:id/password',
@@ -265,6 +265,8 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
       'POST /api/flito/dr-flit/casos-soporte',
       // HU #13856 (IA-4): chat con IA del propio usuario (mismas guardas + limitador + autorización `ia`).
       'POST /api/flito/dr-flit/chat',
+      // Épica #15202: «Pedir soporte», solo la solicitud del propio usuario (`sub`).
+      'POST /api/flito/tickets/solicitudes', 'POST /api/flito/tickets/solicitudes/:id/adjuntos',
       // Épica #14707 (ADR-0049 §7): avisos personales; solo filas del propio usuario (`sub`).
       'GET /api/flito/avisos', 'POST /api/flito/avisos/visto',
       // Épica #15021 (ADR-0062 (f) W1 e (i) AV1): historial y web push, solo del propio usuario (`sub`).
@@ -295,6 +297,10 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
     // Épica #15021, bloque 5: el conteo [X1] solo por GET; el `?tipo=` de la lista [R6] no cambia la ruta.
     expect(esRutaTransversal('GET', '/api/flito/avisos/conteo')).toBe(true);
     expect(esRutaTransversal('POST', '/api/flito/avisos/conteo')).toBe(false);
+    // Épica #15202: del resto de los tickets no se abre nada, ni leer las propias solicitudes.
+    expect(esRutaTransversal('POST', '/api/flito/tickets/solicitudes')).toBe(true);
+    for (const [m, r] of [['GET', '/solicitudes'], ['GET', '/solicitudes/x/adjuntos'], ['POST', ''], ['POST', '/buscar'], ['POST', '/x/adjuntos'],
+      ['GET', '/x/adjuntos/y'], ['GET', '/sistemas']] as const) expect(esRutaTransversal(m, `/api/flito/tickets${r}`), `${m} ${r}`).toBe(false);
     expect(esRutaTransversal('POST', '/api/flito/dr-flit/chat')).toBe(true);
     expect(esRutaTransversal('GET', '/api/flito/dr-flit/chat')).toBe(false);
     expect(esRutaTransversal('GET', '/api/flito/dr-flit/autorizacion')).toBe(true);

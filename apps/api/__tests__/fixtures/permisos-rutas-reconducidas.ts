@@ -1072,7 +1072,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'POST', ruta: '/conexiones/:id/archivos/buscar', codigo: 'drives_secretarias.conexion.listar_archivos' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'GET', ruta: '/conexiones/:id/carpetas/excluidas', codigo: 'drives_secretarias.conexion.listar_archivos' },
   { fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts', metodo: 'PUT', ruta: '/conexiones/:id/carpetas/:carpetaId/exclusion', codigo: 'drives_secretarias.conexion.gestionar' },
-  // Épica #15202 (ADR-0069): tickets de soporte; nacen en el árbol (0398, a `admin`).
+  // Épica #15202 (ADR-0069): tickets de soporte; nacen en el árbol (0398 y 0399, a `admin`).
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/opciones', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/opciones/modulos', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/asignables', codigo: 'tickets.gestion.operar' },
@@ -1082,6 +1082,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/numero/:numero', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/:id', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/:id/eventos', codigo: 'tickets.consola.ver' },
+  { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/adjuntos', codigo: 'tickets.consola.crear' },
+  { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/:id/adjuntos/:adjuntoId', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/estado', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/clasificacion', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/asignar', codigo: 'tickets.gestion.operar' },
@@ -1106,6 +1108,12 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tickets/flito-tickets.config.routes.ts', metodo: 'POST', ruta: '/directorio', codigo: 'tickets.configuracion.administrar' },
   { fichero: 'flito-tickets/flito-tickets.config.routes.ts', metodo: 'PATCH', ruta: '/directorio/:id', codigo: 'tickets.configuracion.administrar' },
   { fichero: 'flito-tickets/flito-tickets.config.routes.ts', metodo: 'POST', ruta: '/directorio/:id/vincular', codigo: 'tickets.configuracion.administrar' },
+  { fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts', metodo: 'GET', ruta: '/sistemas', codigo: 'tickets.credenciales.administrar' },
+  { fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts', metodo: 'POST', ruta: '/sistemas', codigo: 'tickets.credenciales.administrar' },
+  { fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts', metodo: 'PATCH', ruta: '/sistemas/:id', codigo: 'tickets.credenciales.administrar' },
+  { fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts', metodo: 'POST', ruta: '/sistemas/:id/credenciales', codigo: 'tickets.credenciales.administrar' },
+  { fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts', metodo: 'POST', ruta: '/credenciales/:id/rotar', codigo: 'tickets.credenciales.administrar' },
+  { fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts', metodo: 'POST', ruta: '/credenciales/:id/revocar', codigo: 'tickets.credenciales.administrar' },
   // 0381: la configuración global (`accion.comprobantes_outlook.configurar`, a `admin`).
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'GET', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },
   { fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts', metodo: 'PUT', ruta: '/config', codigo: 'outlook_ingesta.config.configurar' },

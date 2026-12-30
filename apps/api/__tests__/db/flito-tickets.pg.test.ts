@@ -2,14 +2,20 @@
 // una transacción con ROLLBACK (`base-en-tx.ts`): cada caso aplica la 0397 dentro y la deshace. Se SALTA sin TEST_DATABASE_URL.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import type { Request, Response } from 'express';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type postgres from 'postgres';
 import type { CrearTicketConsolaBody } from '@operaciones/shared-types';
+import { env } from '../../src/config/env.js';
 import * as schema from '../../src/db/schema.js';
+import type { SistemaAutenticado } from '../../src/modules/flito-tickets/flito-tickets.sistemas.auth.js';
 import { abrirBase, companiaDesechable, enTx, leerMigracion, URL_BASE } from '../helpers/base-en-tx.js';
 
 const actual: { db: ReturnType<typeof drizzle<typeof schema>> | null } = { db: null };
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
+vi.mock('../../src/services/storage.js', async (o) => ({
+  ...await o<object>(), uploadEntityDocument: vi.fn(async () => `flito-tickets/${randomUUID()}`), removeEntityDocument: vi.fn(async () => undefined),
+}));
 vi.mock('../../src/db/client.js', () => ({
   db: new Proxy({}, {
     get(_t, prop) {
@@ -26,6 +32,11 @@ const G = await import('../../src/modules/flito-tickets/flito-tickets.gestion.js
 const Mod = await import('../../src/modules/flito-tickets/flito-tickets.modulos.js');
 const C = await import('../../src/modules/flito-tickets/flito-tickets.catalogos.js');
 const D = await import('../../src/modules/flito-tickets/flito-tickets.directorio.js');
+const Cred = await import('../../src/modules/flito-tickets/flito-tickets.credenciales.js');
+const Api = await import('../../src/modules/flito-tickets/flito-tickets.sistemas.service.js');
+const Adj = await import('../../src/modules/flito-tickets/flito-tickets.adjuntos.js');
+const { autenticarSistema } = await import('../../src/modules/flito-tickets/flito-tickets.sistemas.auth.js');
+const { clavesReferenciadas } = await import('../../src/modules/flito-soat/flito-soat-borrados-pendientes.service.js');
 
 type Tx = postgres.TransactionSql;
 interface Mundo {
@@ -418,5 +429,70 @@ describe.skipIf(!URL_BASE)('bandeja y configuración', () => {
     await expect(C.crearEnCatalogo('tipos', { nombre: 'PETICION interna' })).rejects.toMatchObject({ codigo: 'duplicado' });
     expect((await C.leerOpciones()).prioridades.map((p) => p.codigo)).toEqual(['alta', 'baja']);
     expect((await C.leerCatalogos()).prioridades).toHaveLength(3);
+  }));
+});
+
+describe.skipIf(!URL_BASE)('los productos', () => {
+  const EMITIR = { etiqueta: 'Producción', alcances: ['tickets:crear', 'adjuntos:subir'] as ['tickets:crear', 'adjuntos:subir'] };
+  const CUERPO = { titulo: 'No carga', detalle: 'La pantalla queda en blanco.', reportante: { nombre: 'Persona Cliente', correo: 'persona@cliente.co' } };
+  const archivo = (n: number) => ({ buffer: Buffer.from(`%PDF-1.4\n${n}\n%%EOF`), mimetype: 'application/pdf', originalname: `${n}.pdf` }) as Express.Multer.File;
+  /** Lo que deja `autenticarSistema` en la petición, o el estado con el que la rechaza. */
+  const autenticar = (secreto: string) => new Promise<Request['sistemaTickets'] | number>((resolve, reject) => {
+    const req = { headers: { authorization: `Bearer ${secreto}` }, ip: '203.0.113.9', app: { get: () => 1 } } as unknown as Request;
+    const res = { set: () => res, setHeader: () => res, status: (n: number) => { resolve(n); return res; }, json: () => res } as unknown as Response;
+    autenticarSistema(req, res, (e?: unknown) => { if (e) reject(e as Error); else resolve(req.sistemaTickets); });
+  });
+  const conAmbiente = (fn: (m: Mundo) => Promise<void>) => conMundo(async (m) => {
+    const antes = env.DEPLOY_ENVIRONMENT;
+    env.DEPLOY_ENVIRONMENT = 'QA';
+    try { await fn(m); } finally { env.DEPLOY_ENVIRONMENT = antes; }
+  });
+
+  it('credencial: autentica, anota el uso, se rota hasta dos vigentes y deja de servir al revocarla o suspender el sistema', () => conAmbiente(async ({ ana, flit2 }) => {
+    const a = await Cred.emitirCredencial(flit2, EMITIR, ana);
+    expect(await autenticar(a.secreto)).toMatchObject({ sistemaId: flit2, credencialId: a.credencial.id, limitePorMinuto: 120, alcances: EMITIR.alcances });
+    const b = await Cred.rotarCredencial(a.credencial.id, {}, ana);
+    await expect(Cred.rotarCredencial(a.credencial.id, {}, ana)).rejects.toMatchObject({ codigo: 'limite_credenciales' });
+    expect((await Cred.revocarCredencial(a.credencial.id, ana)).ultimoUsoEn).not.toBeNull();
+    expect([await autenticar(a.secreto), typeof await autenticar(b.secreto)]).toEqual([401, 'object']);
+    const vista = await Cred.editarSistema(flit2, { activo: false });
+    expect(vista.credenciales.map((k) => k.estado).sort()).toEqual(['revocada', 'vigente']);
+    expect(await autenticar(b.secreto)).toBe(401);
+  }));
+
+  it('crear por la API: repetición, tipo desconocido, módulo nuevo, y solo su sistema lo consulta', () => conAmbiente(async ({ tx, ana, flit2 }) => {
+    const origen = await autenticar((await Cred.emitirCredencial(flit2, EMITIR, ana)).secreto) as SistemaAutenticado;
+    const t = await Api.crearDesdeSistema(origen, 'pedido-0001', { ...CUERPO, modulo: 'Liquidación', tipo: 'raro', clienteNit: '1' });
+    expect(t).toMatchObject({ estado: 'nuevo', repetido: false, avisos: ['tipo_desconocido'] });
+    expect(await Api.crearDesdeSistema(origen, 'pedido-0001', { ...CUERPO, modulo: 'Liquidación', tipo: 'raro', clienteNit: '1' })).toMatchObject({ id: t.id, repetido: true });
+    await expect(Api.crearDesdeSistema(origen, 'pedido-0001', CUERPO)).rejects.toMatchObject({ codigo: 'clave_reutilizada' });
+    expect((await tx`SELECT canal, origen_id = sistema_id AS mismo, credencial_id, creado_por_id FROM flito_tickets`)[0])
+      .toEqual({ canal: 'api', mismo: true, credencial_id: origen.credencialId, creado_por_id: null });
+    expect(await Api.consultarTicket(origen, t.numero)).toMatchObject({ numero: t.numero, estado: 'recibido', resueltoEn: null });
+    await expect(Api.consultarTicket({ ...origen, sistemaId: randomUUID() }, t.numero)).rejects.toMatchObject({ codigo: 'no_encontrado' });
+    expect((await eventosDe(t.id))[0]).toMatchObject({ tipo: 'creado' });
+  }));
+
+  it('un canal reporta sobre sus destinos; no puede tener a otro canal ni a sí mismo como destino', () => conAmbiente(async ({ ana, flito, flit2 }) => {
+    const canal = await Cred.crearSistema({ codigo: 'canal-prueba', nombre: 'Canal', esCanal: true, destinoIds: [flit2] });
+    const origen = await autenticar((await Cred.emitirCredencial(canal.id, EMITIR, ana)).secreto) as SistemaAutenticado;
+    expect(await S.leerTicket({ id: (await Api.crearDesdeSistema(origen, 'pedido-0001', { ...CUERPO, sistema: 'flit-2' })).id })).toMatchObject({ sistema: { id: flit2 } });
+    await expect(Api.crearDesdeSistema(origen, 'pedido-0002', { ...CUERPO, sistema: 'flito' })).rejects.toMatchObject({ campo: 'sistema' });
+    await expect(Cred.editarSistema(canal.id, { destinoIds: [canal.id] })).rejects.toMatchObject({ campo: 'destinoIds' });
+    expect((await Cred.editarSistema(canal.id, { destinoIds: [flito] })).destinoIds).toEqual([flito]);
+    await expect(Cred.crearSistema({ codigo: 'canal-prueba', nombre: 'Otro' })).rejects.toMatchObject({ codigo: 'duplicado' });
+  }));
+
+  it('adjuntos: cinco, el repetido devuelve el suyo, el sexto no entra y su objeto queda referenciado para el cron', () => conAmbiente(async ({ tx, ana, crear }) => {
+    const t = await crear();
+    const guardar = (n: number) => Adj.guardarAdjunto(t, archivo(n), { origen: 'consola', actor: { tipo: 'usuario', usuarioId: ana } });
+    const ids = [];
+    for (const n of [1, 2, 3, 4, 5]) ids.push((await guardar(n)).id);
+    expect(await guardar(1)).toEqual({ id: ids[0], repetido: true });
+    await expect(guardar(6)).rejects.toMatchObject({ codigo: 'adjuntos_completos' });
+    expect((await S.leerTicket({ id: t.id })).adjuntos).toHaveLength(5);
+    expect((await eventosDe(t.id)).filter((e) => e.tipo === 'adjunto')).toHaveLength(5);
+    const [{ storage_key: clave }] = await tx`SELECT storage_key FROM flito_ticket_adjuntos LIMIT 1` as unknown as [{ storage_key: string }];
+    expect([...await clavesReferenciadas([clave, 'flito-tickets/suelta'])]).toEqual([clave]);
   }));
 });

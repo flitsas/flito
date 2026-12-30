@@ -402,6 +402,8 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-tickets/flito-tickets.routes.ts GET /numero/:numero',
       'flito-tickets/flito-tickets.routes.ts GET /:id',
       'flito-tickets/flito-tickets.routes.ts GET /:id/eventos',
+      'flito-tickets/flito-tickets.routes.ts POST /:id/adjuntos',
+      'flito-tickets/flito-tickets.routes.ts GET /:id/adjuntos/:adjuntoId',
       'flito-tickets/flito-tickets.routes.ts POST /:id/estado',
       'flito-tickets/flito-tickets.routes.ts POST /:id/clasificacion',
       'flito-tickets/flito-tickets.routes.ts POST /:id/asignar',
@@ -426,6 +428,12 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-tickets/flito-tickets.config.routes.ts POST /directorio',
       'flito-tickets/flito-tickets.config.routes.ts PATCH /directorio/:id',
       'flito-tickets/flito-tickets.config.routes.ts POST /directorio/:id/vincular',
+      'flito-tickets/flito-tickets.credenciales.routes.ts GET /sistemas',
+      'flito-tickets/flito-tickets.credenciales.routes.ts POST /sistemas',
+      'flito-tickets/flito-tickets.credenciales.routes.ts PATCH /sistemas/:id',
+      'flito-tickets/flito-tickets.credenciales.routes.ts POST /sistemas/:id/credenciales',
+      'flito-tickets/flito-tickets.credenciales.routes.ts POST /credenciales/:id/rotar',
+      'flito-tickets/flito-tickets.credenciales.routes.ts POST /credenciales/:id/revocar',
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /config', // 0381
       'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts PUT /config', // 0381
     ]);

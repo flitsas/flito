@@ -327,8 +327,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // ADR-0044: `POST /placa/sugerencias` reutiliza `torre.placa.buscar`, la función de la ficha.
       // Épica #14590 (B2): `POST /operativa/inventario` y `/operativa/soportes` reutilizan `torre.tablero_operativo.ver`.
       // Épica #14590 (B5): Equipo = su pestaña (sin Excel) y la función de origen del detalle.
-      // Épica #15202 (ADR-0069, 0398): `tickets.consola.crear` tiene una sola ruta.
-      ['tickets.configuracion.administrar', 17], ['tickets.consola.ver', 6], ['tickets.gestion.operar', 7], ['tickets.gestion.resolver', 2],
+      // Épica #15202 (ADR-0069): «Crear» también adjunta y «Ver» también descarga.
+      ['tickets.configuracion.administrar', 17], ['tickets.consola.crear', 2], ['tickets.consola.ver', 7], ['tickets.credenciales.administrar', 6],
+      ['tickets.gestion.operar', 7], ['tickets.gestion.resolver', 2],
       ['torre.equipo.ver', 2],
       // ADR-0047 (B1): el detalle exige en línea el dinero y la función de origen de la cifra (+1 a cada una).
       ['torre.metricas.consultar', 3], ['torre.metricas.dinero', 5], ['torre.placa.buscar', 2], ['torre.tablero_comercial.ver', 3],

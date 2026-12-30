@@ -1,6 +1,7 @@
 // Épica #15202 (ADR-0069) — `/api/flito/tickets` sobre `createApp()`: sesión y función de cada ruta, frontera de los usuarios con
 // enlace, validación, traducción de errores y rastro de lecturas. Los servicios se sustituyen: su lógica se prueba contra
 // PostgreSQL en `__tests__/db/flito-tickets.pg.test.ts`.
+import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrizzleQueryError } from 'drizzle-orm';
@@ -33,6 +34,11 @@ const M = '../../../src/modules/flito-tickets/flito-tickets';
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.service.js', () => espiar('buscarTickets', 'crearDesdeConsola', 'leerBitacora', 'leerTicket', 'exigirCompania'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.gestion.js', () => espiar('anotarTicket', 'asignarTicket', 'cambiarEstadoTicket', 'clasificarTicket', 'reabrirTicket', 'resolverTicket', 'responderTicket'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.catalogos.js', () => espiar('leerOpciones', 'leerCatalogos', 'crearEnCatalogo', 'editarCatalogo', 'editarPrioridad', 'fijarReglaArea', 'listarReglasArea', 'quitarReglaArea'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.credenciales.js', () => espiar('listarSistemas', 'crearSistema', 'editarSistema', 'emitirCredencial', 'rotarCredencial', 'revocarCredencial'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.adjuntos.js', () => ({
+  ...espiar('ticketParaAdjuntar', 'guardarAdjunto', 'abrirAdjunto'),
+  conArchivo: (_req: unknown, _res: unknown, _quien: string, guardar: (f: object) => unknown) => guardar({}),
+}));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.modulos.js', () => espiar('opcionesDeModulo', 'listarModulos', 'editarModulo', 'fusionarModulo'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.directorio.js', () => espiar('opcionesAsignables', 'buscarAsignables', 'buscarCuentas', 'crearAsignable', 'editarAsignable', 'vincularAsignable'));
 
@@ -46,13 +52,15 @@ const ID = '0b9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e11';
 const OTRO = '1c9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e22';
 const F = {
   ver: 'tickets.consola.ver', crear: 'tickets.consola.crear', operar: 'tickets.gestion.operar', resolver: 'tickets.gestion.resolver',
-  configurar: 'tickets.configuracion.administrar',
+  configurar: 'tickets.configuracion.administrar', credenciales: 'tickets.credenciales.administrar',
 };
 const MARCA = 'MARCA-PRIVADA';
 const ALTA = {
   claveIdempotencia: 'clave-0001', sistemaId: ID, titulo: `Falla ${MARCA}`, detalle: `Detalle largo ${MARCA}`,
   reportante: { nombre: MARCA, correo: 'marca@privada.co' },
 };
+const SECRETO = `secreto-${MARCA}`;
+const CREDENCIAL = { id: ID, sistemaId: OTRO, alcances: ['tickets:crear'], venceEn: '2027-01-01T00:00:00.000Z' };
 const MUTADO = { id: ID, numero: 100042, estado: 'en_gestion', motivoEspera: null, asignableId: null, version: 2 };
 
 /** [método, ruta, cuerpo, función, estado HTTP si va bien] */
@@ -65,6 +73,8 @@ const RUTAS: [string, string, object | undefined, string, number][] = [
   ['get', '/numero/100042', undefined, F.ver, 200],
   ['get', `/${ID}`, undefined, F.ver, 200],
   ['get', `/${ID}/eventos`, undefined, F.ver, 200],
+  ['post', `/${ID}/adjuntos`, {}, F.crear, 201],
+  ['get', `/${ID}/adjuntos/${ID}`, undefined, F.ver, 200],
   ['post', `/${ID}/estado`, { version: 1, estado: 'en_gestion' }, F.operar, 200],
   ['post', `/${ID}/clasificacion`, { version: 1, tipoId: OTRO }, F.operar, 200],
   ['post', `/${ID}/asignar`, { version: 1, aMi: true }, F.operar, 200],
@@ -89,8 +99,14 @@ const RUTAS: [string, string, object | undefined, string, number][] = [
   ['post', '/directorio', { nombre: MARCA, correo: 'marca@privada.co' }, F.configurar, 201],
   ['patch', `/directorio/${ID}`, { nombre: MARCA }, F.configurar, 200],
   ['post', `/directorio/${ID}/vincular`, { usuarioId: 7 }, F.configurar, 200],
+  ['get', '/sistemas', undefined, F.credenciales, 200],
+  ['post', '/sistemas', { codigo: 'mia', nombre: 'Mía', esCanal: true, destinoIds: [OTRO] }, F.credenciales, 201],
+  ['patch', `/sistemas/${ID}`, { activo: false }, F.credenciales, 200],
+  ['post', `/sistemas/${ID}/credenciales`, { etiqueta: 'Producción', alcances: ['tickets:crear'] }, F.credenciales, 201],
+  ['post', `/credenciales/${ID}/rotar`, {}, F.credenciales, 201],
+  ['post', `/credenciales/${ID}/revocar`, undefined, F.credenciales, 200],
 ];
-const LECTURAS_CON_PII = new Set(['/asignables', '/buscar', '/numero/100042', `/${ID}`, `/${ID}/eventos`, '/directorio/buscar', '/directorio/cuentas/buscar']);
+const LECTURAS_CON_PII = new Set(['/asignables', '/buscar', '/numero/100042', `/${ID}`, `/${ID}/eventos`, `/${ID}/adjuntos/${ID}`, '/directorio/buscar', '/directorio/cuentas/buscar']);
 
 const llamar = (t: string | null, metodo: string, ruta: string, cuerpo?: object) => {
   const r = (request(app) as unknown as Record<string, (u: string) => request.Test>)[metodo]!(`/api/flito/tickets${ruta}`);
@@ -115,6 +131,13 @@ beforeEach(async () => {
     if (nombre === 'leerBitacora') return { numero: 100042, eventos: [], siguiente: null };
     if (nombre === 'opcionesAsignables' || nombre === 'buscarCuentas') return [{ id: 1, nombre: 'X' }];
     if (nombre === 'crearDesdeConsola') return { id: ID, numero: 100042, estado: 'nuevo', repetido: false, avisos: [] };
+    if (nombre === 'ticketParaAdjuntar') return { id: ID, numero: 100042 };
+    if (nombre === 'guardarAdjunto') return { id: OTRO, repetido: false };
+    if (nombre === 'abrirAdjunto') {
+      return { numero: 100042, nombre: `factura ${MARCA}.pdf`, mime: 'application/pdf', bytes: 4, stream: Readable.from([Buffer.from('%PDF')]) };
+    }
+    if (nombre === 'emitirCredencial' || nombre === 'rotarCredencial') return { credencial: CREDENCIAL, secreto: SECRETO };
+    if (nombre === 'revocarCredencial') return CREDENCIAL;
     if (nombre === 'fijarReglaArea') return { id: ID, area: { id: OTRO, nombre: 'Soporte' } };
     return { ...MUTADO, codigo: 'alta' };
   });
@@ -267,5 +290,38 @@ describe('rastro', () => {
     expect(h.pii.mock.calls[0]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: null, accion: 'search', motivo: 'Bandeja · 2 filas' });
     await llamar(todo, 'get', `/${ID}`);
     expect(h.pii.mock.calls[1]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'read' });
+  });
+});
+
+describe('descarga de un adjunto', () => {
+  it('siempre como descarga, con el tipo guardado y sin que el navegador lo adivine; el rastro no lleva el nombre', async () => {
+    const r = await llamar(todo, 'get', `/${ID}/adjuntos/${OTRO}`);
+    expect(r.headers).toMatchObject({
+      'content-type': 'application/pdf', 'x-content-type-options': 'nosniff', 'content-length': '4', 'cache-control': 'no-store',
+      'content-disposition': expect.stringMatching(/^attachment; /),
+    });
+    expect(h.servicio).toHaveBeenCalledWith('abrirAdjunto', ID, OTRO);
+    expect(h.pii.mock.calls[0]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'export' });
+    expect(JSON.stringify(h.pii.mock.calls[0]![1])).not.toContain(MARCA);
+  });
+});
+
+describe('credenciales', () => {
+  it('el secreto sale una vez, en la respuesta de emitir y de rotar; ni la auditoría ni el log lo ven', async () => {
+    for (const ruta of [`/sistemas/${ID}/credenciales`, `/credenciales/${ID}/rotar`]) {
+      const r = await llamar(todo, 'post', ruta, ruta.endsWith('rotar') ? {} : { etiqueta: 'Uno', alcances: ['tickets:crear'] });
+      expect(r.body.secreto).toBe(SECRETO);
+      expect(r.headers['cache-control']).toBe('no-store');
+    }
+    expect(h.audit).toHaveBeenCalledTimes(2);
+    expect(inspect([h.audit.mock.calls.map((c) => c[1]), log.recibido], { depth: Infinity })).not.toContain(SECRETO);
+  });
+  it('400: alcance desconocido o vacío, vencimiento pasado o a más de 24 meses, código con mayúsculas', async () => {
+    const emitir = (cambios: object) => llamar(todo, 'post', `/sistemas/${ID}/credenciales`, { etiqueta: 'Uno', alcances: ['tickets:crear'], ...cambios });
+    for (const c of [{ alcances: [] }, { alcances: ['*'] }, { venceEn: '2020-01-01T00:00:00Z' }, { venceEn: '2099-01-01T00:00:00Z' }, { secreto: 'x' }]) {
+      expect((await emitir(c)).status, JSON.stringify(c)).toBe(400);
+    }
+    expect((await llamar(todo, 'post', '/sistemas', { codigo: 'Mía', nombre: 'Mía' })).status).toBe(400);
+    expect(h.servicio).not.toHaveBeenCalled();
   });
 });

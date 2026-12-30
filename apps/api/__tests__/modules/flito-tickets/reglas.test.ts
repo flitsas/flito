@@ -77,9 +77,13 @@ describe('bitácora', () => {
     expect(culpables).toEqual(['modules/flito-tickets/flito-tickets.bitacora.ts']);
   });
   it('centinela: el módulo no registra en el log ningún dato del ticket', () => {
-    const logs = readdirSync(MODULO).flatMap((f) => readFileSync(join(MODULO, f), 'utf8').match(/\blog\.\w+\([^)]*/g) ?? []);
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatch(/^log\.warn\(\{ sistemaId, padreId \}/);
+    // Solo ids, el número, huellas y nombres de error. Lo que no esté aquí no se registra sin pensarlo.
+    const permitido = ['sistemaId, padreId', 'ticket: ticket.numero, err: nombreDeError(e)', 'claveHash, err: nombreDeError(e)',
+      'ticket: f.numero, adjuntoId, err: nombreDeError(e)', 'credencialId: id', "ip: req.ip ?? null, requestId: req.headers['x-request-id']",
+      'err: errorSinDatos(e).message, requestId, sistemaId: req.sistemaTickets?.sistemaId'];
+    const logs = readdirSync(MODULO).flatMap((f) => [...readFileSync(join(MODULO, f), 'utf8').matchAll(/\blog\.\w+\((?:\{ (.*?) \}, '[^'$]*'\))?/g)].map((m) => m[1]));
+    expect(logs.length).toBeGreaterThan(0);
+    for (const l of logs) expect(permitido).toContain(l);
   });
   it('los textos del ticket se redactan si llegan a un log', () => {
     let salida = '';
