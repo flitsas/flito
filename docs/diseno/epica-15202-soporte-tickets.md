@@ -491,7 +491,7 @@ Sin sesión. Todo es POST con el token en el cuerpo, salvo la carga de archivos,
 |---|---|---|
 | Ver tickets | `tickets.consola.ver` | `admin` |
 | Crear a nombre de otra persona (también permite ver los tickets) | `tickets.consola.crear`, con `tickets.consola.ver` de apoyo | `admin` |
-| Gestionar | `tickets.gestion.operar`, `tickets.gestion.resolver` | `admin` |
+| Gestionar (también permite ver los tickets) | `tickets.gestion.operar` y `tickets.gestion.resolver`, con `tickets.consola.ver` de apoyo | `admin` |
 | Gestionar incidentes | `tickets.incidentes.gestionar` | `admin` |
 | Ver el tablero | `tickets.tablero.ver` | `admin` |
 | Configurar | `tickets.configuracion.administrar` | `admin` |

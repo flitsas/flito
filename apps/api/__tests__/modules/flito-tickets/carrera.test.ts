@@ -11,9 +11,9 @@ const tx = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), insert: vi.fn()
 vi.mock('../../../src/db/client.js', () => ({
   db: { ...tx, transaction: (cb: (t: typeof tx) => unknown) => cb(tx) }, getPoolStats: vi.fn(),
 }));
-const { resolverTicket } = await import('../../../src/modules/flito-tickets/flito-tickets.gestion.js');
+const { clasificarTicket, resolverTicket } = await import('../../../src/modules/flito-tickets/flito-tickets.gestion.js');
 const { crearDesdeConsola } = await import('../../../src/modules/flito-tickets/flito-tickets.service.js');
-const { registrarModulos } = await import('../../../src/modules/flito-tickets/flito-tickets.modulos.js');
+const { registrarModulos, seguirFusion } = await import('../../../src/modules/flito-tickets/flito-tickets.modulos.js');
 
 /** Una consulta que resuelve a `filas` y anota lo que recibió cada método. */
 function espia(filas: unknown[]) {
@@ -99,5 +99,26 @@ describe('el módulo se fusiona antes de registrar su submódulo', () => {
     expect([alias, destino].map((e) => e!.where().params)).toEqual([['viejo'], ['nuevo']]);
     expect(insert.recibido.values).toMatchObject({ sistemaId: 's', padreId: 'nuevo', clave: 'mora' });
     expect(final!.where().params).toEqual(['s', 'nuevo', 'mora']);
+  });
+});
+
+describe('orden de bloqueo: módulo → submódulo → ticket, como la fusión', () => {
+  const bloqueos = (es: ReturnType<typeof espia>[]) => es.filter((e) => e.recibido.for).map((e) => [e.recibido.for, e.where().params[0]]);
+
+  it('crear: bloquea en serie, el módulo antes que el submódulo, y sigue la cadena de fusiones entera', async () => {
+    const es = lecturas([{ fusionadoEnId: 'm2' }], [{ fusionadoEnId: 'm3' }], [{ fusionadoEnId: null }], [{ fusionadoEnId: 's2' }], [{ fusionadoEnId: null }]);
+    expect(await seguirFusion(tx as never, { moduloId: 'm1', submoduloId: 's1' })).toEqual({ moduloId: 'm3', submoduloId: 's2' });
+    expect(bloqueos(es)).toEqual(['m1', 'm2', 'm3', 's1', 's2'].map((id) => ['key share', id]));
+  });
+  it('crear sin módulo no bloquea nada', async () => {
+    expect(await seguirFusion(tx as never, { moduloId: null, submoduloId: null })).toEqual({ moduloId: null, submoduloId: null });
+    expect(tx.select).not.toHaveBeenCalled();
+  });
+  it('clasificar con módulo, submódulo y referencias: el ticket se bloquea al final', async () => {
+    const t = { id: 't', estado: 'nuevo', version: 1, sistemaId: 's', moduloId: null, submoduloId: null };
+    // El ticket sin bloqueo · módulo · submódulo · ticket con bloqueo, que ya cambió.
+    const es = lecturas([t], [{ estado: 'aprobado' }], [{ estado: 'aprobado' }], [{ ...t, version: 2 }]);
+    await expect(clasificarTicket('t', { version: 1, moduloId: 'm', submoduloId: 'sub', referencias: [] }, 1)).rejects.toMatchObject({ codigo: 'ticket_cambio' });
+    expect(bloqueos(es)).toEqual([['share', 'm'], ['share', 'sub'], ['no key update', 't']]);
   });
 });

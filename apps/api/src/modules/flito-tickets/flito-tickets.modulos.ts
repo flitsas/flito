@@ -31,12 +31,14 @@ const delPadre = (sistemaId: string, padreId: string | null): SQL =>
   and(eq(flitoTicketModulos.sistemaId, sistemaId), padreId ? eq(flitoTicketModulos.padreId, padreId) : isNull(flitoTicketModulos.padreId))!;
 
 /**
- * El módulo padre vigente, bloqueado hasta el final de la transacción: si se fusionó después de resolver su id, el destino. Sin
- * esto, un submódulo nuevo quedaría bajo el alias. KEY SHARE es lo que ya toma la llave foránea al insertar: espera a una fusión
- * del módulo (FOR UPDATE) y la hace esperar, pero no le impide redirigir un alias.
+ * El módulo (o submódulo) vigente, bloqueado hasta el final de la transacción: si se fusionó después de resolver su id, el destino,
+ * siguiendo la cadena entera. KEY SHARE es lo que ya toma la llave foránea al insertar: espera a una fusión del módulo (FOR UPDATE)
+ * y la hace esperar, pero no le impide redirigir un alias.
+ *
+ * Orden de bloqueo de todo el módulo de tickets: sistema → módulo → submódulo → ticket.
  */
-async function bloquearPadre(tx: Tx, padreId: string): Promise<string> {
-  for (let id = padreId; ;) {
+async function bloquearVigente(tx: Tx, moduloId: string): Promise<string> {
+  for (let id = moduloId; ;) {
     const [fila] = await tx.select({ fusionadoEnId: flitoTicketModulos.fusionadoEnId }).from(flitoTicketModulos)
       .where(eq(flitoTicketModulos.id, id)).for('key share');
     if (!fila?.fusionadoEnId) return id;
@@ -47,8 +49,7 @@ async function bloquearPadre(tx: Tx, padreId: string): Promise<string> {
 /**
  * El id del módulo con ese nombre, siguiendo la fusión; lo registra «por revisar» si no existe. NULL si se alcanzó el tope.
  * Lo habitual es una lectura. El bloqueo de la fila del sistema solo ocurre al registrar uno nuevo, para que el tope sea
- * exacto, y es NO KEY: no frena a quien inserta tickets de ese sistema. Orden de bloqueo: sistema → módulo padre → fila nueva. La
- * fusión, crear y clasificar bloquean módulos y tickets, nunca el sistema.
+ * exacto, y es NO KEY: no frena a quien inserta tickets de ese sistema.
  */
 async function registrar(sistemaId: string, padreId: string | null, nombre: string): Promise<string | null> {
   const clave = plegar(nombre);
@@ -60,7 +61,7 @@ async function registrar(sistemaId: string, padreId: string | null, nombre: stri
 
   return await buscar(db, padreId) ?? db.transaction(async (tx) => {
     await tx.select({ id: flitoTicketSistemas.id }).from(flitoTicketSistemas).where(eq(flitoTicketSistemas.id, sistemaId)).for('no key update');
-    const padre = padreId && await bloquearPadre(tx, padreId);
+    const padre = padreId && await bloquearVigente(tx, padreId); // Sin esto, el submódulo nuevo quedaría bajo un alias.
     const ya = await buscar(tx, padre); // Pudo registrarlo otra petición, o ya estaba en el destino de la fusión.
     if (ya) return ya;
     const [{ n }] = await tx.select({ n: count() }).from(flitoTicketModulos)
@@ -98,16 +99,13 @@ export async function registrarModulos(sistemaId: string, modulo?: string, submo
 }
 
 /**
- * Los mismos ids siguiendo una fusión ocurrida entre el registro y la creación. El bloqueo compartido hace que una fusión en
- * curso espere a este ticket y lo mueva.
+ * Los mismos ids siguiendo las fusiones ocurridas entre el registro y la creación. El bloqueo hace que una fusión posterior espere
+ * a este ticket y lo mueva. En serie y el módulo primero, como la fusión: a la vez podrían interbloquearse.
  */
 export async function seguirFusion(tx: Tx, ids: { moduloId: string | null; submoduloId: string | null }) {
-  const pedidos = [ids.moduloId, ids.submoduloId].filter((x) => x !== null);
-  if (pedidos.length === 0) return ids;
-  const filas = await tx.select({ id: flitoTicketModulos.id, fusionadoEnId: flitoTicketModulos.fusionadoEnId })
-    .from(flitoTicketModulos).where(inArray(flitoTicketModulos.id, pedidos)).for('share');
-  const vigente = (id: string | null) => (id === null ? null : filas.find((f) => f.id === id)?.fusionadoEnId ?? id);
-  return { moduloId: vigente(ids.moduloId), submoduloId: vigente(ids.submoduloId) };
+  const moduloId = ids.moduloId && await bloquearVigente(tx, ids.moduloId);
+  const submoduloId = ids.submoduloId && await bloquearVigente(tx, ids.submoduloId);
+  return { moduloId, submoduloId };
 }
 
 // ── Consulta y configuración ─────────────────────────────────────────────────────────────────────────────────────────
