@@ -226,3 +226,4 @@ export * from './flito-outlook-ingesta.js';
 export * from './flito-drives-secretarias.js';
 // Épica #15202 (ADR-0069): tickets de soporte (funciones, estados, límites y DTOs de la API interna).
 export * from './flito-tickets.js';
+export * from './flito-tickets-api.js';

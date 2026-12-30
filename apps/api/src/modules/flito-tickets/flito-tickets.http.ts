@@ -1,9 +1,11 @@
-// Lo común a los dos ficheros de rutas de `/api/flito/tickets`: validar la entrada y traducir los errores de dominio.
+// Lo común a los ficheros de rutas de `/api/flito/tickets`: validar la entrada y traducir los errores de dominio.
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { z } from 'zod';
-import { TicketCambioError, TicketError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
+import {
+  TicketArchivoError, TicketCambioError, TicketError, TicketNoEncontradoError, TicketReferenciaError, TicketSubidasError,
+} from './flito-tickets.errors.js';
 
-class EntradaInvalidaError extends Error {
+export class EntradaInvalidaError extends Error {
   constructor(readonly campos: { campo: string; mensaje: string }[]) { super('Hay datos que corregir.'); }
 }
 
@@ -36,7 +38,9 @@ function responderError(e: unknown, res: Response, next: NextFunction): void {
     res.status(400).json({ error: e.message, codigo: e.codigo, campos: [{ campo: e.campo, mensaje: e.message }] });
   } else if (e instanceof TicketCambioError) {
     res.status(409).json({ error: e.message, codigo: e.codigo, estado: e.estado, version: e.version });
-  } else if (e instanceof TicketError) res.status(409).json({ error: e.message, codigo: e.codigo });
+  } else if (e instanceof TicketArchivoError) res.status(e.status).json({ error: e.message, codigo: e.codigo });
+  else if (e instanceof TicketSubidasError) res.status(429).set('Retry-After', '5').json({ error: e.message, codigo: e.codigo });
+  else if (e instanceof TicketError) res.status(409).json({ error: e.message, codigo: e.codigo });
   else next(errorSinDatos(e)); // El manejador global lo registra y responde 500.
 }
 

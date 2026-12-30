@@ -2,7 +2,7 @@
 // techo de 800 líneas (`max-lines`, AGENTS §19).
 //
 // Mismas reglas que el original: SE EDITA A MANO SOLO para añadir funciones nuevas JUNTO CON SU MIGRACIÓN. Nacen en el árbol
-// (0398), sin rol de partida (solo `admin`).
+// (0398 y 0399), sin rol de partida (solo `admin`).
 import type { GuardaLeida } from './inventario-guardas.js';
 
 export const GUARDAS_MEDIDAS_TICKETS: GuardaLeida[] = [
@@ -15,6 +15,8 @@ export const GUARDAS_MEDIDAS_TICKETS: GuardaLeida[] = [
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/numero/:numero", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/:id", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/:id/eventos", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/adjuntos", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/:id/adjuntos/:adjuntoId", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/estado", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/clasificacion", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/asignar", roles: [], heredada: false },
@@ -39,4 +41,10 @@ export const GUARDAS_MEDIDAS_TICKETS: GuardaLeida[] = [
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.config.routes.ts", metodo: "POST", ruta: "/directorio", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.config.routes.ts", metodo: "PATCH", ruta: "/directorio/:id", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.config.routes.ts", metodo: "POST", ruta: "/directorio/:id/vincular", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.credenciales.routes.ts", metodo: "GET", ruta: "/sistemas", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.credenciales.routes.ts", metodo: "POST", ruta: "/sistemas", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.credenciales.routes.ts", metodo: "PATCH", ruta: "/sistemas/:id", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.credenciales.routes.ts", metodo: "POST", ruta: "/sistemas/:id/credenciales", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.credenciales.routes.ts", metodo: "POST", ruta: "/credenciales/:id/rotar", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.credenciales.routes.ts", metodo: "POST", ruta: "/credenciales/:id/revocar", roles: [], heredada: false },
 ];

@@ -1,5 +1,6 @@
 // Tickets de soporte (Épica #15202, ADR-0069) — contrato de la API interna `/api/flito/tickets`.
-// Diseño: docs/diseno/epica-15202-soporte-tickets.md. El contrato de los sistemas externos llega en el PR 2.
+// Diseño: docs/diseno/epica-15202-soporte-tickets.md. El contrato de los sistemas externos está en `flito-tickets-api.ts`.
+import type { TicketAlcance } from './flito-tickets-api.js';
 
 // ── Funciones ────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const FUNCION_TICKETS_VER = 'tickets.consola.ver';
@@ -7,6 +8,8 @@ export const FUNCION_TICKETS_CREAR = 'tickets.consola.crear';
 export const FUNCION_TICKETS_OPERAR = 'tickets.gestion.operar';
 export const FUNCION_TICKETS_RESOLVER = 'tickets.gestion.resolver';
 export const FUNCION_TICKETS_CONFIGURAR = 'tickets.configuracion.administrar';
+/** Exclusiva del Administrador. */
+export const FUNCION_TICKETS_CREDENCIALES = 'tickets.credenciales.administrar';
 
 // ── Vocabulario ──────────────────────────────────────────────────────────────────────────────────────────────────────
 export const TICKET_ESTADO = ['nuevo', 'en_gestion', 'en_espera', 'resuelto'] as const;
@@ -40,7 +43,7 @@ export const TICKET_REFERENCIA_TIPO = ['tramite', 'otro'] as const;
 export type TicketReferenciaTipo = (typeof TICKET_REFERENCIA_TIPO)[number];
 
 /** Avisos de la creación: el ticket entró igual. */
-export type TicketAviso = 'modulo_no_valido';
+export type TicketAviso = 'modulo_no_valido' | 'tipo_desconocido';
 
 /** `sin_tomar`: sin responsable, o con uno inactivo. Es también el orden de la bandeja. */
 export const TICKET_BLOQUE = ['sin_tomar', 'en_curso', 'en_espera', 'resuelto'] as const;
@@ -52,7 +55,8 @@ export type TicketAcceso = 'con_acceso' | 'sin_acceso' | 'sin_cuenta';
 export type TicketErrorCodigo =
   | 'no_encontrado' | 'ticket_cambio' | 'transicion_no_permitida' | 'ticket_resuelto' | 'clave_reutilizada'
   | 'asignable_inactivo' | 'referencia_invalida' | 'duplicado' | 'cuenta_ya_vinculada' | 'fusion_no_permitida' | 'en_uso'
-  | 'datos_de_la_cuenta';
+  | 'datos_de_la_cuenta' | 'limite_credenciales' | 'ambiente_sin_configurar' | 'sistema_inactivo' | 'adjuntos_completos'
+  | 'archivo_no_valido' | 'archivo_muy_grande' | 'subidas_en_curso';
 
 // ── Límites ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const TICKET_TITULO_MIN = 3;
@@ -69,6 +73,14 @@ export const TICKET_PAGINA_DEFECTO = 25;
 export const TICKET_PAGINA_MAX = 100;
 export const TICKET_EVENTOS_DEFECTO = 100;
 export const TICKET_EVENTOS_MAX = 200;
+export const TICKET_ADJUNTOS_MAX = 5;
+export const TICKET_ADJUNTO_MAX_BYTES = 10 * 1024 * 1024;
+export const TICKET_ADJUNTO_MIME = ['image/png', 'image/jpeg', 'application/pdf'] as const;
+export type TicketAdjuntoMime = (typeof TICKET_ADJUNTO_MIME)[number];
+/** La parte del `multipart/form-data` que lleva el archivo. */
+export const TICKET_ADJUNTO_PARTE = 'archivo';
+/** Dos, para cambiar la clave de un sistema sin corte. */
+export const TICKET_CREDENCIALES_VIGENTES_MAX = 2;
 
 // ── Piezas ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface TicketItemDto { id: string; nombre: string }
@@ -133,12 +145,20 @@ export interface TicketsPaginaDto {
   conteos: Record<TicketEstado, number>;
 }
 
+/** `origen` dice quién lo envió: `api` y `flito`, quien reporta; `consola`, el equipo. Se descarga por su propia ruta. */
+export interface TicketAdjuntoDto {
+  id: string; nombre: string | null; mime: TicketAdjuntoMime; bytes: number; origen: TicketCanal | 'asignado' | 'cliente'; creadoEn: string;
+}
+/** `repetido`: el ticket ya tenía ese mismo archivo. */
+export interface TicketAdjuntoCreadoDto { id: string; repetido: boolean }
+
 export interface TicketDetalleDto extends TicketFilaDto {
   estadoPublico: TicketEstadoPublico;
   detalle: string | null;
   reportante: { nombre: string | null; correo: string | null; telefono: string | null };
   origen: TicketItemDto; canal: TicketCanal; compania: { id: number; nombre: string } | null;
   moduloRecibido: string | null; submoduloRecibido: string | null; referencias: TicketReferenciaDto[]; ciclo: number;
+  adjuntos: TicketAdjuntoDto[];
   anonimizado: boolean;
 }
 
@@ -212,3 +232,42 @@ export interface EditarAsignableBody { nombre?: string; correo?: string; sector?
 export interface VincularAsignableBody { usuarioId: number }
 export interface BuscarCuentasBody { texto: string }
 export interface TicketCuentaDto { id: number; nombre: string; correo: string | null }
+
+// ── «Pedir soporte»: cualquier persona con sesión ────────────────────────────────────────────────────────────────────
+export interface CrearSolicitudSoporteBody {
+  claveIdempotencia: string;
+  titulo: string;
+  detalle: string;
+  /** Ausente = el correo de la cuenta. Obligatorio si la cuenta no tiene. */
+  correo?: string;
+  telefono?: string;
+  modulo?: string;
+  submodulo?: string;
+}
+/** `id` solo sirve para adjuntar archivos a esta misma solicitud. */
+export interface SolicitudSoporteCreadaDto { id: string; numero: number; repetido: boolean }
+
+// ── Sistemas y credenciales: solo el Administrador ───────────────────────────────────────────────────────────────────
+export interface TicketCredencialDto {
+  id: string; sistemaId: string; etiqueta: string;
+  /** Los últimos cuatro caracteres del secreto. */
+  pista: string;
+  alcances: TicketAlcance[]; estado: 'vigente' | 'vencida' | 'revocada';
+  creadaEn: string; venceEn: string; revocadaEn: string | null; ultimoUsoEn: string | null;
+}
+export interface TicketSistemaAccesoDto extends TicketSistemaDto {
+  limitePorMinuto: number;
+  /** Solo canales: los sistemas sobre los que puede reportar. */
+  destinoIds: string[];
+  credenciales: TicketCredencialDto[];
+}
+export interface CrearSistemaTicketBody {
+  codigo: string; nombre: string; esCanal?: boolean; limitePorMinuto?: number; destinoIds?: string[];
+}
+/** El código y si es canal no cambian: los tickets ya creados dependen de ellos. */
+export interface EditarSistemaTicketBody { nombre?: string; activo?: boolean; limitePorMinuto?: number; destinoIds?: string[] }
+/** Sin `venceEn`, vence en 12 meses. */
+export interface EmitirCredencialTicketBody { etiqueta: string; alcances: TicketAlcance[]; venceEn?: string }
+export interface RotarCredencialTicketBody { venceEn?: string }
+/** `secreto` se entrega esta única vez. */
+export interface TicketCredencialEmitidaDto { credencial: TicketCredencialDto; secreto: string }

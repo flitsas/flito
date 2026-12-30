@@ -943,4 +943,6 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   'accion.procesos_automaticos.descarte_masivo',
   // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
   'accion.envios_config.ajustes',
+  // Épica #15202 (ADR-0069): sistemas y claves de la API de tickets; la operación `tickets.credenciales.administrar` nace absorbida (0399).
+  'accion.tickets_config.accesos',
 ];

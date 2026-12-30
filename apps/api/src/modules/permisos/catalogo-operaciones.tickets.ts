@@ -1,12 +1,14 @@
 // Épica #15202 (ADR-0069) — Cómo se llama en el negocio cada operación de los tickets de soporte. Mismas reglas que
 // `catalogo-operaciones.ts`, de donde se concatena con un spread; vive aparte por la regla de 800 líneas.
 import {
-  FUNCION_TICKETS_CONFIGURAR, FUNCION_TICKETS_CREAR, FUNCION_TICKETS_OPERAR, FUNCION_TICKETS_RESOLVER, FUNCION_TICKETS_VER,
+  FUNCION_TICKETS_CONFIGURAR, FUNCION_TICKETS_CREAR, FUNCION_TICKETS_CREDENCIALES, FUNCION_TICKETS_OPERAR, FUNCION_TICKETS_RESOLVER,
+  FUNCION_TICKETS_VER,
 } from '@operaciones/shared-types';
 import type { OperacionDeclarada } from './catalogo-operaciones.js';
 
 const TCK = 'flito-tickets/flito-tickets.routes.ts';
 const TCK_CONF = 'flito-tickets/flito-tickets.config.routes.ts';
+const TCK_CRED = 'flito-tickets/flito-tickets.credenciales.routes.ts';
 
 type Funcion = Omit<OperacionDeclarada, 'llave'>;
 const VER: Funcion = {
@@ -29,6 +31,10 @@ const CONFIGURAR: Funcion = {
   codigo: FUNCION_TICKETS_CONFIGURAR, nombre: 'Configurar los tickets de soporte',
   descripcion: 'Administrar tipos, áreas, prioridades, módulos, reglas de área y las personas a las que se asignan tickets.',
 };
+const CREDENCIALES: Funcion = {
+  codigo: FUNCION_TICKETS_CREDENCIALES, nombre: 'Administrar accesos de sistemas',
+  descripcion: 'Registrar los sistemas que pueden crear tickets y emitir, cambiar o revocar sus claves de acceso.',
+};
 
 const op = (llave: string, funcion: Funcion): OperacionDeclarada => ({ llave, ...funcion });
 
@@ -42,6 +48,8 @@ export const OPERACIONES_DECLARADAS_TICKETS: OperacionDeclarada[] = [
   op(`${TCK} GET /numero/:numero`, VER),
   op(`${TCK} GET /:id`, VER),
   op(`${TCK} GET /:id/eventos`, VER),
+  op(`${TCK} POST /:id/adjuntos`, CREAR),
+  op(`${TCK} GET /:id/adjuntos/:adjuntoId`, VER),
   op(`${TCK} POST /:id/estado`, OPERAR),
   op(`${TCK} POST /:id/clasificacion`, OPERAR),
   op(`${TCK} POST /:id/asignar`, OPERAR),
@@ -66,4 +74,10 @@ export const OPERACIONES_DECLARADAS_TICKETS: OperacionDeclarada[] = [
   op(`${TCK_CONF} POST /directorio`, CONFIGURAR),
   op(`${TCK_CONF} PATCH /directorio/:id`, CONFIGURAR),
   op(`${TCK_CONF} POST /directorio/:id/vincular`, CONFIGURAR),
+  op(`${TCK_CRED} GET /sistemas`, CREDENCIALES),
+  op(`${TCK_CRED} POST /sistemas`, CREDENCIALES),
+  op(`${TCK_CRED} PATCH /sistemas/:id`, CREDENCIALES),
+  op(`${TCK_CRED} POST /sistemas/:id/credenciales`, CREDENCIALES),
+  op(`${TCK_CRED} POST /credenciales/:id/rotar`, CREDENCIALES),
+  op(`${TCK_CRED} POST /credenciales/:id/revocar`, CREDENCIALES),
 ];

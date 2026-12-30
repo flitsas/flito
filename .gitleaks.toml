@@ -20,3 +20,10 @@ paths = [
   '''^apps/api/__tests__/''',
   '''^apps/web/e2e/''',
 ]
+
+# Épica #15202: credenciales de la API de tickets (`/api/integracion/tickets/v1`). El prefijo dice de qué ambiente son.
+[[rules]]
+id = "flito-credencial-tickets"
+description = "Credencial de sistema de la API de tickets de FLITO"
+regex = '''\bflk_(?:dev|qa|pdn)_[A-Za-z0-9_-]{43}'''
+keywords = ["flk_"]

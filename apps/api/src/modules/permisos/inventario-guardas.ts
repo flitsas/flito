@@ -172,6 +172,7 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // Épica #15202 (ADR-0069): tickets de soporte (`exigirFuncion` por ruta, prefijo `tickets.`).
   { modulo: 'tickets', fichero: 'flito-tickets/flito-tickets.routes.ts' },
   { modulo: 'tickets', fichero: 'flito-tickets/flito-tickets.config.routes.ts' },
+  { modulo: 'tickets', fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts' },
 ];
 
 /**

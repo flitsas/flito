@@ -1,8 +1,9 @@
-// Entrada de `/api/flito/tickets` (Épica #15202). Los mensajes nunca repiten lo recibido: son datos de quien reporta.
+// Entrada de los tickets de soporte (Épica #15202), por la consola, por «Pedir soporte» y por la API de sistemas. Los mensajes
+// nunca repiten lo recibido: son datos de quien reporta.
 import { z } from 'zod';
 import {
-  TICKET_DETALLE_MAX, TICKET_DETALLE_MIN, TICKET_ESTADO, TICKET_EVENTOS_DEFECTO, TICKET_EVENTOS_MAX, TICKET_MODULO_ESTADO,
-  TICKET_MOTIVO_ESPERA_MANUAL, TICKET_NOMBRE_MODULO_MAX, TICKET_PAGINA_DEFECTO, TICKET_PAGINA_MAX, TICKET_REFERENCIA_TIPO,
+  TICKET_ALCANCE, TICKET_DETALLE_MAX, TICKET_DETALLE_MIN, TICKET_ESTADO, TICKET_EVENTOS_DEFECTO, TICKET_EVENTOS_MAX,
+  TICKET_MODULO_ESTADO, TICKET_MOTIVO_ESPERA_MANUAL, TICKET_NOMBRE_MODULO_MAX, TICKET_PAGINA_DEFECTO, TICKET_PAGINA_MAX, TICKET_REFERENCIA_TIPO,
   TICKET_REFERENCIAS_MAX, TICKET_TEXTO_MAX, TICKET_TITULO_MAX, TICKET_TITULO_MIN,
 } from '@operaciones/shared-types';
 
@@ -42,6 +43,7 @@ const referencias = z.array(z.strictObject({ tipo: z.enum(TICKET_REFERENCIA_TIPO
 // ── Parámetros y consultas ───────────────────────────────────────────────────────────────────────────────────────────
 export const paramsId = z.object({ id });
 export const paramsNumero = z.object({ numero: z.coerce.number().int().positive().max(INT_MAX) });
+export const paramsAdjunto = z.object({ id, adjuntoId: id });
 export const paramsPrioridad = z.object({ codigo });
 export const queryEventos = z.object({
   despues: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
@@ -56,26 +58,47 @@ export const queryModulos = z.object({
 });
 
 // ── Consola ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-export const crearTicketSchema = z.strictObject({
-  claveIdempotencia: z.string().trim().min(8, 'La clave no es válida.').max(80, 'La clave no es válida.')
-    .regex(/^[A-Za-z0-9_-]+$/, 'La clave no es válida.'),
-  sistemaId: id,
+export const claveIdempotencia = z.string({ error: 'La clave no es válida.' }).trim()
+  .min(8, 'La clave no es válida.').max(80, 'La clave no es válida.').regex(/^[A-Za-z0-9_-]+$/, 'La clave no es válida.');
+const telefono = z.string().trim().regex(/^[0-9+() -]{7,20}$/, 'El teléfono no es válido.').optional();
+/** Lo que cuenta quien reporta, igual en los tres canales. */
+const contenido = {
   titulo: linea(TICKET_TITULO_MIN, TICKET_TITULO_MAX),
   detalle: texto(TICKET_DETALLE_MIN, TICKET_DETALLE_MAX),
-  reportante: z.strictObject({
-    nombre: linea(1, 120),
-    correo,
-    telefono: z.string().trim().regex(/^[0-9+() -]{7,20}$/, 'El teléfono no es válido.').optional(),
-  }),
   modulo: linea(1, TICKET_NOMBRE_MODULO_MAX).optional(),
   submodulo: linea(1, TICKET_NOMBRE_MODULO_MAX).optional(),
+};
+const reportante = z.strictObject({ nombre: linea(1, 120), correo, telefono });
+const conSuModulo = (b: { modulo?: string; submodulo?: string }) => b.submodulo === undefined || b.modulo !== undefined;
+const FALTA_MODULO = { path: ['modulo'], error: 'Indique también el módulo.' };
+
+export const crearTicketSchema = z.strictObject({
+  claveIdempotencia,
+  sistemaId: id,
+  ...contenido,
+  reportante,
   tipoId: id.optional(),
   areaId: id.optional(),
   prioridad: codigo.optional(),
   asignableId: id.optional(),
   companiaId: entero.optional(),
   referencias: referencias.optional(),
-}).refine((b) => b.submodulo === undefined || b.modulo !== undefined, { path: ['modulo'], error: 'Indique también el módulo.' });
+}).refine(conSuModulo, FALTA_MODULO);
+
+/** «Pedir soporte». Quién es y de qué compañía salen de la sesión: no se admiten en el cuerpo. */
+export const crearSolicitudSchema = z.strictObject({ claveIdempotencia, ...contenido, correo: correo.optional(), telefono })
+  .refine(conSuModulo, FALTA_MODULO);
+
+// ── API de sistemas ──────────────────────────────────────────────────────────────────────────────────────────────────
+/** `tipo` admite cualquier texto: uno que no esté en el catálogo entra con un aviso. Un `clienteNit` sin compañía se ignora. */
+export const crearTicketSistemaSchema = z.strictObject({
+  sistema: z.string().trim().min(1).max(40).optional(),
+  ...contenido,
+  reportante,
+  tipo: linea(1, 80).optional(),
+  clienteNit: z.string().trim().max(20, 'Admite hasta 20 caracteres.').optional(),
+  referencias: referencias.optional(),
+}).refine(conSuModulo, FALTA_MODULO);
 
 export const buscarTicketsSchema = z.strictObject({
   texto: linea(1, 100).optional(),
@@ -152,3 +175,26 @@ export const editarAsignableSchema = z.strictObject({
 }).refine(conAlgo, SIN_CAMBIOS);
 export const vincularAsignableSchema = z.strictObject({ usuarioId: entero });
 export const buscarCuentasSchema = z.strictObject({ texto: linea(3, 100) });
+
+// ── Sistemas y credenciales ──────────────────────────────────────────────────────────────────────────────────────────
+const limitePorMinuto = z.number().int().positive('Debe ser mayor que cero.').max(1000, 'Admite hasta 1000 por minuto.').optional();
+const destinoIds = lista(id).transform((v) => [...new Set(v)]).optional();
+export const crearSistemaSchema = z.strictObject({
+  codigo: z.string().trim().regex(/^[a-z0-9][a-z0-9-]*$/, 'Use minúsculas, números y guiones.').max(40, 'Admite hasta 40 caracteres.'),
+  nombre, esCanal: z.boolean().optional(), limitePorMinuto, destinoIds,
+});
+export const editarSistemaSchema = z.strictObject({ nombre: nombre.optional(), activo: z.boolean().optional(), limitePorMinuto, destinoIds })
+  .refine(conAlgo, SIN_CAMBIOS);
+
+const VENCE_MAX_MESES = 24;
+const venceEn = fecha.refine((v) => {
+  const tope = new Date();
+  tope.setMonth(tope.getMonth() + VENCE_MAX_MESES);
+  return new Date(v) > new Date() && new Date(v) <= tope;
+}, `Debe ser una fecha futura, de hasta ${VENCE_MAX_MESES} meses.`).optional();
+export const emitirCredencialSchema = z.strictObject({
+  etiqueta: nombre,
+  alcances: z.array(z.enum(TICKET_ALCANCE)).min(1, 'Elija al menos un permiso.').transform((v) => [...new Set(v)]),
+  venceEn,
+});
+export const rotarCredencialSchema = z.strictObject({ venceEn });

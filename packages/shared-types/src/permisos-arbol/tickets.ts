@@ -2,7 +2,7 @@
 // `admin` los recibe; el equipo de soporte, desde el panel de permisos. Operaciones en
 // `apps/api/src/modules/permisos/arbol/acciones-tickets.ts`.
 //
-// Las acciones de incidentes y tablero, y la de accesos de sistemas (solo del Administrador), nacen con sus rutas (PR 2 y 6).
+// `accesos` nace en la 0399 y es exclusiva del Administrador. Las de incidentes y tablero nacen con sus rutas (PR 6).
 import type { NodoArbolDef } from './index.js';
 import { itemsANodos, type ItemDef } from './nodos.js';
 
@@ -14,6 +14,7 @@ export const ITEMS_TICKETS: readonly ItemDef[] = [
   ] },
   { slug: 'flito_tickets_config', clave: 'tickets_config', nombre: 'Configuración de soporte', elemento: 'operaciones', orden: 180, acciones: [
     { clave: 'configurar', nombre: 'Configurar los tickets de soporte', descripcion: 'Administrar tipos, áreas, prioridades, módulos, reglas de área y las personas a las que se asignan tickets.' },
+    { clave: 'accesos', nombre: 'Administrar accesos de sistemas', descripcion: 'Registrar los sistemas que pueden crear tickets y emitir, cambiar o revocar sus claves de acceso.' },
   ] },
 ];
 
