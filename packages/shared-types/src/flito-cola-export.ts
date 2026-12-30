@@ -35,3 +35,9 @@
  * tope y pasa a ser la arquitectura (export asíncrono); pasar de ahí exige un ADR, no un `.env`.
  */
 export const FLITO_COLA_EXPORT_MAX_FILAS = 2000;
+
+/**
+ * Bug #15272 — tope de filas del export de trámites (información base, `POST /api/flito/tramites/exportar`). Perilla
+ * propia (`FLITO_TRAMITES_EXPORT_MAX_FILAS`): el archivo no lleva columnas de pago y el tope lo decidió el PO.
+ */
+export const FLITO_TRAMITES_EXPORT_MAX_FILAS = 10_000;

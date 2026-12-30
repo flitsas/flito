@@ -53,6 +53,8 @@ import {
 import { FlitTable, FlitEmpty } from '../components/flit/flitPageKit';
 import { VacioFuenteTramite } from '../components/flito-tramites/FuenteTramite';
 import { AvisoSoportesZip, DescargarSoportesZip, ZIP_TRAMITES, useDescargaZip } from '../components/flito/DescargarSoportesZip';
+import { AvisoExportCola, useExportCola } from '../components/flito/ExportarCola';
+import BotonExportarTramites, { COLA_TRAMITES, cuerpoExportTramites } from '../components/flito/tramites/ExportarTramites';
 import ModalDetalleTramite from '../components/flito/tramites/detalle/ModalDetalleTramite';
 import { COPY_VACIO_PRENDA } from '../components/flito/CeldaPrenda';
 import { useDetalleTramite } from '../components/flito/tramites/detalle/useDetalleTramite';
@@ -95,6 +97,9 @@ export default function FlitoTramites() {
   const [lotesOpc, setLotesOpc] = useState<{ id: string; codigo: string }[]>([]);
 
   const f = useFiltrosTramites();
+  // Bug #15272: el Excel sale de la misma consulta que la tabla, sin paginación.
+  const puedeExportar = hasFuncion('tramites.excel.exportar');
+  const excel = useExportCola(COLA_TRAMITES, cuerpoExportTramites(f.query(1, PAGE_SIZE)));
   // Bug #15126: la selección guarda FILAS y sobrevive a paginar, buscar y filtrar. El tope es el del ZIP de soportes (el
   // único endpoint con tope que consume la selección); «Solicitar …» no tiene tope en el servidor, así que el del ZIP lo cubre.
   const seleccion = useSeleccionFilas<TramiteFila>({ idDe: idTramite, limite: ZIP_SOPORTES_MAX_REGISTROS });
@@ -235,10 +240,19 @@ export default function FlitoTramites() {
     <div className="space-y-4">
       <PageHeaderCard title="Gestión Trámites" icono="flito-tramites" miga={[]}
         subtitle="Solicita SOAT e impuestos de los trámites Asignados; si a uno Asignado, Entregado o Aprobado le falta el comprobante, regístralo a mano desde su detalle. Los que quedan listos se entregan en Entregas a FLIT 2."
-        actions={esOperaciones && sinEnlace ? (
-          <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
-            onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
+        actions={puedeExportar || (esOperaciones && sinEnlace) ? (
+          <>
+            {esOperaciones && sinEnlace && (
+              <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
+                onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
+            )}
+            {puedeExportar && <BotonExportarTramites ocupado={excel.ocupado} onExportar={excel.exportar} />}
+          </>
         ) : undefined} />
+      {puedeExportar && (
+        <AvisoExportCola cola={COLA_TRAMITES} ocupado={excel.ocupado} aviso={excel.aviso}
+          onReintentar={excel.exportar} onDescartar={excel.descartar} />
+      )}
 
       {/* HU #13452: sincronizar con FLIT 1/FLIT 2 es operación interna: con enlace el bloque no se pinta. */}
       {sinEnlace && <SincronizacionTramites />}

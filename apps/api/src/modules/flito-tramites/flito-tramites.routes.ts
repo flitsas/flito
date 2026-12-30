@@ -44,6 +44,11 @@ import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shar
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { facturaVentaDeTramite } from './flito-tramites-factura-venta.service.js';
+import {
+  CAMPOS_PII_EXPORT_TRAMITES, COLUMNAS_EXPORT_TRAMITES, construirFilasExportTramites, nombreArchivoExportTramites,
+} from './flito-tramites.export.service.js';
+import { ExportColaDemasiadoGrandeError, exportColaLimiter } from '../../shared/export/cola-flito-excel.js';
+import { sendExcel } from '../../shared/utils/excel.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -92,6 +97,46 @@ router.post('/novedades/buscar', exigirFuncion('tramites.cola.ver'), novedadesTr
   const { nuevos, actualizados } = await novedades(filtrosDesdeQuery(filtros), marca, visibles, await alcanceDe(req));
   res.set('Cache-Control', 'no-store');
   res.json({ nuevos, actualizados });
+});
+
+/**
+ * POST /exportar — Excel de la información BASE de los trámites (Bug #15272): sin SOAT, impuestos, derechos, logística
+ * ni valores. Mismos filtros que el listado (en el BODY: `buscar` puede llevar placa o nombre, AGENTS.md §14), mismo
+ * alcance y mismo `orden`, todas las páginas. Función propia `tramites.excel.exportar` (solo `admin` de partida).
+ * El limiter es la bolsa compartida de los exports (el presupuesto es el heap del proceso). Orden: validar → consultar
+ * (con tope) → rastro PII y `audit` → archivo. El 422 también deja rastro (`search`, filas=0): la consulta ya corrió.
+ */
+const exportarSchema = z.object({
+  filtros: z.record(z.string(), z.string().max(4000)).default({}),
+}).strict();
+
+router.post('/exportar', exigirFuncion('tramites.excel.exportar'), exportColaLimiter, async (req: Request, res: Response) => {
+  const parsed = exportarSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { bad(res); return; }
+  const { filtros } = parsed.data;
+  if (!concesionValida(filtros, res)) return;
+  const rastro = (accion: 'export' | 'search', detalle: string) => logPiiAccess(req, {
+    resourceTipo: 'flito_tramite', resourceId: null, accion,
+    camposAccedidos: [...CAMPOS_PII_EXPORT_TRAMITES], motivo: `Export de trámites a Excel — ${detalle}`,
+  });
+
+  try {
+    const filas = await construirFilasExportTramites(filtrosDesdeQuery(filtros), await alcanceDe(req));
+    await rastro('export', `filas=${filas.length}`);
+    await audit(req, { action: 'export', resource: 'flito_tramite', detail: `Export a Excel de trámites: ${filas.length} fila(s)` });
+    res.set('Cache-Control', 'no-store');
+    await sendExcel(res, nombreArchivoExportTramites(), COLUMNAS_EXPORT_TRAMITES, filas, {
+      nombreHoja: 'Trámites', autofiltro: true, fijarCabecera: true,
+    });
+  } catch (e) {
+    if (res.headersSent) throw e;
+    if (e instanceof ExportColaDemasiadoGrandeError) {
+      await rastro('search', 'filas=0 · resultado=excede_tope');
+      res.status(e.status).json({ error: e.message, codigo: e.codigo });
+      return;
+    }
+    throw e;
+  }
 });
 
 // POST /buscar — consulta de gestión de Dr. Flit (HU #13836, Feature #13834). El valor (placa, VIN o id

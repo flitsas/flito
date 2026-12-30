@@ -35,6 +35,8 @@ export const ITEMS_GESTION: readonly ItemDef[] = [
     a('ver_lotes_entrega', 'Ver lotes para FLIT 2', 'Consultar los lotes enviados a FLIT 2, su texto y el avance de cada trámite.'),
     // Bug #15126 (0375): contingencia; al final para no mover el orden de las ya sembradas. Solo `admin`.
     a('registrar_soportes_manual', 'Registrar SOAT o impuesto manualmente', 'Cargar el comprobante de un SOAT o impuesto ya pagado de un trámite Asignado, Entregado o Aprobado, sin pasar por la solicitud. Queda pagado.'),
+    // Bug #15272 (0396): al final para no mover el orden de las ya sembradas. Solo `admin` de partida.
+    a('exportar', 'Exportar trámites a Excel', 'Descargar en Excel la información base de los trámites, con los datos personales de compradores y gestor.'),
   ] },
   { slug: 'flito_soat', clave: 'soat', nombre: 'SOAT', elemento: 'operaciones', orden: 20, acciones: [
     a('ver_listado', 'Ver el listado', 'Consultar la cola de SOAT, filtrarla y ver el detalle y el historial de cada solicitud.'),

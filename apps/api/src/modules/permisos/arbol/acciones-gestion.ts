@@ -108,6 +108,13 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['tramites.soportes.registrar_manual'],
   },
+  // Bug #15272 (0396): export a Excel de la información base. Mismo molde: operación nacida absorbida, por `apoyo`, sin
+  // predecesores (solo `admin`). NO es de lectura: saca datos personales del sistema (el auditor no la recibe).
+  'accion.tramites.exportar': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.excel.exportar'],
+  },
   // ── SOAT ──
   'accion.soat.ver_listado': { lectura: true, operaciones: ['soat.cola.ver', 'soat.cola.filtrar', 'soat.solicitud.ver', 'soat.solicitud.ver_historial'] },
   'accion.soat.ver_soportes': { lectura: true, operaciones: ['soat.solicitud.ver_soportes'] },

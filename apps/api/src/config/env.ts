@@ -4,6 +4,7 @@ import { validarLlavesPii } from '../shared/utils/pii-keyring.js';
 import dotenv from 'dotenv';
 import {
   COMPARENDOS_EXPORT_MAX_FILAS, CONCILIACION_MAX_FILAS, FLITO_COLA_EXPORT_MAX_FILAS,
+  FLITO_TRAMITES_EXPORT_MAX_FILAS,
 } from '@operaciones/shared-types';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -305,6 +306,10 @@ const envSchema = z.object({
   // correo y dirección del propietario del vehículo.
   FLITO_COLA_EXPORT_MAX_FILAS: z.coerce.number().int().min(1).max(20_000)
     .default(FLITO_COLA_EXPORT_MAX_FILAS),
+  // Bug #15272 — tope del export de trámites (información base). Lleva datos personales: subirlo es decisión de
+  // privacidad, y el libro se arma entero en el heap.
+  FLITO_TRAMITES_EXPORT_MAX_FILAS: z.coerce.number().int().min(1).max(20_000)
+    .default(FLITO_TRAMITES_EXPORT_MAX_FILAS),
   // HU #11910 — presupuesto del ZIP de soportes, EN BYTES y no en número de ids.
   //
   // Por qué en bytes: el ZIP mixto de Trámites (AC4) admite 100 ids × 3 tipos = 300 entradas, y lo

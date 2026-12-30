@@ -10,6 +10,7 @@ palabras_clave:
   - prenda
   - Entregas a FLIT 2
   - listos para entregar
+  - exportar a Excel
 consultas:
   - cómo despacho un trámite
   - dónde entrego los trámites
@@ -19,8 +20,9 @@ consultas:
   - por qué no veo un trámite
   - cómo veo si un trámite tiene prenda
   - cómo reenvío los soportes de un trámite por correo
-version: 4.5
-fecha: 2026-12-23
+  - cómo descargo los trámites en Excel
+version: 4.6
+fecha: 2026-12-29
 ---
 ## Qué es
 
@@ -47,6 +49,8 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 9. Al marcar, aparece sobre la tabla la barra de selección, que dice cuántos lleva seleccionados (por ejemplo **4 seleccionados**) y queda fija arriba mientras baja por la tabla; **Limpiar selección** la vacía y la barra desaparece. **La selección se conserva al cambiar de página, buscar o filtrar**: si hay marcados fuera de lo que ve, la barra lo dice (por ejemplo **2 seleccionados · 1 en otras páginas**) y un aviso recuerda que las acciones también los incluyen. Se pueden marcar como máximo 300 a la vez (si no caben, el aviso lo dice); la casilla de la cabecera marca o desmarca solo la página visible. La selección se vacía al terminar una solicitud con éxito, con **Limpiar selección** o al salir de la página. Pulse **Solicitar SOAT**, **Solicitar Impuestos** o **Solicitar ambos**. Cada acción aplica solo a las filas que la admiten, siempre con empresa y secretaría emparejadas, y los botones se lo dicen: **Solicitar …** cuenta solo los **Asignados**: un Entregado o Aprobado se puede marcar (por ejemplo, para descargar sus soportes) pero no se solicita. Los lotes para FLIT 2 ya no se generan desde esta barra: se generan en **Entregas a FLIT 2** (ver **Entregar trámites**, abajo). **Solicitar Impuestos** no cuenta las filas en **No aplica**, **Verificar** o **Sin factura**: se pueden marcar, pero no suman (por ejemplo, **Solicitar Impuestos (1 de 3)**); si todas las marcadas están así, el botón no aparece. Por ejemplo, con cuatro marcados de los que tres admiten soportes, verá **Solicitar SOAT (3 de 4)**. Si FLIT anuló o revocó un trámite justo antes de su clic, verá un aviso que lo dice y la tabla se actualiza sola; el resultado de un lote le dice cuántos no se enviaron por ese motivo, y cuántos no se solicitaron porque su trámite **ya no está en Asignado** (con la pista de registrar el comprobante a mano desde el detalle). El resultado de **Solicitar Impuestos** (y de **Solicitar ambos**) también le dice cuántos no se solicitaron porque **no aplican** (moto de 125 cc o menos o servicio público), están **por verificar** o no tienen **factura de venta**. ![Barra de selección con cuatro trámites marcados y los botones Solicitar SOAT, Solicitar Impuestos y Solicitar ambos con la cuenta 3 de 4, y Descargar soportes con 4](./flito_tramites/05-seleccion.png)
 10. Con trámites marcados, pulse **Descargar soportes (N)**. Se abre **Documentos del ZIP**, donde elige **Factura de venta**, **Liquidación** (el documento del organismo sin sello de pago), **Pagado** (el recibo con el sello PAGADO), **Comprobante del SOAT** o los que necesite, y obtiene **un solo** archivo ZIP con todo lo elegido. Cada trámite llega como **un solo PDF** con sus documentos en este orden: factura de venta, liquidación, pagado y comprobante del SOAT; si eligió **Pagado** y un trámite solo tiene la liquidación, FLITO no la pone en su lugar; el archivo se llama con la placa (por ejemplo, **ABC123.pdf**). Si un documento viene protegido y no se puede unir, va aparte, tal cual, como **ABC123-2.pdf**. Si un documento está dañado y no se puede leer, queda fuera y el aviso final le dice cuántos. Mientras se prepara verá **Preparando el archivo…**; con muchos trámites puede tardar unos minutos. Antes este botón traía solo las facturas de venta. Si ninguno de los trámites marcados tiene el documento que eligió, **no** se descarga un ZIP vacío: verá un aviso. En una fila, **Crear empresa**, el historial o **Soportes** abren el detalle de esa compañía o de ese trámite. ![Ventana Documentos del ZIP con Factura de venta, Liquidación, Pagado y Comprobante del SOAT marcados y los botones Cancelar y Descargar](./flito_tramites/06-documentos-del-zip.png)
 11. **Acceso a FLIT 2** (solo administradores): el botón del grupo **FLIT 2** abre un panel con el usuario de servicio con el que FLITO entra a FLIT 2, quién lo guardó y desde cuándo. La contraseña no se muestra nunca. Si aún no hay acceso, el panel lo dice. Con permiso de guardar, escriba el usuario y la contraseña que entregó FLIT 2 y pulse **Guardar acceso**: los campos se vacían al guardar. Con un acceso ya guardado, **Probar conexión** comprueba si FLIT 2 lo acepta y deja el resultado en un aviso dentro del panel (conectado, sin permiso de datos personales, rechazado, bloqueado un rato, o FLIT 2 que no responde); el botón no aparece hasta que haya un acceso guardado. Sin ese permiso, solo verá el estado.
+
+**Exportar los trámites a Excel.** En la cabecera de la pantalla, pulse **Exportar trámites a Excel**. El archivo trae los trámites que coinciden con sus filtros, de todas las páginas; sin filtros, todos los que usted puede ver, incluidos anulados, abortados y revocados. Lleva los datos del trámite y del vehículo, compradores, gestor y prenda. No incluye SOAT, impuestos, soportes ni valores. El botón solo aparece si su rol tiene el permiso **Exportar trámites a Excel** (al inicio, solo Administrador). El archivo admite hasta 10.000 trámites: si hay más, acote los filtros. Contiene datos personales y cada descarga queda registrada.
 
 ## Entregar trámites
 

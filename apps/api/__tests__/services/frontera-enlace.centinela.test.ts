@@ -427,6 +427,7 @@ const RUTAS_13426: [string, Decision][] = [
   ...RUTAS_SOPORTES_CAMBIO('tramites').map((r): [string, Decision] => [r, 'soloSinEnlace']), // Épica #14783 (ADR-0052)
   ['GET /api/flito/tramites',                                                  'filtra'],
   ['POST /api/flito/tramites/novedades/buscar',                                'filtra'],
+  ['POST /api/flito/tramites/exportar',                                        'filtra'], // Bug #15272: export a Excel, mismo alcance que el listado
   ['POST /api/flito/tramites/buscar',                                          'filtra'], // HU #13836: Dr. Flit gestión, alcance del listado
   ['GET /api/flito/tramites/facetas',                                          'filtra'],
   ['GET /api/flito/tramites/:id/historial',                                    'filtra'],

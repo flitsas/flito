@@ -289,6 +289,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'tramites.flit2.ver_acceso', 'tramites.flit2.guardar_acceso',
     // Épica #14560 (ADR-0045): vistas de columnas para todos y predeterminada general (0305: solo `admin`).
     'tramites.vistas_columnas.administrar',
+    // Bug #15272: Excel de la información base de los trámites (0396: sembrada solo a `admin`).
+    'tramites.excel.exportar',
     // HU #12815: el ZIP de comprobantes de la cola SOAT cuelga de su propia función (0179: admin y
     // proveedor). Sin ella no hay botón «Descargar soportes».
     'soat.soportes.descargar',
