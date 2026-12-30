@@ -13,8 +13,9 @@
 //         siguiente lo reintenta (como máximo una vez cada `MIN_ENTRE_INTENTOS_MS`).
 //
 // RN-BP2  Clave aún referenciada. Si la clave sigue nombrada por una fila viva (`flito_soportes.
-//         storage_key` o `flito_soat_incompletas.factura_storage_key`), el objeto NO se borra: el
-//         pendiente se cierra como `referenciada` y queda un `warn` en el log.
+//         storage_key`, `flito_soat_incompletas.factura_storage_key` o `flito_ticket_adjuntos.
+//         storage_key`), el objeto NO se borra: el pendiente se cierra como `referenciada` y queda un
+//         `warn` en el log.
 //
 // RN-BP3  Alerta. Un pendiente abierto con 72 h o más desde `creado_en` que vuelve a fallar deja
 //         `soat.storage.borrado_pendiente_persistente` en el log (error), como mucho una vez cada
@@ -33,7 +34,7 @@
 import { and, asc, count, eq, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
-  auditLogs, flitoSoatIncompletas, flitoSoportes, flitoStorageBorradosPendientes,
+  auditLogs, flitoSoatIncompletas, flitoSoportes, flitoStorageBorradosPendientes, flitoTicketAdjuntos,
 } from '../../db/schema.js';
 import type { MotivoCierreBorrado } from '../../db/schema/flito-storage-borrados-pendientes.js';
 import { removeEntityDocument } from '../../services/storage.js';
@@ -113,17 +114,19 @@ export function debeAlertar(p: { creadoEn: Date; ultimaAlertaEn: Date | null }, 
   return p.ultimaAlertaEn === null || p.ultimaAlertaEn.getTime() <= ms - HORAS_ENTRE_ALERTAS * MS_HORA;
 }
 
-/** Claves del lote que aún nombra una fila viva (RN-BP2). Dos consultas parametrizadas por lote. */
+/** Claves del lote que aún nombra una fila viva (RN-BP2). Tres consultas parametrizadas por lote. */
 export async function clavesReferenciadas(claves: string[]): Promise<Set<string>> {
   if (claves.length === 0) return new Set();
-  const [soportes, incompletas] = await Promise.all([
+  const [soportes, incompletas, tickets] = await Promise.all([
     db.select({ clave: flitoSoportes.storageKey }).from(flitoSoportes)
       .where(inArray(flitoSoportes.storageKey, claves)),
     db.select({ clave: flitoSoatIncompletas.facturaStorageKey }).from(flitoSoatIncompletas)
       .where(inArray(flitoSoatIncompletas.facturaStorageKey, claves)),
+    db.select({ clave: flitoTicketAdjuntos.storageKey }).from(flitoTicketAdjuntos)
+      .where(inArray(flitoTicketAdjuntos.storageKey, claves)),
   ]);
   // Una incompleta de renovación sin factura tiene la clave en NULL (0269): no es un objeto a conservar.
-  return new Set([...soportes, ...incompletas].map((f) => f.clave).filter((c): c is string => c !== null));
+  return new Set([...soportes, ...incompletas, ...tickets].map((f) => f.clave).filter((c): c is string => c !== null));
 }
 
 export interface ResultadoBorrados {

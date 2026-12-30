@@ -50,6 +50,8 @@ import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-c
 import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-360.routes.js';
 import flitoOutlookIngestaRoutes from './modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.js';
 import flitoDrivesSecretariasRoutes from './modules/flito-drives-secretarias/flito-drives-secretarias.routes.js';
+import flitoTicketsRoutes from './modules/flito-tickets/flito-tickets.routes.js';
+import flitoTicketsSistemasRoutes, { RUTA_TICKETS_SISTEMAS } from './modules/flito-tickets/flito-tickets.sistemas.routes.js';
 import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
@@ -235,6 +237,9 @@ export function createApp() {
   // confianza es el HMAC del cuerpo crudo. Va antes del json global y del apiLimiter: trae su propio
   // `express.raw`, su limitador por IP y su 404; nunca llama next() hacia `flit2Routes`.
   app.use(RUTA_AVISOS_FLIT2, flit2AvisosRoutes);
+  // Épica #15202: los productos de FLIT crean tickets con su credencial de sistema. Va antes del json global y del apiLimiter: autentica
+  // antes de leer el cuerpo y trae sus propios límites por sistema. Nunca llama next() hacia fuera.
+  app.use(RUTA_TICKETS_SISTEMAS, flitoTicketsSistemasRoutes);
   app.use(express.json({ limit: '5mb' }));
 
   // Request ID for traceability (ISO 27001 A.8.15)
@@ -359,6 +364,9 @@ export function createApp() {
   // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google Drive y OneDrive). SIN `conAlcance`: cerrada a todo enlace.
   // Cada ruta exige su `drives_secretarias.*` (ítem `pagina.flito_drives_secretarias`, 0385, `admin` + quien procesaba Drive de derechos).
   app.use('/api/flito/drives-secretarias', flitoDrivesSecretariasRoutes);
+  // Tickets de soporte (Épica #15202, ADR-0069). SIN `conAlcance` a propósito: el router niega solo a cualquier usuario con enlace.
+  // Cada ruta exige su `tickets.*` (ítems `pagina.flito_tickets` y `pagina.flito_tickets_config`, 0398, solo `admin` por defecto).
+  app.use('/api/flito/tickets', flitoTicketsRoutes);
   // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables. SIN `conAlcance`: cerrada a todo
   // enlace; cada ruta exige `informes.informe.*` o `informes.modelos.*` (ítems de la 0354, solo `admin`).
   app.use('/api/flito/informes', flitoInformesRoutes);

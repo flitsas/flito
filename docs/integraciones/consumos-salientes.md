@@ -2,7 +2,8 @@
 
 Qué consume `apps/api` de otros sistemas, leído del código el 06/11/2026. Es un inventario, **no** el contrato de esos
 terceros: cada proveedor es dueño del suyo y aquí no se redacta ninguno. Las operaciones de entrada están en
-`contracts/openapi/flito-api.v1.yaml`, y lo que se lee de FLIT 2, en `contracts/openapi/flit2-integracion.v1.yaml`.
+`contracts/openapi/flito-api.v1.yaml` (la de tickets para los demás productos, en `contracts/openapi/tickets-sistemas.v1.yaml`),
+y lo que se lee de FLIT 2, en `contracts/openapi/flit2-integracion.v1.yaml`.
 
 Los hosts de cada ambiente van por variables de entorno; los valores reales no se escriben aquí (el repo es público).
 

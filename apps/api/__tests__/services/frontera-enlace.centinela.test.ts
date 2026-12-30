@@ -58,6 +58,8 @@ const PUBLICOS = [
   '/api/public/tramite-verificar', '/api/public/drive', '/api/rndc/public/manifiestos', '/api/auth/login',
   // Épica #14682 (ADR-0058): torre del cliente sin login; la autenticación es el token del enlace (en el body).
   '/api/public/torre-cliente',
+  // Épica #15202 (ADR-0069): API de tickets de los productos; autentica con credencial de sistema. Una sesión recibe 401 (abajo).
+  '/api/integracion/tickets/v1',
 ];
 
 type Capa = {
@@ -122,6 +124,11 @@ describe('AC3 — recorrido de la app real: ningún prefijo montado le da un 2xx
     // Y la mayoría lo cierra la FRONTERA, no un 404 casual: si la guarda dejara pasar, aquí habría 403
     // de `exigirFuncion` (cuerpo con `funcion`) o 2xx, no este cuerpo.
     expect(cerradosPorFrontera).toBeGreaterThan(sondeados.length);
+  });
+
+  it('la API de tickets de los productos no acepta la sesión de un usuario', async () => {
+    const r = await request(app).get('/api/integracion/tickets/v1/tickets/1').set('Authorization', auth);
+    expect([r.status, r.body.codigo]).toEqual([401, 'credencial_invalida']);
   });
 
   it('el prefijo raíz de los legacy sensibles, uno a uno: vehículos, RUNT, usuarios, catálogos → 403 de la frontera', async () => {

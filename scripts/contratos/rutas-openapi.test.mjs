@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { aRutaOpenApi, compararRutas, identificadorDe, operacionesDeYaml, parametrosDeRuta } from './rutas-openapi.mjs';
 
@@ -43,4 +44,15 @@ test('falla si el contrato declara una ruta que ya no existe', () => {
   const { faltan, sobran } = compararRutas([{ metodo: 'get', ruta: '/api/a/:id' }], operacionesDeYaml(YAML));
   assert.deepEqual(faltan, []);
   assert.deepEqual(sobran, ['delete /api/b', 'post /api/a/{id}']);
+});
+
+test('la API de tickets: su contrato compartible declara las rutas del interno, y ninguna sale pública', () => {
+  const leer = (nombre) => readFileSync(new URL(`../../contracts/openapi/${nombre}`, import.meta.url), 'utf8');
+  const interno = leer('flito-api.v1.yaml');
+  const suyas = [...operacionesDeYaml(interno)].filter((o) => o.includes('/api/integracion/tickets/')).sort();
+  assert.equal(suyas.length, 3);
+  assert.deepEqual([...operacionesDeYaml(leer('tickets-sistemas.v1.yaml'))].sort(), suyas);
+  const bloques = interno.split(/\n(?= {2}\S)/).filter((b) => b.trimStart().startsWith('/api/integracion/tickets/') || b.trimStart().startsWith('"/api/integracion/tickets/'));
+  const protegidas = bloques.join('\n').match(/credencialSistema: \[\]/g) ?? [];
+  assert.equal(protegidas.length, suyas.length);
 });

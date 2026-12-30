@@ -1,0 +1,671 @@
+openapi: 3.1.0
+info:
+  title: FLITO — tickets de soporte para los productos de FLIT
+  version: 1.0.0
+  description: >-
+    Con esta API un producto de FLIT crea tickets de soporte en FLITO, les adjunta archivos y consulta su estado. Cada
+    producto usa su propia credencial, una por ambiente, que emite el Administrador de FLITO y se muestra una sola vez.
+    El origen del ticket sale siempre de la credencial. Se llama de servidor a servidor: la credencial no puede llegar a
+    un navegador ni a una aplicación móvil. FLITO puede agregar campos a las respuestas y valores a avisos sin cambiar
+    la versión: ignore los que no conozca. Los cuerpos de entrada son estrictos y un campo de más es un 400. Todos los
+    ejemplos usan datos ficticios.
+  contact:
+    name: Equipo FLIT
+    url: https://github.com/flitsas/flito
+  license:
+    name: Propietaria
+    url: https://github.com/flitsas/flito
+  x-flit-visibilidad: compartible
+servers:
+  - url: https://{host}
+    description: Un host de la API de FLITO y una credencial por ambiente.
+    variables:
+      host:
+        default: api.example.com
+        description: Host de la API de FLITO en el ambiente.
+tags:
+  - name: Tickets
+    description: Crear y consultar tickets de soporte.
+  - name: Adjuntos
+    description: Archivos de un ticket.
+paths:
+  /api/integracion/tickets/v1/tickets:
+    post:
+      operationId: crearTicketSoporte
+      tags:
+        - Tickets
+      summary: Crear un ticket
+      description: >-
+        Requiere el alcance tickets:crear. Genere una clave de idempotencia por solicitud y repítala en cada reintento:
+        la misma clave con el mismo cuerpo devuelve el ticket ya creado (200, repetido en true); con otro cuerpo es un
+        409. Límite por producto y minuto, sumando sus credenciales; 120 salvo que se acuerde otro.
+      x-public: true
+      security:
+        - credencialSistema: []
+      parameters:
+        - $ref: '#/components/parameters/ClaveIdempotencia'
+        - $ref: '#/components/parameters/IdSolicitud'
+      requestBody:
+        required: true
+        description: Lo que cuenta quien reporta. Hasta 64 KB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearTicket'
+            example:
+              titulo: No carga la liquidación
+              detalle: Al abrir la liquidación del trámite la pantalla queda en blanco.
+              reportante:
+                nombre: Persona Demo
+                correo: persona@ejemplo.com
+                telefono: '3000000000'
+              modulo: Liquidación
+              submodulo: Impuestos
+              tipo: incidente
+              clienteNit: '900000000'
+              referencias:
+                - tipo: tramite
+                  valor: DEMO-0001234
+      responses:
+        '200':
+          description: La clave ya se había usado con el mismo cuerpo. Es el ticket que se creó entonces.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/IdSolicitud'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketRecibido'
+              example:
+                numero: 100042
+                estado: en_gestion
+                creadoEn: '2027-01-15T15:04:05.000Z'
+                repetido: true
+                avisos: []
+        '201':
+          description: Ticket creado.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/IdSolicitud'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketRecibido'
+              example:
+                numero: 100042
+                estado: recibido
+                creadoEn: '2027-01-15T15:04:05.000Z'
+                repetido: false
+                avisos: []
+        '400':
+          description: Un dato no es válido, sobra o falta. El campo indica cuál; el valor recibido no se repite.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: El correo no es válido.
+                codigo: campo_invalido
+                campo: reportante.correo
+        '401':
+          $ref: '#/components/responses/CredencialInvalida'
+        '403':
+          $ref: '#/components/responses/AlcanceInsuficiente'
+        '409':
+          description: La clave de idempotencia ya se usó con otro cuerpo. No reintente con ella.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Esa clave ya se usó para crear otro ticket con datos distintos.
+                codigo: clave_reutilizada
+        '413':
+          description: El cuerpo pesa más de 64 KB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: El cuerpo pesa más de 64 KB.
+                codigo: cuerpo_muy_grande
+        '415':
+          description: El cuerpo no es application/json en UTF-8.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Envíe el cuerpo como application/json.
+                codigo: tipo_no_admitido
+        '429':
+          $ref: '#/components/responses/LimiteSuperado'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /api/integracion/tickets/v1/tickets/{numero}:
+    get:
+      operationId: consultarTicketSoporte
+      tags:
+        - Tickets
+      summary: Consultar el estado de un ticket
+      description: >-
+        Requiere el alcance tickets:consultar. Solo los tickets que creó este producto: uno ajeno responde igual que uno
+        que no existe. Hasta 300 consultas por minuto y producto.
+      x-public: true
+      security:
+        - credencialSistema: []
+      parameters:
+        - $ref: '#/components/parameters/Numero'
+        - $ref: '#/components/parameters/IdSolicitud'
+      responses:
+        '200':
+          description: Estado del ticket.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/IdSolicitud'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketConsulta'
+              example:
+                numero: 100042
+                estado: resuelto
+                creadoEn: '2027-01-15T15:04:05.000Z'
+                resueltoEn: '2027-01-16T13:20:00.000Z'
+        '401':
+          $ref: '#/components/responses/CredencialInvalida'
+        '403':
+          $ref: '#/components/responses/AlcanceInsuficiente'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '429':
+          $ref: '#/components/responses/LimiteSuperado'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+  /api/integracion/tickets/v1/tickets/{numero}/adjuntos:
+    post:
+      operationId: adjuntarArchivoTicketSoporte
+      tags:
+        - Adjuntos
+      summary: Adjuntar un archivo
+      description: >-
+        Requiere el alcance adjuntos:subir. Un archivo por llamada, PDF, JPG o PNG, de hasta 10 MB, y cinco por ticket.
+        El tipo se comprueba por el contenido y debe ser el declarado. Repetir un archivo devuelve el que ya estaba, así
+        que un reintento es seguro. Hasta 30 archivos por minuto y dos subidas a la vez por producto.
+      x-public: true
+      security:
+        - credencialSistema: []
+      parameters:
+        - $ref: '#/components/parameters/Numero'
+        - $ref: '#/components/parameters/IdSolicitud'
+      requestBody:
+        required: true
+        description: Una sola parte, archivo, con su Content-Type.
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubirArchivo'
+            encoding:
+              archivo:
+                contentType: application/pdf, image/jpeg, image/png
+      responses:
+        '200':
+          description: El ticket ya tenía ese mismo archivo.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/IdSolicitud'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdjuntoRecibido'
+              example:
+                id: 0192b7c4-5e6a-7d10-9f21-3a4b5c6d7e8f
+                repetido: true
+        '201':
+          description: Archivo guardado.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/IdSolicitud'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdjuntoRecibido'
+              example:
+                id: 0192b7c4-5e6a-7d10-9f21-3a4b5c6d7e8f
+                repetido: false
+        '400':
+          description: No viene un archivo, viene más de uno o no está en la parte archivo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Envíe un solo archivo, en la parte «archivo».
+                codigo: campo_invalido
+                campo: archivo
+        '401':
+          $ref: '#/components/responses/CredencialInvalida'
+        '403':
+          $ref: '#/components/responses/AlcanceInsuficiente'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El ticket ya está resuelto (ticket_resuelto) o ya tiene cinco archivos (adjuntos_completos).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: El ticket ya tiene 5 archivos.
+                codigo: adjuntos_completos
+        '413':
+          description: El archivo pesa más de 10 MB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: El archivo pesa más de 10 MB.
+                codigo: archivo_muy_grande
+        '415':
+          description: No es PDF, JPG ni PNG, o el contenido no corresponde al tipo declarado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Ese archivo no se puede subir. Use PDF, JPG o PNG.
+                codigo: tipo_no_admitido
+        '429':
+          $ref: '#/components/responses/LimiteSuperado'
+        '500':
+          $ref: '#/components/responses/ErrorInterno'
+components:
+  securitySchemes:
+    credencialSistema:
+      type: http
+      scheme: bearer
+      bearerFormat: flk_<ambiente>_<secreto>
+      description: >-
+        Credencial del producto en ese ambiente (dev, qa o pdn). Tiene alcances (tickets:crear, tickets:consultar y
+        adjuntos:subir) y fecha de vencimiento. Para rotarla se emite la segunda, se cambia en el producto y se revoca la
+        primera. Guárdela en el gestor de secretos y no la escriba en un log.
+  parameters:
+    ClaveIdempotencia:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Identifica la solicitud. Un UUID sirve. Letras, números, guion y guion bajo.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 80
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 5f0c1c1e-8a52-4b0a-9a57-1d2e3f4a5b6c
+    IdSolicitud:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: UUID propio para rastrear la llamada. Si no viene o no es un UUID, FLITO genera uno.
+      schema:
+        type: string
+        format: uuid
+      example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+    Numero:
+      name: numero
+      in: path
+      required: true
+      description: Número del ticket, el que devolvió la creación.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 2147483647
+      example: 100042
+  headers:
+    IdSolicitud:
+      description: Identificador de la llamada. Cítelo al reportar un problema con esta API.
+      schema:
+        type: string
+        format: uuid
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+    EsperaReintento:
+      description: Segundos que hay que esperar antes de reintentar.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        maximum: 86400
+        example: 30
+  responses:
+    CredencialInvalida:
+      description: La credencial falta o no sirve. La respuesta no dice la causa.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: La credencial no es válida.
+            codigo: credencial_invalida
+    AlcanceInsuficiente:
+      description: La credencial es válida, pero no tiene el alcance de esta operación.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: La credencial no permite esta operación.
+            codigo: alcance_insuficiente
+    NoEncontrado:
+      description: El ticket no existe o no lo creó este producto.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: El ticket no existe.
+            codigo: no_encontrado
+    LimiteSuperado:
+      description: Demasiadas llamadas, demasiados intentos con una credencial que no sirve o demasiadas subidas a la vez.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/EsperaReintento'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Demasiadas solicitudes. Espere un momento e intente de nuevo.
+            codigo: limite_superado
+    ErrorInterno:
+      description: Falla de FLITO. Reintente con la misma clave de idempotencia.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: No se pudo completar. Intente de nuevo.
+            codigo: error_interno
+  schemas:
+    CrearTicket:
+      type: object
+      description: Datos del ticket. La prioridad la fija el equipo de soporte. El detalle es texto, no HTML.
+      additionalProperties: false
+      required:
+        - titulo
+        - detalle
+        - reportante
+      properties:
+        sistema:
+          type: string
+          description: >-
+            Código del sistema donde ocurrió la falla. Solo para los canales que reportan por otros (un asistente, por
+            ejemplo), y para ellos es obligatorio. En los demás es un 400.
+          minLength: 1
+          maxLength: 40
+          example: flit-2
+        titulo:
+          type: string
+          description: Qué pasa, en una línea.
+          minLength: 3
+          maxLength: 160
+          example: No carga la liquidación
+        detalle:
+          type: string
+          description: Qué se hizo y qué se esperaba.
+          minLength: 10
+          maxLength: 8000
+          example: Al abrir la liquidación del trámite la pantalla queda en blanco.
+        reportante:
+          $ref: '#/components/schemas/Reportante'
+        modulo:
+          type: string
+          description: Módulo donde ocurrió, como lo nombra su producto. Se registra solo. No incluya datos personales.
+          minLength: 1
+          maxLength: 80
+          example: Liquidación
+        submodulo:
+          type: string
+          description: Parte del módulo. Exige modulo.
+          minLength: 1
+          maxLength: 80
+          example: Impuestos
+        tipo:
+          type: string
+          description: Código del catálogo de tipos de FLITO. Uno que no exista no impide crear el ticket.
+          minLength: 1
+          maxLength: 80
+          example: incidente
+        clienteNit:
+          type: string
+          description: NIT de la compañía, sin dígito de verificación. Si FLITO no la conoce, no se guarda.
+          maxLength: 20
+          example: '900000000'
+        referencias:
+          type: array
+          description: Con qué se relaciona el ticket.
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/Referencia'
+          example:
+            - tipo: tramite
+              valor: DEMO-0001234
+      example:
+        titulo: No carga la liquidación
+        detalle: Al abrir la liquidación del trámite la pantalla queda en blanco.
+        reportante:
+          nombre: Persona Demo
+          correo: persona@ejemplo.com
+    Reportante:
+      type: object
+      description: A quién se le responde.
+      additionalProperties: false
+      required:
+        - nombre
+        - correo
+      properties:
+        nombre:
+          type: string
+          description: Nombre de la persona.
+          minLength: 1
+          maxLength: 120
+          example: Persona Demo
+        correo:
+          type: string
+          format: email
+          description: Correo de la persona.
+          maxLength: 254
+          example: persona@ejemplo.com
+        telefono:
+          type: string
+          description: Teléfono de contacto.
+          minLength: 7
+          maxLength: 20
+          pattern: ^[0-9+() -]{7,20}$
+          example: '3000000000'
+      example:
+        nombre: Persona Demo
+        correo: persona@ejemplo.com
+    Referencia:
+      type: object
+      description: Algo que ayuda a ubicar el caso. No incluya cédulas ni otros datos personales.
+      additionalProperties: false
+      required:
+        - tipo
+        - valor
+      properties:
+        tipo:
+          type: string
+          description: Qué identifica.
+          enum:
+            - tramite
+            - otro
+          example: tramite
+        valor:
+          type: string
+          description: El identificador en su producto.
+          minLength: 1
+          maxLength: 60
+          example: DEMO-0001234
+      example:
+        tipo: tramite
+        valor: DEMO-0001234
+    EstadoTicket:
+      type: string
+      description: Estado que se le muestra a quien reportó.
+      enum:
+        - recibido
+        - en_gestion
+        - resuelto
+      example: recibido
+    TicketRecibido:
+      type: object
+      description: El ticket creado.
+      required:
+        - numero
+        - estado
+        - creadoEn
+        - repetido
+        - avisos
+      properties:
+        numero:
+          type: integer
+          format: int32
+          description: Número del ticket. Guárdelo para consultarlo y para mostrarlo a quien reportó.
+          minimum: 1
+          maximum: 2147483647
+          example: 100042
+        estado:
+          $ref: '#/components/schemas/EstadoTicket'
+        creadoEn:
+          type: string
+          format: date-time
+          description: Cuándo se creó, en UTC.
+          example: '2027-01-15T15:04:05.000Z'
+        repetido:
+          type: boolean
+          description: Si ya existía por la misma clave de idempotencia.
+          example: false
+        avisos:
+          type: array
+          description: >-
+            Lo que no se pudo usar tal como llegó, sin impedir la creación. modulo_no_valido: el módulo o el submódulo
+            parecía un dato personal y no se guardó. tipo_desconocido: el tipo no está en el catálogo. Una repetición no
+            los trae.
+          maxItems: 10
+          items:
+            type: string
+            description: Código del aviso.
+            maxLength: 40
+            example: tipo_desconocido
+          example: []
+      example:
+        numero: 100042
+        estado: recibido
+        creadoEn: '2027-01-15T15:04:05.000Z'
+        repetido: false
+        avisos: []
+    TicketConsulta:
+      type: object
+      description: Lo que este producto puede ver del ticket.
+      required:
+        - numero
+        - estado
+        - creadoEn
+        - resueltoEn
+      properties:
+        numero:
+          type: integer
+          format: int32
+          description: Número del ticket.
+          minimum: 1
+          maximum: 2147483647
+          example: 100042
+        estado:
+          $ref: '#/components/schemas/EstadoTicket'
+        creadoEn:
+          type: string
+          format: date-time
+          description: Cuándo se creó, en UTC.
+          example: '2027-01-15T15:04:05.000Z'
+        resueltoEn:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: Cuándo se resolvió, en UTC. Nulo si sigue abierto.
+          example: '2027-01-16T13:20:00.000Z'
+      example:
+        numero: 100042
+        estado: resuelto
+        creadoEn: '2027-01-15T15:04:05.000Z'
+        resueltoEn: '2027-01-16T13:20:00.000Z'
+    SubirArchivo:
+      type: object
+      description: Un archivo.
+      additionalProperties: false
+      required:
+        - archivo
+      properties:
+        archivo:
+          type: string
+          format: binary
+          description: PDF, JPG o PNG de hasta 10 MB.
+          maxLength: 10485760
+    AdjuntoRecibido:
+      type: object
+      description: El archivo guardado.
+      required:
+        - id
+        - repetido
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador del archivo.
+          example: 0192b7c4-5e6a-7d10-9f21-3a4b5c6d7e8f
+        repetido:
+          type: boolean
+          description: Si el ticket ya tenía ese mismo archivo.
+          example: false
+      example:
+        id: 0192b7c4-5e6a-7d10-9f21-3a4b5c6d7e8f
+        repetido: false
+    Error:
+      type: object
+      description: Forma única de los errores. Decida por codigo; el texto de error puede cambiar.
+      required:
+        - error
+        - codigo
+      properties:
+        error:
+          type: string
+          description: Qué pasó, en español. Nunca repite lo recibido.
+          maxLength: 300
+          example: El correo no es válido.
+        codigo:
+          type: string
+          description: Código estable.
+          enum:
+            - campo_invalido
+            - credencial_invalida
+            - alcance_insuficiente
+            - no_encontrado
+            - clave_reutilizada
+            - ticket_resuelto
+            - adjuntos_completos
+            - cuerpo_muy_grande
+            - archivo_muy_grande
+            - tipo_no_admitido
+            - limite_superado
+            - error_interno
+          example: campo_invalido
+        campo:
+          type: string
+          description: Qué corregir, en los errores 400.
+          maxLength: 120
+          example: reportante.correo
+      example:
+        error: El correo no es válido.
+        codigo: campo_invalido
+        campo: reportante.correo

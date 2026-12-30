@@ -1,0 +1,9 @@
+/* Maqueta descartable (Épica #15202): el CSS de entrada REAL de la app (Tailwind 4 + kit). Un solo ajuste propio, al final. */
+@import '../../../../apps/web/src/index.css';
+@source '../../../../apps/web/src/components';
+@source './';
+/* ÚNICA excepción: en oscuro el kit pinta el glifo de los tonos tinta y neutro en blanco sobre un disco casi blanco
+   (kit-react.css:42). Aquí se ve como debe quedar; la corrección va en el kit, no en la página. */
+@layer base {
+  [data-theme="dark"] .kit-etiqueta:is([data-tono="tinta"], [data-tono="neutro"]) .kit-etiqueta__icono { color: #162744 !important; }
+}

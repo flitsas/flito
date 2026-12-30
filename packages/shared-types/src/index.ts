@@ -224,3 +224,6 @@ export * from './comprobantes-reclasificar.js';
 export * from './flito-outlook-ingesta.js';
 // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google Drive y OneDrive).
 export * from './flito-drives-secretarias.js';
+// Épica #15202 (ADR-0069): tickets de soporte (funciones, estados, límites y DTOs de la API interna).
+export * from './flito-tickets.js';
+export * from './flito-tickets-api.js';
