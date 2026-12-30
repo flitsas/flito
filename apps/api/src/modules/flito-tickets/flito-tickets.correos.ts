@@ -11,7 +11,8 @@
 // RN-TCK-51 · Sin servidor de correo, sin remitente o sin `TICKETS_CORREO_DOMINIOS_PRUEBA` no se toma ninguna fila: esperan en la cola.
 // RN-TCK-52 · Al log solo van ids, plantilla y códigos propios. El mensaje del servidor SMTP puede llevar la dirección.
 // RN-TCK-67 · Un correo que no sale no le quita el acceso al responsable: el enlace que ya tenía sigue sirviendo, y uno vencido sigue
-//   vencido y se puede renovar. Solo lo reemplaza el que salió.
+//   vencido y se puede renovar. Solo lo reemplaza el que salió. No cubre que el proceso muera entre guardar el token y enviar: el anterior no
+//   sirve hasta el reintento, unos 10 minutos (`TOMADA_MS`); si era el quinto intento, hay que reenviarlo a mano.
 import { and, asc, count, eq, gt, gte, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { EditarCorreoAjustesBody, TicketCorreoAjustesDto } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';

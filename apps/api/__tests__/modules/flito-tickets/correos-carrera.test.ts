@@ -23,7 +23,7 @@ const Q = await import('../../../src/modules/flito-tickets/flito-tickets.correos
 const E = await import('../../../src/modules/flito-tickets/flito-tickets.asignado.js');
 const G = await import('../../../src/modules/flito-tickets/flito-tickets.gestion.js');
 const V = await import('../../../src/modules/flito-tickets/flito-tickets.avisos.js');
-const { reenviarEnlacesDe, revocarEnlaceDelTicket, revocarEnlacesDe } = await import('../../../src/modules/flito-tickets/flito-tickets.enlaces.js');
+const { revocarEnlaceDelTicket, revocarEnlacesDe } = await import('../../../src/modules/flito-tickets/flito-tickets.enlaces.js');
 const { editarAsignable, vincularAsignable } = await import('../../../src/modules/flito-tickets/flito-tickets.directorio.js');
 const { crearDesdeConsola } = await import('../../../src/modules/flito-tickets/flito-tickets.service.js');
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -408,12 +408,72 @@ describe('el enlace vale solo para la dirección a la que salió', () => {
   it('si lo están corrigiendo, el envío espera y va a la dirección nueva', async () => {
     const x = e.asignado(e.oscar, { tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null });
     pendiente(x, e.oscar);
-    await mientras(async (tx) => {
-      await tx.update(t.flitoTicketAsignables).set({ correo: 'oscar.bien@taller.test' }).where(eq(t.flitoTicketAsignables.id, e.oscar));
-      await reenviarEnlacesDe(tx, e.oscar);
-    }, () => Q.drenarCorreos('uno'));
+    await mientras((tx) => tx.update(t.flitoTicketAsignables).set({ correo: 'oscar.bien@taller.test' }).where(eq(t.flitoTicketAsignables.id, e.oscar)),
+      () => Q.drenarCorreos('uno'));
     expect(enviados().map((c) => c.to)).toEqual(['oscar.bien@taller.test']);
     expect((await E.abrirEnlace(tokenDe(enviados()[0]))).ticketId).toBe(x.id);
+  });
+});
+
+describe('con un correo esperando el reintento', () => {
+  /** Falló cuatro veces: le queda un intento, dentro de dos horas. */
+  const conCuatroFallos = async () => {
+    h.enviar.mockResolvedValue({ ok: false, code: 'error_smtp' });
+    const x = e.asignado();
+    const fila = pendiente(x, e.oscar);
+    for (let i = 0; i < 4; i++) { yaToca(); await Q.drenarCorreos('uno'); }
+    expect(fila).toMatchObject({ estado: 'pendiente', intentos: 4, tomadoPor: null });
+    h.enviar.mockReset().mockResolvedValue({ ok: true, messageId: '<1@flit.test>' });
+    await Q.drenarCorreos('uno');
+    expect(h.enviar).not.toHaveBeenCalled(); // Todavía no le toca.
+    return { x, fila };
+  };
+  it('corregir el correo lo adelanta con todos sus intentos, sin encolar otro', async () => {
+    const { x, fila } = await conCuatroFallos();
+    await editarAsignable(e.oscar, { correo: 'oscar.bien@taller.test' });
+    expect(cola()).toHaveLength(1);
+    await Q.drenarCorreos('uno');
+    expect(fila).toMatchObject({ estado: 'enviado', intentos: 1 });
+    expect(enviados().map((c) => c.to)).toEqual(['oscar.bien@taller.test']);
+    expect((await E.abrirEnlace(tokenDe(enviados()[0]))).ticketId).toBe(x.id);
+  });
+  it('«Reenviar» también, y el enlace anterior muere al momento; un doble clic no duplica', async () => {
+    const { x, fila } = await conCuatroFallos();
+    expect((await E.abrirEnlace(x.token)).ticketId).toBe(x.id);
+    await Promise.all([G.reenviarEnlace(x.id), G.reenviarEnlace(x.id)]);
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+    expect(cola()).toHaveLength(1);
+    await Q.drenarCorreos('uno');
+    expect(fila).toMatchObject({ estado: 'enviado', intentos: 1, enlaceId: x.enlaceId });
+    expect((await E.abrirEnlace(tokenDe(enviados()[0]))).ticketId).toBe(x.id);
+  });
+  it('«Reenviar» no toca el que se está enviando, aunque haya otro esperando: su enlace sirve al llegar', async () => {
+    for (const otro of [false, true]) {
+      const x = e.asignado();
+      const enEnvio = pendiente(x, e.oscar);
+      h.enviar.mockImplementationOnce(async (correo: { text: string }) => {
+        const esperando = otro ? pendiente(x, e.oscar) : null;
+        if (esperando) Object.assign(esperando, { intentos: 4, proximoIntentoEn: new Date(Date.now() + DIA) });
+        await G.reenviarEnlace(x.id);
+        expect((await E.abrirEnlace(tokenDe(correo))).ticketId).toBe(x.id);
+        expect(enEnvio).toMatchObject({ intentos: 1, tomadoPor: 'uno' });
+        expect(enEnvio.proximoIntentoEn as Date > new Date()).toBe(true);
+        if (esperando) expect(esperando.intentos).toBe(0);
+        return { ok: true, messageId: '<1@flit.test>' };
+      });
+      await Q.drenarCorreos('uno');
+      expect(cola().filter((c) => c.ticketId === x.id).map((c) => c.estado)).toEqual(otro ? ['enviado', 'enviado'] : ['enviado']);
+    }
+  });
+  it('si el despachador lo está tomando, corregir espera: no le cambia los intentos y encola otro', async () => {
+    const x = e.asignado();
+    const fila = pendiente(x, e.oscar);
+    // El despachador lo tiene bloqueado y lo marca como tomado antes de soltar.
+    const corregir = await mientras((tx) => tx.update(t.flitoTicketCorreos).set({ tomadoPor: 'uno', intentos: 1, proximoIntentoEn: new Date(Date.now() + DIA) })
+      .where(eq(t.flitoTicketCorreos.id, fila.id as string)), () => codigo(editarAsignable(e.oscar, { correo: 'oscar.bien@taller.test' })));
+    expect(corregir).toBe('bien');
+    expect(fila).toMatchObject({ tomadoPor: 'uno', intentos: 1 });
+    expect(cola().slice(1)).toMatchObject([{ plantilla: 'asignado', enlaceId: x.enlaceId, estado: 'pendiente' }]);
   });
 });
 

@@ -8,7 +8,7 @@
 // RN-TCK-61 · Los avisos salen de los eventos de la acción, en su misma transacción (`flito-tickets.avisos.ts`). El mensaje al cliente solo
 //   va por correo si quien responde lo pide.
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type {
   AsignarTicketBody, CambiarEstadoTicketBody, ClasificarTicketBody, NotaTicketBody, ReabrirTicketBody, ResolverTicketBody,
   ResponderTicketBody, TicketMutadoDto, TicketReferenciaDto,
@@ -20,7 +20,7 @@ import { registrarEventos, type CampoTicket, type NuevoEvento, type Tx } from '.
 import { exigirActivo, resolverPrioridad } from './flito-tickets.catalogos.js';
 import { encolarCorreo } from './flito-tickets.correos.js';
 import { asignableDeUsuario, exigirAsignableActivo, puedenVer } from './flito-tickets.directorio.js';
-import { emitirEnlace, enlaceVivo, revocarEnlaceDelTicket } from './flito-tickets.enlaces.js';
+import { adelantarCorreos, emitirEnlace, enlaceVivo, revocarEnlaceDelTicket, vaciarEnlace } from './flito-tickets.enlaces.js';
 import { TicketCambioError, TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 import { transitar, type CambioDeEstado, type Destino } from './flito-tickets.estados.js';
 import { exigirCompania } from './flito-tickets.service.js';
@@ -143,7 +143,10 @@ async function bloquear(tx: Tx, id: string): Promise<TicketMutadoDto> {
   return t;
 }
 
-/** El enlace anterior deja de servir ya; el nuevo llega por correo. Repetirlo antes de que salga el correo no encola otro. */
+/**
+ * El enlace anterior deja de servir ya; el nuevo llega por correo. Si había uno esperando un reintento, sale ese y no se encola otro. Si uno se
+ * está enviando, no se cambia nada: el enlace que lleva quedaría muerto.
+ */
 export async function reenviarEnlace(id: string): Promise<TicketMutadoDto> {
   const conAcceso = await puedenVer();
   return db.transaction(async (tx) => {
@@ -158,10 +161,13 @@ export async function reenviarEnlace(id: string): Promise<TicketMutadoDto> {
     }
     const vivo = await enlaceVivo(tx, id);
     const c = flitoTicketCorreos;
-    const [enCola] = vivo
-      ? await tx.select({ id: c.id }).from(c)
-        .where(and(eq(c.ticketId, id), eq(c.enlaceId, vivo), eq(c.estado, 'pendiente'), eq(c.plantilla, 'asignado'))) : [];
-    if (enCola) return t;
+    if (vivo) {
+      const adelantado = await adelantarCorreos(tx, [{ enlaceId: vivo, ticketId: id }], 'asignado');
+      const enEnvio = await tx.select({ plantilla: c.plantilla }).from(c)
+        .where(and(eq(c.ticketId, id), eq(c.enlaceId, vivo), eq(c.estado, 'pendiente'), isNotNull(c.tomadoPor)));
+      if (adelantado.size > 0 && enEnvio.length === 0) await vaciarEnlace(tx, vivo);
+      if (adelantado.size > 0 || enEnvio.some((x) => x.plantilla === 'asignado')) return t;
+    }
     const enlaceId = await emitirEnlace(tx, id, t.asignableId, 'reemplazado');
     await encolarCorreo(tx, {
       clave: `reenvio:${randomUUID()}`, plantilla: 'asignado', destinatario: 'asignado', ticketId: id, asignableId: t.asignableId, enlaceId,

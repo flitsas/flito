@@ -400,6 +400,44 @@ describe.skipIf(!URL_BASE)('enlace del asignado', () => {
     expect(await falla(E.abrirEnlace(token))).toMatchObject({ status: 410, codigo: 'enlace_vencido' });
   }));
 
+  it('tras cuatro fallos, corregir el correo o reenviar lo saca ya con todos sus intentos, y reenviar mata el anterior', () => conMundo(async ({ tx, crear, asignar, oscar }) => {
+    const t = await crear();
+    await asignar(t, oscar);
+    const token = await enlaceDe();
+    const cuatroFallos = async () => {
+      correo.enviar.mockResolvedValue({ ok: false, code: 'error_smtp' });
+      for (let i = 0; i < 4; i++) {
+        await drenar();
+        await tx`UPDATE flito_ticket_correos SET proximo_intento_en = now() WHERE estado = 'pendiente' AND intentos < 4`;
+      }
+      correo.enviar.mockResolvedValue({ ok: true, messageId: '<1@flit.test>' });
+      expect(await drenar()).toEqual([]);
+      expect(await tx`SELECT intentos FROM flito_ticket_correos WHERE estado = 'pendiente'`).toEqual([{ intentos: 4 }]);
+    };
+    const ultimo = async () => (await tx`SELECT count(*) FILTER (WHERE plantilla = 'asignado')::int AS n, max(intentos) AS intentos FROM flito_ticket_correos`)[0];
+
+    await G.reenviarEnlace(t.id); // Uno emitido de nuevo: el primero ya no sirve.
+    expect(await falla(E.abrirEnlace(token))).toEqual(NO_VALIDO);
+    await cuatroFallos();
+    await D.editarAsignable(oscar, { correo: 'oscar.bien@taller.test' });
+    const [corregido] = await drenar();
+    expect(corregido!.to).toBe('oscar.bien@taller.test');
+    expect(await ultimo()).toEqual({ n: 2, intentos: 1 });
+
+    // Uno que sí sirve, con otro correo del mismo enlace que no logra salir.
+    await tx`INSERT INTO flito_ticket_correos (clave, plantilla, destinatario, ticket_id, asignable_id, enlace_id)
+      SELECT 'otro', 'asignado', 'asignado', ticket_id, asignable_id, id FROM flito_ticket_enlaces WHERE revocado_en IS NULL`;
+    await cuatroFallos();
+    expect((await E.abrirEnlace(tokenDe(corregido!))).numero).toBe(t.numero);
+    await G.reenviarEnlace(t.id);
+    await G.reenviarEnlace(t.id);
+    expect(await falla(E.abrirEnlace(tokenDe(corregido!)))).toEqual(NO_VALIDO);
+    const reenviados = await drenar();
+    expect(reenviados).toHaveLength(1);
+    expect((await E.abrirEnlace(tokenDe(reenviados[0]!))).numero).toBe(t.numero);
+    expect(await ultimo()).toEqual({ n: 3, intentos: 1 });
+  }));
+
   it('responder es interno, no cambia el estado y avisa a quien lo asignó; un archivo por respuesta', () => conMundo(async ({ tx, crear, asignar, oscar, ana, beto }) => {
     const t = await crear();
     await asignar(t, oscar);

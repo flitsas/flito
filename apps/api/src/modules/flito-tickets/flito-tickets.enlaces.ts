@@ -36,28 +36,41 @@ export async function emitirEnlace(tx: Tx, ticketId: string, asignableId: string
   return nuevo!.id;
 }
 
-/** Los que ya salieron dejan de servir. La fila es la misma, para que los correos en cola la encuentren y les pongan otro token. */
-export async function vaciarEnlacesDe(tx: Tx, asignableId: string): Promise<void> {
-  await tx.update(e).set({ tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null })
-    .where(and(eq(e.asignableId, asignableId), isNull(e.revocadoEn)));
+/** El que ya salió deja de servir. La fila es la misma, para que los correos en cola la encuentren y le pongan otro token. */
+async function vaciar(tx: Tx, donde: SQL): Promise<void> {
+  await tx.update(e).set({ tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null }).where(and(donde, isNull(e.revocadoEn)));
+}
+
+export const vaciarEnlace = (tx: Tx, id: string) => vaciar(tx, eq(e.id, id));
+export const vaciarEnlacesDe = (tx: Tx, asignableId: string) => vaciar(tx, eq(e.asignableId, asignableId));
+
+/**
+ * Los correos que esperan en la cola con esos enlaces salen en el próximo latido, con todos sus intentos. Devuelve de qué enlaces eran. El que
+ * se está enviando no se toca. Si el despachador lo está tomando, esto espera y ya no lo cuenta; al revés, él lo salta. No hay interbloqueo: al
+ * tomar una fila no bloquea ni la persona ni el ticket.
+ */
+export async function adelantarCorreos(tx: Tx, de: { enlaceId: string; ticketId: string }[], plantilla?: 'asignado'): Promise<Set<string>> {
+  const c = flitoTicketCorreos;
+  const filas = await tx.update(c).set({ intentos: 0, proximoIntentoEn: sql`now()` }).where(and(
+    inArray(c.ticketId, de.map((x) => x.ticketId)), inArray(c.enlaceId, de.map((x) => x.enlaceId)),
+    eq(c.estado, 'pendiente'), isNull(c.tomadoPor), plantilla && eq(c.plantilla, plantilla))).returning({ enlaceId: c.enlaceId });
+  return new Set(filas.map((x) => x.enlaceId!));
 }
 
 /**
- * Encola «asignado» para cada ticket abierto de la persona que no tenga ya un correo esperando. Uno que se está enviando no cuenta: pudo
+ * Un correo ya para cada ticket abierto de la persona: adelanta el que esperaba o encola «asignado». Uno que se está enviando no cuenta: pudo
  * salir a la dirección anterior. Quien llama actualizó la fila de la persona, así que ningún envío pone un token mientras tanto. No bloquea
  * los tickets: asignar bloquea primero a la persona, y sería un interbloqueo.
  */
 export async function reenviarEnlacesDe(tx: Tx, asignableId: string): Promise<void> {
-  const c = flitoTicketCorreos;
   const t = flitoTickets;
   const vivos = await tx.select({ enlaceId: e.id, ticketId: e.ticketId }).from(e).innerJoin(t, eq(t.id, e.ticketId))
     .where(and(eq(e.asignableId, asignableId), isNull(e.revocadoEn), eq(t.asignableId, asignableId), ne(t.estado, 'resuelto')));
   if (vivos.length === 0) return;
-  const esperando = new Set((await tx.select({ enlaceId: c.enlaceId }).from(c)
-    .where(and(inArray(c.ticketId, vivos.map((x) => x.ticketId)), eq(c.estado, 'pendiente'), isNull(c.tomadoPor)))).map((x) => x.enlaceId));
-  const faltan = vivos.filter((x) => !esperando.has(x.enlaceId));
+  const adelantados = await adelantarCorreos(tx, vivos);
+  const faltan = vivos.filter((x) => !adelantados.has(x.enlaceId));
   if (faltan.length === 0) return;
-  await tx.insert(c).values(faltan.map((x) => ({
+  await tx.insert(flitoTicketCorreos).values(faltan.map((x) => ({
     ...x, clave: `reenvio:${randomUUID()}`, plantilla: 'asignado' as const, destinatario: 'asignado' as const, asignableId,
   })));
 }
