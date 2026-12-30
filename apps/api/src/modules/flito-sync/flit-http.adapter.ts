@@ -148,7 +148,7 @@ export function aTramite(it: ItemFlit): TramiteFlit {
   return {
     idFlit: it.Id,
     estadoFlit: s(it.Estado) ?? 'Desconocido',
-    vin: s(it.Vin) ?? '',
+    vin: s(it.Vin),
     placa: s(it.Placa),
     ciudad: s(it.Ciudad),
     tipoTramite: s(it.Tramite),

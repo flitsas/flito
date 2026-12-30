@@ -14,8 +14,15 @@
 // RN-03  Identidad: el trámite se busca por `id_flit2`. Con versión guardada ≥ la recibida no se
 //        escribe (AC3). Un radicado que ya existe con otra identidad (FLIT 1, u otro `id_flit2`) es
 //        conflicto: se cuenta y no se toca (AC4).
-// RN-04  Vehículo: un trámite NUEVO sin vehículo o sin VIN no se guarda («sin vehículo», AC5); uno
-//        existente conserva su vehículo. Una placa que llega null no borra la conocida.
+// RN-04  Vehículo: un trámite NUEVO se guarda siempre. VIN deja de ser compuerta (Bug #15288). Si el
+//        ítem trae bloque `vehiculo`, se hace upsert (VIN, si no placa, si no alta con `vin` NULL). Si
+//        no trae bloque, o trae bloque sin placa ni VIN, se crea igual una fila `vehicles` con `vin`
+//        NULL (y placa NULL si falta) para satisfacer `vehiculo_id` NOT NULL. Un trámite EXISTENTE sin
+//        bloque conserva el vehículo ya ligado. Una placa que llega null no borra la conocida. Un VIN
+//        que llega vacío/inválido no borra el conocido ni se persiste como `''`. Anulado/Abortado/Borrador
+//        se persisten (el muerto operativo lo resuelve Épica #14707 tras el alta, no este skip).
+//        El contador `sinVehiculo` (RN-08) deja de incrementarse en este camino (queda 0); la clave
+//        y la ecuación se conservan.
 // RN-05  Tombstones (`eliminado: true`): se ignoran siempre y solo se cuentan (AC8).
 // RN-06  Retroceso: un trámite EXISTENTE que llega en `borrador`, `preparado`, `preasignacion` o en un
 //        estado desconocido actualiza `flit_estado`, pero NO cambia su estado FLITO: la logística, el
@@ -230,8 +237,9 @@ const gestorAcotado = (v: string | null | undefined, max: number): string | null
   (v === undefined || v === null || v.length <= max ? v : undefined);
 
 /** Placa a escribir en el vehículo: la que llega o, si viene null, la que ya conocíamos (RN-04). */
-async function placaConocida(tx: Tx, vin: string, placa: string | null): Promise<string | null> {
+async function placaConocida(tx: Tx, vin: string | null, placa: string | null): Promise<string | null> {
   if (placa) return placa;
+  if (!vin) return null; // no consultar `eq(vin, null)`: cada stub sin placa es su propia fila.
   const [v] = await tx.select({ plate: vehicles.plate }).from(vehicles).where(eq(vehicles.vin, vin)).limit(1);
   return v?.plate ?? null;
 }
@@ -316,7 +324,6 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
       log.warn({ idFlit2: it.idFlit2, radicado: it.radicado }, 'radicado de FLIT 2 que ya existe con otra identidad: no se toca');
       return;
     }
-    if (!it.vehiculo) { r.sinVehiculo += 1; return; }
   }
 
   const compania = it.companiaNit ? await companiaPorNit(it.companiaNit) : null;
@@ -350,11 +357,19 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
     plateComplete = mapeo.estado === EstadoTramiteFlito.ANULADO
       ? it.vehiculo.placa ?? porId?.plateComplete ?? null
       : placa ?? porId?.plateComplete ?? null;
-  } else {
-    // Solo llega aquí un trámite existente (el nuevo sin vehículo salió arriba): conserva el suyo.
-    vehiculoId = porId!.vehiculoId;
-    plateComplete = porId!.plateComplete;
+  } else if (porId) {
+    // Trámite EXISTENTE sin bloque: conserva el vehículo ya ligado (RN-04).
+    vehiculoId = porId.vehiculoId;
+    plateComplete = porId.plateComplete;
     vin = null; // se lee solo si hace falta arrancar (RN-17)
+  } else {
+    // Bug #15288: trámite NUEVO sin bloque → stub `vehicles` (vin y plate NULL) para `vehiculo_id` NOT NULL.
+    vin = null;
+    vehiculoId = await upsertVehiculo(
+      tx, { vin: null, placa: null, compradores: paraTitular }, compania?.id ?? null,
+      { soloAlta: mapeo.estado === EstadoTramiteFlito.ANULADO },
+    );
+    plateComplete = null;
   }
 
   const retrocede = ESTADOS_SIN_ESTADO_FLITO.has(it.estado) || mapeo.desconocido;
@@ -421,15 +436,16 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
   if (modo.conPii && habilitaSoportes(row.flitEstado) && compania && organismo && tienePrincipal
     && !row.retenido && !companiaRetiene(compania)) {
     vin ??= (await tx.select({ vin: vehicles.vin }).from(vehicles).where(eq(vehicles.id, vehiculoId)).limit(1))[0]?.vin ?? null;
-    if (!vin) return; // un vehículo sin VIN no puede llevar SOAT (el SOAT va por VIN, RN-01 de FLIT 1)
     const liquidado = row.valorImpuestoLiquidado === null ? null : Number(row.valorImpuestoLiquidado);
     // Los contadores del arranque no están en el resultado de FLIT 2: lo creado deja su audit, como en FLIT 1.
     const arranque: ContadoresArranque = { soatCreados: 0, soatBloqueadosPorVin: 0, impuestosCreados: 0, impuestosBloqueadosPorVehiculo: 0 };
+    // Bug #15288: SOAT solo con VIN no vacío; el impuesto arranca por vehiculoId.
     await arrancarSoatEImpuesto(
       tx,
       { vin, idFlit: it.radicado, valorImpuestoLiquidado: liquidado },
       { tramiteId: row.id, soatId: row.soatId, vehiculoId, compania, organismoCodigo: organismo.codigo },
       arranque,
+      { soat: Boolean(vin), impuesto: true },
     );
   }
 }
