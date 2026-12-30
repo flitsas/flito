@@ -7,6 +7,7 @@ import type { CrearTicketSistema, TicketConsultaDto, TicketCreadoDto } from '@op
 import { db } from '../../db/client.js';
 import { clients, flitoTicketSistemaDestinos, flitoTickets, flitoTicketSistemas, flitoTicketTipos } from '../../db/schema.js';
 import type { Tx } from './flito-tickets.bitacora.js';
+import { ticketParaAdjuntar, type TicketParaAdjuntar } from './flito-tickets.adjuntos.js';
 import { resolverPrioridad } from './flito-tickets.catalogos.js';
 import { TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 import { estadoPublico } from './flito-tickets.publico.js';
@@ -14,8 +15,11 @@ import { crearTicket, huellaDatos, huellaDe } from './flito-tickets.service.js';
 import type { SistemaAutenticado } from './flito-tickets.sistemas.auth.js';
 
 /** RN-TCK-36: la única forma de llegar a un ticket desde esta API. */
-export const propioDe = (origen: SistemaAutenticado, numero: number): SQL =>
+const propioDe = (origen: SistemaAutenticado, numero: number): SQL =>
   and(eq(flitoTickets.numero, numero), eq(flitoTickets.origenId, origen.sistemaId))!;
+
+export const ticketPropio = (origen: SistemaAutenticado, numero: number): Promise<TicketParaAdjuntar> =>
+  ticketParaAdjuntar(propioDe(origen, numero));
 
 async function sistemaAfectado(origen: SistemaAutenticado, codigo?: string): Promise<string> {
   if (!origen.esCanal) {

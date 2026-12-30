@@ -91180,7 +91180,7 @@ paths:
       tags:
         - flito-tickets
       summary: POST /api/flito/tickets/solicitudes
-      description: "`CrearSolicitudSoporteBody` → 201 `SolicitudSoporteCreadaDto`; 200 si la clave ya se había usado con el mismo contenido. Fuente: apps/api/src/modules/flito-tickets/flito-tickets.solicitudes.routes.ts."
+      description: "`CrearSolicitudSoporteBody` → 201 `SolicitudSoporteCreadaDto`; 200 si la clave ya se había usado con el mismo contenido. El cuerpo se valida antes del limitador: uno mal formado no gasta cupo. Fuente: apps/api/src/modules/flito-tickets/flito-tickets.solicitudes.routes.ts."
       security:
         - bearerAuth: []
       requestBody:
@@ -91382,18 +91382,6 @@ paths:
                 anyOf:
                   - type: object
                     properties:
-                      id:
-                        type: string
-                      numero:
-                        type: number
-                      repetido:
-                        type: boolean
-                    required:
-                      - id
-                      - numero
-                      - repetido
-                  - type: object
-                    properties:
                       error:
                         type: string
                       codigo:
@@ -91421,6 +91409,18 @@ paths:
                     required:
                       - error
                       - codigo
+                  - type: object
+                    properties:
+                      id:
+                        type: string
+                      numero:
+                        type: number
+                      repetido:
+                        type: boolean
+                    required:
+                      - id
+                      - numero
+                      - repetido
   "/api/flito/tickets/solicitudes/{id}/adjuntos":
     post:
       operationId: post-api-flito-tickets-solicitudes-id-adjuntos

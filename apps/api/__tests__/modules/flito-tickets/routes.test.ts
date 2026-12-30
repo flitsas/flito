@@ -1,6 +1,8 @@
 // Épica #15202 (ADR-0069) — `/api/flito/tickets` sobre `createApp()`: sesión y función de cada ruta, frontera de los usuarios con
 // enlace, validación, traducción de errores y rastro de lecturas. Los servicios se sustituyen: su lógica se prueba contra
 // PostgreSQL en `__tests__/db/flito-tickets.pg.test.ts`.
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +38,7 @@ vi.mock('../../../src/modules/flito-tickets/flito-tickets.gestion.js', () => esp
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.catalogos.js', () => espiar('leerOpciones', 'leerCatalogos', 'crearEnCatalogo', 'editarCatalogo', 'editarPrioridad', 'fijarReglaArea', 'listarReglasArea', 'quitarReglaArea'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.credenciales.js', () => espiar('listarSistemas', 'crearSistema', 'editarSistema', 'emitirCredencial', 'rotarCredencial', 'revocarCredencial'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.adjuntos.js', () => ({
-  ...espiar('ticketParaAdjuntar', 'guardarAdjunto', 'abrirAdjunto'),
+  ...espiar('ticketDeConsola', 'guardarAdjunto', 'abrirAdjunto'),
   conArchivo: (_req: unknown, _res: unknown, _quien: string, guardar: (f: object) => unknown) => guardar({}),
 }));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.modulos.js', () => espiar('opcionesDeModulo', 'listarModulos', 'editarModulo', 'fusionarModulo'));
@@ -131,7 +133,7 @@ beforeEach(async () => {
     if (nombre === 'leerBitacora') return { numero: 100042, eventos: [], siguiente: null };
     if (nombre === 'opcionesAsignables' || nombre === 'buscarCuentas') return [{ id: 1, nombre: 'X' }];
     if (nombre === 'crearDesdeConsola') return { id: ID, numero: 100042, estado: 'nuevo', repetido: false, avisos: [] };
-    if (nombre === 'ticketParaAdjuntar') return { id: ID, numero: 100042 };
+    if (nombre === 'ticketDeConsola') return { id: ID, numero: 100042 };
     if (nombre === 'guardarAdjunto') return { id: OTRO, repetido: false };
     if (nombre === 'abrirAdjunto') {
       return { numero: 100042, nombre: `factura ${MARCA}.pdf`, mime: 'application/pdf', bytes: 4, stream: Readable.from([Buffer.from('%PDF')]) };
@@ -303,6 +305,27 @@ describe('descarga de un adjunto', () => {
     expect(h.servicio).toHaveBeenCalledWith('abrirAdjunto', ID, OTRO);
     expect(h.pii.mock.calls[0]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'export' });
     expect(JSON.stringify(h.pii.mock.calls[0]![1])).not.toContain(MARCA);
+  });
+  it('si el cliente corta mientras se registra el acceso, el archivo del almacenamiento se cierra', async () => {
+    const stream = new Readable({ read() { /* no entrega nada: solo se cierra si alguien lo cierra */ } });
+    h.servicio.mockResolvedValue({ numero: 100042, nombre: 'a.pdf', mime: 'application/pdf', bytes: 4, stream });
+    let registrar!: () => void;
+    h.pii.mockReturnValue(new Promise<void>((r) => { registrar = r; }));
+    const servidor = app.listen(0, '127.0.0.1');
+    await new Promise((r) => { servidor.once('listening', r); });
+    const cerrada = new Promise((r) => { servidor.once('connection', (s) => { s.once('close', r); }); });
+    try {
+      const cliente = http.get({ port: (servidor.address() as AddressInfo).port, host: '127.0.0.1', path: `/api/flito/tickets/${ID}/adjuntos/${OTRO}`,
+        headers: { Authorization: `Bearer ${todo}` } });
+      cliente.on('error', () => undefined);
+      await vi.waitFor(() => { expect(h.pii).toHaveBeenCalled(); });
+      cliente.destroy();
+      await cerrada;
+      await new Promise(setImmediate);
+      expect(stream.destroyed).toBe(false);
+      registrar();
+      await vi.waitFor(() => { expect(stream.destroyed).toBe(true); });
+    } finally { servidor.closeAllConnections(); servidor.close(); }
   });
 });
 

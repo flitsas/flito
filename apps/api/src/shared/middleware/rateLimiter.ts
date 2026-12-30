@@ -316,7 +316,10 @@ export const drflitCasosLimiter = rateLimit({
   store: makeStore('rl:drflit-casos:'),
 });
 
-/** Épica #15202 (§6.4): «Pedir soporte», 5 por hora y usuario. Como {@link drflitCasosLimiter}, un 4xx no gasta cupo. */
+/**
+ * Épica #15202 (§6.4): «Pedir soporte», 5 por hora y usuario. Cuenta toda solicitud que llega aquí, también la que se corta antes de la
+ * respuesta: el ticket se crea igual. La ruta valida el cuerpo ANTES, para que uno mal formado no gaste cupo.
+ */
 export const ticketsSolicitudesLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
@@ -324,8 +327,6 @@ export const ticketsSolicitudesLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: userOrIpKey('tickets-solicitudes:'),
   handler: frenoConRastro('tickets-solicitudes'),
-  skipFailedRequests: true,
-  requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode >= 500,
   message: { error: 'Ya envió varias solicitudes en la última hora. Espere un rato e intente de nuevo.', codigo: 'limite_superado' },
   store: makeStore('rl:tickets-solicitudes:'),
 });

@@ -19,7 +19,7 @@ import {
 import { loggerFor } from '../../shared/logger.js';
 import { limitePorSistema } from '../../shared/middleware/rateLimiter.js';
 import { esUuid } from '../../shared/utils/uuid.js';
-import { conArchivo, guardarAdjunto, ticketParaAdjuntar } from './flito-tickets.adjuntos.js';
+import { conArchivo, guardarAdjunto } from './flito-tickets.adjuntos.js';
 import {
   TicketArchivoError, TicketError, TicketNoEncontradoError, TicketReferenciaError, TicketSubidasError,
 } from './flito-tickets.errors.js';
@@ -27,7 +27,7 @@ import { claveIdempotencia, crearTicketSistemaSchema, paramsNumero } from './fli
 import { errorSinDatos } from './flito-tickets.http.js';
 import { estadoPublico } from './flito-tickets.publico.js';
 import { autenticarSistema, exigirAlcance } from './flito-tickets.sistemas.auth.js';
-import { consultarTicket, crearDesdeSistema, propioDe } from './flito-tickets.sistemas.service.js';
+import { consultarTicket, crearDesdeSistema, ticketPropio } from './flito-tickets.sistemas.service.js';
 
 export const RUTA_TICKETS_SISTEMAS = '/api/integracion/tickets/v1';
 
@@ -97,7 +97,7 @@ router.post(
   limitePorSistema('adjuntos', () => 30),
   ruta(async (req, res) => {
     const { sistemaId, credencialId } = req.sistemaTickets!;
-    const ticket = await ticketParaAdjuntar(propioDe(req.sistemaTickets!, numeroDe(req)));
+    const ticket = await ticketPropio(req.sistemaTickets!, numeroDe(req));
     const adjunto = await conArchivo(req, res, `sistema:${sistemaId}`, (archivo) =>
       guardarAdjunto(ticket, archivo, { origen: 'api', actor: { tipo: 'sistema', credencialId } }));
     res.status(adjunto.repetido ? 200 : 201).json(adjunto satisfies TicketAdjuntoCreadoDto);

@@ -45,9 +45,9 @@ function responderError(e: unknown, res: Response, next: NextFunction): void {
 }
 
 /** El manejador async, con sus errores traducidos. */
-export const ruta = (manejar: (req: Request, res: Response) => Promise<unknown>): RequestHandler => async (req, res, next) => {
+export const ruta = (manejar: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): RequestHandler => async (req, res, next) => {
   try {
-    await manejar(req, res);
+    await manejar(req, res, next);
   } catch (e) {
     if (res.headersSent) next(errorSinDatos(e));
     else responderError(e, res, next);

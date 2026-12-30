@@ -1,6 +1,8 @@
 // Épica #15202 (§6.1, §6.4) — «Pedir soporte» sobre `createApp()`, y emisión de credenciales, con la base en memoria. Quién es, de qué
 // compañía y de quién es cada solicitud lo decide el WHERE que evalúa la base simulada: quitarlo cambia el resultado.
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
@@ -44,6 +46,7 @@ async function persona(tipoEnlace = 'ninguno', cambios: object = {}, funciones: 
   const con = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
   return {
     id,
+    token,
     pedir: (c: object = cuerpo()) => con(request(app).post('/api/flito/tickets/solicitudes')).send(c),
     adjuntar: (ticket: string, archivo = pdf(1), ruta = '/solicitudes') =>
       con(request(app).post(`/api/flito/tickets${ruta}/${ticket}/adjuntos`)).attach('archivo', archivo, { filename: `${MARCA}.pdf`, contentType: 'application/pdf' }),
@@ -102,12 +105,43 @@ describe('«Pedir soporte»', () => {
     expect(await a.pedir(cuerpo({ titulo: 'Otra cosa' }))).toMatchObject({ status: 409, body: { codigo: 'clave_reutilizada' } });
     expect(h.audit).toHaveBeenCalledTimes(2);
   });
-  it('cinco por hora y persona: la sexta es 429; un 400 no gasta cupo y otra persona sigue', async () => {
+  it('cinco por hora y persona: la sexta es 429 y otra persona sigue', async () => {
     const yo = await persona();
-    expect((await yo.pedir({})).status).toBe(400);
     for (let i = 0; i < 5; i++) expect((await yo.pedir(cuerpo({ claveIdempotencia: `clave-000${i}` }))).status).toBe(201);
     expect(await yo.pedir(cuerpo({ claveIdempotencia: 'clave-0006' }))).toMatchObject({ status: 429, body: { codigo: 'limite_superado' } });
     expect((await (await persona()).pedir()).status).toBe(201);
+  });
+  it('cortar antes de la respuesta también gasta cupo: seis solicitudes cortadas dejan cinco tickets', async () => {
+    const yo = await persona();
+    // La respuesta espera a la auditoría, que va después de crear: el corte llega siempre con el ticket creado y sin responder.
+    let responder!: () => void;
+    h.audit.mockReturnValue(new Promise<void>((r) => { responder = r; }));
+    const servidor = app.listen(0, '127.0.0.1');
+    await new Promise((r) => { servidor.once('listening', r); });
+    const estados: (number | 'cortada')[] = [];
+    try {
+      for (let i = 1; i <= 6; i++) {
+        const cerrada = new Promise((r) => { servidor.once('connection', (s) => { s.once('close', r); }); });
+        const cliente = http.request({ port: (servidor.address() as AddressInfo).port, host: '127.0.0.1', method: 'POST', path: '/api/flito/tickets/solicitudes',
+          agent: false, headers: { Authorization: `Bearer ${yo.token}`, 'Content-Type': 'application/json' } });
+        cliente.on('error', () => undefined);
+        const estado = new Promise<number>((r) => { cliente.on('response', (res) => { res.resume(); r(res.statusCode!); }); });
+        cliente.end(JSON.stringify(cuerpo({ claveIdempotencia: `clave-000${i}` })));
+        const creada = vi.waitFor(() => { expect(h.audit).toHaveBeenCalledTimes(i); return 'cortada' as const; });
+        estados.push(await Promise.race([estado, creada]));
+        creada.catch(() => undefined);
+        cliente.destroy();
+        await cerrada;
+        await new Promise(setImmediate);
+      }
+    } finally { responder(); servidor.closeAllConnections(); servidor.close(); }
+    expect(estados).toEqual(['cortada', 'cortada', 'cortada', 'cortada', 'cortada', 429]);
+    expect(tickets()).toHaveLength(5);
+  });
+  it('un cuerpo inválido no gasta cupo', async () => {
+    const yo = await persona();
+    for (let i = 0; i < 8; i++) expect((await yo.pedir({ titulo: 'x' })).status).toBe(400);
+    expect((await yo.pedir()).status).toBe(201);
   });
   it('nadie adjunta a la solicitud de otro, ni a un ticket que creó en la consola: el mismo 404 que uno inexistente', async () => {
     const [yo, otra] = [await persona(), await persona()];

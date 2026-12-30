@@ -77,19 +77,24 @@ function comoErrorDeArchivo(e: unknown): Error {
   return new TicketArchivoError(400, 'archivo_no_valido', `Envíe un solo archivo, en la parte «${TICKET_ADJUNTO_PARTE}».`);
 }
 
+const leerArchivo = (req: Request, res: Response) => new Promise<Express.Multer.File>((resolve, reject) => {
+  // Si la conexión se corta mientras sube, multer puede no avisar nunca.
+  const cortada = () => { reject(comoErrorDeArchivo(undefined)); };
+  res.once('close', cortada);
+  subida(req, res, (e?: unknown) => {
+    res.off('close', cortada);
+    if (!e && req.file) resolve(req.file); else reject(comoErrorDeArchivo(e));
+  });
+});
+
 /** Lee el archivo y lo entrega a `guardar`, todo con el cupo de `quien` tomado (RN-TCK-31). */
 export async function conArchivo<T>(req: Request, res: Response, quien: string, guardar: (f: Express.Multer.File) => Promise<T>): Promise<T> {
+  // Se cortó antes de llegar aquí: 'close' ya pasó y nada devolvería el cupo.
+  if (req.destroyed || res.destroyed) throw comoErrorDeArchivo(undefined);
   const soltar = tomarCupo(quien);
   if (!soltar) throw new TicketSubidasError();
-  let leyendo = true;
-  // Si la conexión se corta mientras sube, multer puede no avisar nunca.
-  res.once('close', () => { if (leyendo) soltar(); });
   try {
-    const archivo = await new Promise<Express.Multer.File>((resolve, reject) => {
-      subida(req, res, (e?: unknown) => (!e && req.file ? resolve(req.file) : reject(comoErrorDeArchivo(e))));
-    });
-    leyendo = false;
-    return await guardar(archivo);
+    return await guardar(await leerArchivo(req, res));
   } finally {
     soltar();
   }
@@ -108,6 +113,9 @@ export async function ticketParaAdjuntar(cual: SQL): Promise<TicketParaAdjuntar>
   if (t.estado === 'resuelto') throw new TicketConflictoError('ticket_resuelto', RESUELTO);
   return { id: t.id, numero: t.numero };
 }
+
+/** El de la consola: cualquiera. Quien la usa ya tiene la función. */
+export const ticketDeConsola = (id: string): Promise<TicketParaAdjuntar> => ticketParaAdjuntar(eq(flitoTickets.id, id));
 
 async function comprobarArchivo(f: Express.Multer.File): Promise<TicketAdjuntoMime> {
   const real = f.buffer.length ? await detectMime(f.buffer) : undefined;
