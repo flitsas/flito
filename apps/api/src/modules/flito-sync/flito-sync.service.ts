@@ -43,7 +43,7 @@
 //     el descartado del mismo trámite). La anomalía queda en `audit_logs`.
 //   - `resolverSoat` escribe `tramite_origen_id` al dar de alta: el originador que decide D3a.
 
-import { eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   auditLogs, flitoCompradores, flitoImpuestos, flitoSoat, flitoTramiteHistorial, flitoTramites, systemKv, vehicles,
@@ -241,7 +241,10 @@ async function sincronizarUno(tx: Tx, tf: TramiteFlit, r: ResultadoSync): Promis
   // SOAT/impuestos requieren compañía y organismo emparejados y un estado que habilita soportes (solo Asignado:
   // `habilitaSoportes`, Bug #15126); nunca para un retenido ni para una compañía inactiva (HU #13946, RN-RET-1/3).
   if (habilitaSoportes(tf.estadoFlit) && compania && organismo && !retenido && !companiaInactiva) {
-    await arrancarSoatEImpuesto(tx, tf, { tramiteId, soatId, vehiculoId, compania, organismoCodigo: organismo.codigo }, r);
+    await arrancarSoatEImpuesto(
+      tx, tf, { tramiteId, soatId, vehiculoId, compania, organismoCodigo: organismo.codigo }, r,
+      { soat: Boolean(tf.vin), impuesto: true },
+    );
   }
 
   // Logística: los trámites aprobados son la fuente de la consola (se listan directo desde
@@ -355,7 +358,44 @@ export const COLUMNAS_VEHICULO_FLIT = {
 };
 
 /**
- * Alta o actualización del vehículo del trámite, por VIN.
+ * VIN del ítem para `vehicles.vin`: vacío/blanco → `null`. Nunca `''` (unique nullable: varios NULL
+ * sí, varios `''` no). Bug #15288.
+ */
+function vinDeFlit(v: string | null | undefined): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return t === '' ? null : t;
+}
+
+type FilaVehiculoSync = { id: number; vin: string | null };
+
+async function vehiculoPorVin(tx: Tx, vin: string): Promise<FilaVehiculoSync | undefined> {
+  const [row] = await tx.select({ id: vehicles.id, vin: vehicles.vin }).from(vehicles)
+    .where(eq(vehicles.vin, vin)).limit(1);
+  return row;
+}
+
+/**
+ * Lookup por placa (Bug #15288): preferir fila con `vin IS NULL` y `id` asc. Si la hallada ya tiene
+ * otro VIN y el ítem trae VIN distinto, no reutilizar (placa reciclada → INSERT). No buscar por
+ * `eq(vin, null)` como llave de identidad.
+ */
+async function vehiculoPorPlaca(tx: Tx, placa: string, vinIncoming: string | null): Promise<FilaVehiculoSync | undefined> {
+  const [sinVin] = await tx.select({ id: vehicles.id, vin: vehicles.vin }).from(vehicles)
+    .where(and(eq(vehicles.plate, placa), isNull(vehicles.vin)))
+    .orderBy(asc(vehicles.id)).limit(1);
+  if (sinVin) return sinVin;
+  const [otra] = await tx.select({ id: vehicles.id, vin: vehicles.vin }).from(vehicles)
+    .where(eq(vehicles.plate, placa))
+    .orderBy(asc(vehicles.id)).limit(1);
+  if (!otra) return undefined;
+  if (vinIncoming && otra.vin && otra.vin !== vinIncoming) return undefined;
+  return otra;
+}
+
+/**
+ * Alta o actualización del vehículo del trámite. Resolución (Bug #15288): VIN → placa (preferir
+ * `vin IS NULL`, `id` asc) → INSERT con `vin` NULL si falta (también sin placa). Nunca `vin = ''`.
  *
  * **Es el único punto del sync que corre para TODOS los trámites en TODAS las corridas**: se llama
  * desde `sincronizarUno` sin guarda previa, antes de que el estado, la compañía y el organismo
@@ -367,7 +407,7 @@ export const COLUMNAS_VEHICULO_FLIT = {
  *
  * Las dos ramas escriben con reglas DISTINTAS y a propósito: el UPDATE delega en
  * `setVehiculoDesdeFlit` (tres estados, Épica #14713: valor sobrescribe, vacío explícito limpia, ausente
- * conserva; placa y titular solo con valor), y el INSERT asigna todo tal cual, porque en una fila nueva no
+ * conserva; placa y titular solo con valor; VIN solo en fusión null→valor), y el INSERT asigna todo tal cual, porque en una fila nueva no
  * hay nada previo que preservar y `null` es la forma correcta de decir «FLIT no lo trajo».
  *
  * Antes de la Épica #14713 un vacío no borraba nunca, y un dato que FLIT corregía a vacío se quedaba
@@ -375,9 +415,9 @@ export const COLUMNAS_VEHICULO_FLIT = {
  * reporte limpia la columna; una que no viene (o trae un dato inválido o que no cabe) la conserva. Sigue
  * sin quedar historial de `vehicles` (`registrarDiferencias` es de `flito_tramites`).
  *
- * `soloAlta` (Bug #13585): lo pasan FLIT 1 y FLIT 2 cuando el trámite está ANULADO. Con el VIN ya
- * existente devuelve su id SIN UPDATE: el vehículo es del trámite vigente que comparte VIN, no del
- * anulado. Sin vehículo previo, el alta se hace igual, porque el trámite necesita su `vehiculo_id`.
+ * `soloAlta` (Bug #13585): lo pasan FLIT 1 y FLIT 2 cuando el trámite está ANULADO. Misma resolución;
+ * si existe, devuelve su id SIN UPDATE: el vehículo es del trámite vigente, no del anulado. Sin
+ * vehículo previo, el alta se hace igual, porque el trámite necesita su `vehiculo_id`.
  *
  * `soloSiCambia` (HU #13629, solo FLIT 1): tras `soloAlta` (que va primero y no lee más), se leen las
  * columnas que escribe `setVehiculoDesdeFlit` y se actualizan SOLO las que difieren; sin diferencias, no
@@ -386,11 +426,16 @@ export const COLUMNAS_VEHICULO_FLIT = {
 export async function upsertVehiculo(
   tx: Tx, tf: VehiculoFlit, companiaId: number | null, opciones: { soloAlta?: boolean; soloSiCambia?: boolean } = {},
 ): Promise<number> {
-  const [existente] = await tx.select({ id: vehicles.id }).from(vehicles).where(eq(vehicles.vin, tf.vin)).limit(1);
+  const vin = vinDeFlit(tf.vin);
+  let existente: FilaVehiculoSync | undefined;
+  if (vin) existente = await vehiculoPorVin(tx, vin);
+  if (!existente && tf.placa) existente = await vehiculoPorPlaca(tx, tf.placa, vin);
   const titular = titularDe(tf);
   if (existente) {
     if (opciones.soloAlta) return existente.id;
     const set = setVehiculoDesdeFlit(tf);
+    // Fusión: SET vin solo si la fila hallada por placa tiene vin NULL. Un VIN incoming null no limpia.
+    if (vin && existente.vin === null) set.vin = vin;
     if (opciones.soloSiCambia) {
       const [guardado] = await tx.select(COLUMNAS_VEHICULO_FLIT).from(vehicles).where(eq(vehicles.id, existente.id)).limit(1);
       const parche = guardado ? parcheVehiculo(guardado, set) : set;
@@ -404,7 +449,7 @@ export async function upsertVehiculo(
   }
   const [creado] = await tx.insert(vehicles)
     .values({
-      vin: tf.vin, plate: tf.placa, brand: tf.marca ?? null, model: tf.linea ?? null, clientId: companiaId,
+      vin, plate: tf.placa, brand: tf.marca ?? null, model: tf.linea ?? null, clientId: companiaId,
       ownerName: titular.nombre, ownerDocument: titular.documento,
       // En el alta sí van tal cual: no hay nada previo que preservar, y `null` es la forma
       // correcta de decir «FLIT no lo trajo» en una fila nueva (ausente o vacío, da igual).
@@ -593,7 +638,7 @@ export async function arrancarSoatEImpuesto(
   tx: Tx, tf: TramiteArranque, d: DestinoArranque, r: ContadoresArranque,
   conceptos: ConceptosArranque = AMBOS_CONCEPTOS,
 ): Promise<void> {
-  if (conceptos.soat) await resolverSoat(tx, tf, d.tramiteId, d.soatId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+  if (conceptos.soat && tf.vin) await resolverSoat(tx, tf, d.tramiteId, d.soatId, d.vehiculoId, d.compania, d.organismoCodigo, r);
   if (conceptos.impuesto) await resolverImpuesto(tx, tf, d.tramiteId, d.vehiculoId, d.compania, d.organismoCodigo, r);
 }
 
@@ -620,12 +665,14 @@ async function resolverSoat(
   tx: Tx, tf: TramiteArranque, tramiteId: string, soatIdActual: string | null,
   vehiculoId: number, compania: CompaniaRow, organismoCodigo: string, r: ContadoresArranque,
 ): Promise<void> {
+  const vin = tf.vin;
+  if (!vin) return; // flito_soat.vin NOT NULL; no nacer con `''` (Bug #15288).
   await candadoArranqueCompartido(tx); // Épica #14713
   if (compania.soatAutogestionable) return;
 
   // ADR-0031: el SOAT ACTUAL del VIN (abierto primero; si no, el último). Un `pagado` vencido se
   // vincula igual que antes: la renovación no nace por el sync.
-  const existente = await soatActualDelVin(tx, tf.vin);
+  const existente = await soatActualDelVin(tx, vin);
   if (existente) {
     if (soatIdActual !== existente.id) {
       await tx.update(flitoTramites).set({ soatId: existente.id, updatedAt: new Date() }).where(eq(flitoTramites.id, tramiteId));
@@ -642,7 +689,7 @@ async function resolverSoat(
   // que es cuando alguien mira la carga de cada uno. Una pre-asignación que nadie revisaba solo
   // servía para que el envío pareciera decidido cuando no lo estaba.
   const [soat] = await tx.insert(flitoSoat).values({
-    vin: tf.vin, vehiculoId, estado: EstadoSoat.PENDIENTE, companiaId: compania.id,
+    vin, vehiculoId, estado: EstadoSoat.PENDIENTE, companiaId: compania.id,
     organismoCodigo, proveedorSoatId: null, proveedorSobrescrito: false,
     tramiteOrigenId: tramiteId, // Épica #14707: el originador que decide D3a.
   }).returning();

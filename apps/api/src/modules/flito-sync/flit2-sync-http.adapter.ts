@@ -149,8 +149,10 @@ export function modeloAnoFlit2(v: unknown): number | null | undefined {
 }
 
 function aVehiculo(v: z.infer<typeof itemSchema>['vehiculo'], idFlit2: string): VehiculoFlit2 | null {
-  const vin = acotado(v?.vin, MAX_VEHICULO.vin, idFlit2, 'vin');
-  if (!v || !vin) return null;
+  if (!v) return null;
+  // Bug #15288: VIN vacío, blanco o >17 → `vin: null`; el bloque se conserva. El alta stub (sin bloque)
+  // la hace `aplicarItem`, no el adaptador. `acotado` ya avisa longitud sin loguear el valor.
+  const vin = acotado(v.vin, MAX_VEHICULO.vin, idFlit2, 'vin') ?? null;
   // Épica #14713 (decisión 8): tres estados por campo — ausente → `undefined` (conserva), vacío → `null`
   // (limpia), valor → se escribe. La placa no: `null` = no vino y NO borra la conocida (RN-04).
   const motor = campoFlit(v.numeroMotor);

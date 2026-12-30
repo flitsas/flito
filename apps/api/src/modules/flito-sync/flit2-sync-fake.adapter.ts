@@ -49,13 +49,14 @@ function itemFicticio(n: number, estado: string, familia: string): Record<string
   };
 }
 
-/** Dos páginas por defecto: un caso por desenlace (nuevo, tombstone, sin vehículo, revocado, familias). */
+/** Dos páginas por defecto: un caso por desenlace (nuevo, tombstone, bloque vehículo ausente, revocado, familias). */
 function paginasPorDefecto(): PaginaFake[] {
-  const sinVehiculo = { ...itemFicticio(3, 'preasignacion', 'MATRICULAS'), vehiculo: null };
+  // Bug #15288: `vehiculo: null` ya no es skip; `aplicarItem` crea stub. El ítem sigue en el feed.
+  const sinBloqueVehiculo = { ...itemFicticio(3, 'preasignacion', 'MATRICULAS'), vehiculo: null };
   return [
     {
       desde: null, nextCursor: 'fake-c1', hasMore: true,
-      items: [itemFicticio(1, 'asignado', 'MATRICULAS'), itemFicticio(2, 'entregado', 'TRASPASO'), sinVehiculo],
+      items: [itemFicticio(1, 'asignado', 'MATRICULAS'), itemFicticio(2, 'entregado', 'TRASPASO'), sinBloqueVehiculo],
     },
     {
       desde: 'fake-c1', nextCursor: 'fake-c2', hasMore: false,
