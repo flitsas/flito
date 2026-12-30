@@ -670,40 +670,111 @@ describe('AC4 · radicado que ya existe', () => {
   });
 });
 
-// ── AC5 ─────────────────────────────────────────────────────────────────────────────────────────
-describe('AC5 · trámite sin vehículo', () => {
+// ── AC5 (Bug #15288) · trámite sin VIN se persiste; VIN no es compuerta ─────────────────────────
+describe('AC5 · trámite sin VIN (Bug #15288)', () => {
+  const bloqueSinVin = (vin: unknown) => ({ vehiculo: { ...crudo().vehiculo as Fila, vin } });
+
   it.each([
     ['vehiculo null', { vehiculo: null }],
-    ['vin null', { vehiculo: { ...crudo().vehiculo as Fila, vin: null } }],
-    ['vin vacío', { vehiculo: { ...crudo().vehiculo as Fila, vin: '' } }],
-  ])('TC-26/TC-27 (%s): trámite existente conserva su vehículo; estado y versión sí se actualizan', async (_n, over) => {
+    ['vin null', bloqueSinVin(null)],
+    ['vin vacío', bloqueSinVin('')],
+    ['vin >17', bloqueSinVin('9FKTEST00000000000001')],
+  ])('TC-26/TC-27 (%s): trámite existente conserva vehiculo_id y placa conocida', async (_n, over) => {
     sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0' });
     const previo = sembrarFlit2();
-    const vehiculosAntes = structuredClone(filas(S.vehicles));
     await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo({ syncVersion: 11, estado: 'aprobado', ...over })], 'c1')]).port);
     expect(tramite(U1)).toMatchObject({ vehiculoId: previo.vehiculoId, syncVersion: 11, flitEstado: 'Aprobado', plateComplete: 'ZZZ001' });
-    expect(filas(S.vehicles)).toEqual(vehiculosAntes);
+    const ligado = filas(S.vehicles).find((v) => v.id === previo.vehiculoId);
+    expect(ligado?.vin).toBe('9FKTEST0000000001');
+    expect(ligado?.plate).toBe('ZZZ001');
   });
 
   it.each([
-    ['TC-28 vehiculo null', { vehiculo: null }],
-    ['TC-29 vin null', { vehiculo: { ...crudo().vehiculo as Fila, vin: null } }],
-    ['TC-29 vin vacío', { vehiculo: { ...crudo().vehiculo as Fila, vin: '' } }],
-  ])('%s: trámite nuevo no se guarda, sinVehiculo=1 y el cursor avanza', async (_n, over) => {
+    ['vin null', bloqueSinVin(null)],
+    ['vin vacío', bloqueSinVin('')],
+    ['vin >17', bloqueSinVin('9FKTEST00000000000001')],
+  ])('%s: trámite nuevo se guarda, vehicles.vin NULL, cursor avanza, nuevos=1, sinVehiculo=0', async (_n, over) => {
     sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0' });
     const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo(over)], 'c1')]).port);
-    expect(tramites()).toHaveLength(0);
-    expect(filas(S.vehicles)).toHaveLength(0);
-    expect(r.sinVehiculo).toBe(1);
+    expect(tramites()).toHaveLength(1);
+    expect(tramite(U1)).toBeDefined();
+    expect(filas(S.vehicles)).toHaveLength(1);
+    expect(filas(S.vehicles)[0].vin).toBeNull();
+    expect(r).toMatchObject({ nuevos: 1, sinVehiculo: 0 });
     expect(lectura().cursor).toBe('c1');
   });
 
-  it('TC-30: tras un «sin vehículo», la versión siguiente con vehículo se inserta', async () => {
+  it('vehiculo null: trámite nuevo + stub vehicles (vin y plate NULL); no skip', async () => {
+    sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0' });
+    const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo({ vehiculo: null })], 'c1')]).port);
+    expect(tramites()).toHaveLength(1);
+    expect(filas(S.vehicles)).toHaveLength(1);
+    expect(filas(S.vehicles)[0]).toMatchObject({ vin: null, plate: null });
+    expect(tramite(U1)?.vehiculoId).toBe(filas(S.vehicles)[0].id);
+    expect(r).toMatchObject({ nuevos: 1, sinVehiculo: 0 });
+    expect(lectura().cursor).toBe('c1');
+  });
+
+  it('TC-30: tras persistir sin bloque, la versión siguiente con vehículo se aplica (no skip)', async () => {
     sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0' });
     await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo({ vehiculo: null })], 'c1')]).port);
+    expect(tramites()).toHaveLength(1);
     const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo({ syncVersion: 11 })], 'c2')]).port);
-    expect(r.nuevos).toBe(1);
+    expect(r.nuevos).toBe(0);
+    expect(r.sinVehiculo).toBe(0);
+    expect(r.leidos).toBe(1);
     expect(tramite(U1)).toMatchObject({ syncVersion: 11 });
+  });
+
+  it.each([
+    ['anulado', 'anulado', 'Anulado'],
+    ['borrador', null, 'Borrador'],
+  ])('%s sin VIN se persiste', async (estado, estadoFlito, flitEstado) => {
+    sembrarLectura({ sinceArranque: ARRANQUE });
+    const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo({ estado, ...bloqueSinVin(null) })], 'c1')]).port);
+    expect(tramites()).toHaveLength(1);
+    expect(tramite(U1)).toMatchObject({ estado: estadoFlito, flitEstado });
+    expect(r).toMatchObject({ nuevos: 1, sinVehiculo: 0 });
+  });
+
+  it('dos trámites sin VIN y sin placa → dos vehicles, no colapso de vacío', async () => {
+    sembrarLectura({ sinceArranque: ARRANQUE });
+    const sinLlave = { ...crudo().vehiculo as Fila, vin: null, placa: null };
+    const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([
+      crudo({ vehiculo: sinLlave }),
+      crudo({ id: U2, radicado: 'FT1-0000002', vehiculo: sinLlave }),
+    ], 'c1')]).port);
+    expect(tramites()).toHaveLength(2);
+    expect(filas(S.vehicles)).toHaveLength(2);
+    expect(filas(S.vehicles).every((v) => v.vin == null)).toBe(true);
+    expect(new Set(tramites().map((t) => t.vehiculoId)).size).toBe(2);
+    expect(r.sinVehiculo).toBe(0);
+  });
+
+  it('dos trámites misma placa, sin VIN → un vehicles', async () => {
+    sembrarLectura({ sinceArranque: ARRANQUE });
+    const mismaPlaca = { ...crudo().vehiculo as Fila, vin: null, placa: 'ZZZ001' };
+    await leerIncremental({ ahora: reloj() }, puerto([pagina([
+      crudo({ vehiculo: mismaPlaca }),
+      crudo({ id: U2, radicado: 'FT1-0000002', vehiculo: mismaPlaca }),
+    ], 'c1')]).port);
+    expect(tramites()).toHaveLength(2);
+    expect(filas(S.vehicles)).toHaveLength(1);
+    expect(filas(S.vehicles)[0].vin).toBeNull();
+    expect(tramites()[0].vehiculoId).toBe(tramites()[1].vehiculoId);
+  });
+
+  it('llega VIN después sobre la misma placa (vin IS NULL) → SET vin, no INSERT', async () => {
+    sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0' });
+    await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo(bloqueSinVin(null))], 'c1')]).port);
+    expect(filas(S.vehicles)).toHaveLength(1);
+    expect(filas(S.vehicles)[0].vin).toBeNull();
+    const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([
+      crudo({ id: U2, radicado: 'FT1-0000002', vehiculo: { ...crudo().vehiculo as Fila, placa: 'ZZZ001', vin: '9FKTEST0000000001' } }),
+    ], 'c2')]).port);
+    expect(filas(S.vehicles)).toHaveLength(1);
+    expect(filas(S.vehicles)[0].vin).toBe('9FKTEST0000000001');
+    expect(r.sinVehiculo).toBe(0);
   });
 
   it('una placa null no borra la placa conocida del vehículo', async () => {
@@ -869,7 +940,7 @@ describe('AC10 · sin datos personales de más, FLIT 1 intacto', () => {
         crudo({ id: '0192b7c4-5e6a-7d10-9f21-000000000005', radicado: 'FT1-0000005', vehiculo: null })], 'c2'),
     ]).port);
     expect(r).toMatchObject({
-      leidos: 6, nuevos: 1, actualizados: 0, sinCambios: 1, conflictos: 1, sinVehiculo: 1, eliminadosIgnorados: 1, invalidos: 1, paginas: 2,
+      leidos: 6, nuevos: 2, actualizados: 0, sinCambios: 1, conflictos: 1, sinVehiculo: 0, eliminadosIgnorados: 1, invalidos: 1, paginas: 2,
     });
     cuadra(r as unknown as Record<string, unknown>);
   });
@@ -1173,6 +1244,15 @@ describe('HU #13093 · compradores y arranque', () => {
     expect(filas(S.flitoSoat)).toEqual([expect.objectContaining({ vin: '9FKTEST0000000001' })]);
     expect(filas(S.flitoImpuestos)).toHaveLength(1);
     expect(tramite(U1)!.soatId).toBe(filas(S.flitoSoat)[0].id);
+  });
+
+  it('Bug #15288: asignado sin VIN arranca impuesto y no SOAT', async () => {
+    sembrarLectura({ sinceArranque: ARRANQUE });
+    await leer([asignado({ vehiculo: { ...crudo().vehiculo as Fila, vin: null } })]);
+    expect(tramites()).toHaveLength(1);
+    expect(filas(S.flitoSoat)).toEqual([]);
+    expect(filas(S.flitoImpuestos)).toHaveLength(1);
+    expect(tramite(U1)!.soatId).toBeNull();
   });
 
   it('AC5: asignado sin comprador espera sin fallar; la entrega que trae el comprador arranca', async () => {

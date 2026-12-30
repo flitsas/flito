@@ -2,8 +2,9 @@
 // pasar por un sync: al activar su compañía (`liberar-retenidos.ts`, HU #13946) o al vincularle la empresa
 // (`crearEmpresaDesdeTramite`, Bug #14414). Las condiciones viven aquí para que los dos flujos no se desalineen.
 //
-//   · Estado FLIT «Asignado», organismo emparejado, vehículo con VIN, no `retenido`, compañía no inactiva
+//   · Estado FLIT «Asignado», organismo emparejado, vehículo ligado, no `retenido`, compañía no inactiva
 //     (`companiaRetiene`, RN-RET-3). El estado es el que habilita soportes (`habilitaSoportes`: solo Asignado, Bug #15126).
+//     SOAT exige VIN no vacío; el impuesto arranca por `vehiculoId` (Bug #15288).
 //   · FLIT 2 exige además compradores no enmascarados (RN-19) y comprador principal guardado (RN-17).
 //   · Autogestión y bloqueos por VIN/vehículo los resuelve `arrancarSoatEImpuesto`.
 //
@@ -50,12 +51,12 @@ export async function arrancarTramiteGuardado(
     if (!principal) return; // RN-17: sin comprador principal, espera
   }
   const [vehiculo] = await tx.select({ vin: vehicles.vin }).from(vehicles).where(eq(vehicles.id, t.vehiculoId)).limit(1);
-  if (!vehiculo?.vin) return;
+  const vin = vehiculo?.vin ?? null;
   await arrancarSoatEImpuesto(
     tx,
-    { vin: vehiculo.vin, idFlit: t.idFlit, valorImpuestoLiquidado: t.valorImpuestoLiquidado === null ? null : Number(t.valorImpuestoLiquidado) },
+    { vin, idFlit: t.idFlit, valorImpuestoLiquidado: t.valorImpuestoLiquidado === null ? null : Number(t.valorImpuestoLiquidado) },
     { tramiteId: t.id, soatId: t.soatId, vehiculoId: t.vehiculoId, compania, organismoCodigo: t.organismoCodigo },
     r,
-    conceptos,
+    { soat: Boolean(vin) && conceptos.soat, impuesto: conceptos.impuesto },
   );
 }
