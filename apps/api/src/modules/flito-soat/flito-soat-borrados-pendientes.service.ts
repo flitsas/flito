@@ -13,8 +13,9 @@
 //         siguiente lo reintenta (como máximo una vez cada `MIN_ENTRE_INTENTOS_MS`).
 //
 // RN-BP2  Clave aún referenciada. Si la clave sigue nombrada por una fila viva (`flito_soportes.
-//         storage_key` o `flito_soat_incompletas.factura_storage_key`), el objeto NO se borra: el
-//         pendiente se cierra como `referenciada` y queda un `warn` en el log.
+//         storage_key`, `flito_soat_incompletas.factura_storage_key` o `flito_ticket_adjuntos.
+//         storage_key`), el objeto NO se borra: el pendiente se cierra como `referenciada` y queda un
+//         `warn` en el log.
 //
 // RN-BP3  Alerta. Un pendiente abierto con 72 h o más desde `creado_en` que vuelve a fallar deja
 //         `soat.storage.borrado_pendiente_persistente` en el log (error), como mucho una vez cada
