@@ -70,9 +70,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // 89 → 91 / 88 → 90 desde la Épica #14911 PR b: entran `flito_informes` y `flito_informes_modelos` en «FLITO».
     // 91 → 92 / 90 → 91 desde la Épica #15147 (ADR-0066): entra `flito_comprobantes_outlook` en «Finanzas».
     // 92 → 93 / 91 → 92 desde la Épica #15149 (ADR-0067): entra `flito_drives_secretarias` en «FLITO».
+    // 93 → 95 / 92 → 94 desde la Épica #15202 (ADR-0069): entran `flito_tickets` y `flito_tickets_config` en «FLITO».
     const entradas = PAGE_GROUPS.flatMap((g) => g.pages);
-    expect(entradas).toHaveLength(93);
-    expect(new Set(entradas).size).toBe(92);
+    expect(entradas).toHaveLength(95);
+    expect(new Set(entradas).size).toBe(94);
     const repetidos = entradas.filter((s, i) => entradas.indexOf(s) !== i);
     expect(repetidos).toEqual(['transito']);
   });
@@ -98,7 +99,7 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 72: los 93 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo`, `procesos_automaticos`, `flito_envios`, `flito_envios_config`, `flito_clientes_360`, `flito_informes`, `flito_informes_modelos`, `flito_comprobantes_outlook` y `flito_drives_secretarias` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 72: los 95 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo`, `procesos_automaticos`, `flito_envios`, `flito_envios_config`, `flito_clientes_360`, `flito_informes`, `flito_informes_modelos`, `flito_comprobantes_outlook` y `flito_drives_secretarias` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
     // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
@@ -113,9 +114,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // Épica #14911 PR b: +2 en PAGES (`flito_informes`, `flito_informes_modelos`), que nacen en el árbol (la 0354).
     // Épica #15147 (ADR-0066): +1 en PAGES (`flito_comprobantes_outlook`), que nace en el árbol (la 0379).
     // Épica #15149 (ADR-0067): +1 en PAGES (`flito_drives_secretarias`), que nace en el árbol (la 0385).
-    expect(Object.keys(PAGES)).toHaveLength(93);
+    // Épica #15202 (ADR-0069): +2 en PAGES (`flito_tickets*`), que nacen en el árbol (la 0398).
+    expect(Object.keys(PAGES)).toHaveLength(95);
     expect(paginas).toHaveLength(72);
-    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_envios' && s !== 'flito_envios_config' && s !== 'flito_clientes_360' && s !== 'flito_informes' && s !== 'flito_informes_modelos' && s !== 'flito_comprobantes_outlook' && s !== 'flito_drives_secretarias' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
+    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && !s.startsWith('flito_tickets') && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_envios' && s !== 'flito_envios_config' && s !== 'flito_clientes_360' && s !== 'flito_informes' && s !== 'flito_informes_modelos' && s !== 'flito_comprobantes_outlook' && s !== 'flito_drives_secretarias' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
   });
 });
@@ -325,6 +327,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // ADR-0044: `POST /placa/sugerencias` reutiliza `torre.placa.buscar`, la función de la ficha.
       // Épica #14590 (B2): `POST /operativa/inventario` y `/operativa/soportes` reutilizan `torre.tablero_operativo.ver`.
       // Épica #14590 (B5): Equipo = su pestaña (sin Excel) y la función de origen del detalle.
+      // Épica #15202 (ADR-0069, 0398): `tickets.consola.crear` tiene una sola ruta.
+      ['tickets.configuracion.administrar', 17], ['tickets.consola.ver', 6], ['tickets.gestion.operar', 6], ['tickets.gestion.resolver', 2],
       ['torre.equipo.ver', 2],
       // ADR-0047 (B1): el detalle exige en línea el dinero y la función de origen de la cifra (+1 a cada una).
       ['torre.metricas.consultar', 3], ['torre.metricas.dinero', 5], ['torre.placa.buscar', 2], ['torre.tablero_comercial.ver', 3],

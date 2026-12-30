@@ -19,6 +19,7 @@
 // operaciones fuera del enunciado original de la #12081.
 
 import { OPERACIONES_DECLARADAS_LEGADO } from './catalogo-operaciones.legado.js';
+import { OPERACIONES_DECLARADAS_TICKETS } from './catalogo-operaciones.tickets.js';
 
 export interface OperacionDeclarada {
   /** `<fichero> <MÉTODO> <ruta>` — la guarda real. */
@@ -898,7 +899,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
 ];
 
 // HU #13421 (ADR-0023): los módulos legacy reconducidos se declaran aparte (regla de 800 líneas).
-export const OPERACIONES_DECLARADAS: OperacionDeclarada[] = [...OPERACIONES_FLITO, ...OPERACIONES_DECLARADAS_LEGADO];
+export const OPERACIONES_DECLARADAS: OperacionDeclarada[] = [...OPERACIONES_FLITO, ...OPERACIONES_DECLARADAS_TICKETS, ...OPERACIONES_DECLARADAS_LEGADO];
 
 /**
  * Las CUATRO operaciones del canal Cliente que el Feature #12074 retiró (AC3).

@@ -123,6 +123,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0381_flito_outlook_config.sql', // Épica #15147 (ADR-0066): configuración global de Outlook en BD + la acción `accion.comprobantes_outlook.configurar`, solo a `admin`.
   '0385_permisos_drives_secretarias.sql', // Épica #15149 (ADR-0067): «Drives y secretarías» bajo Operaciones; solo `admin` + reconducción de quien procesaba Drive de derechos (parte a mano, fuera de las marcas)
   '0396_permiso_tramites_exportar.sql', // Bug #15272: «Exportar trámites a Excel», solo `admin` (molde de la 0375)
+  '0398_permisos_flito_tickets.sql', // Épica #15202 (ADR-0069): «Soporte» y su configuración bajo Operaciones; solo `admin`
 ] as const;
 
 /**
