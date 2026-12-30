@@ -54,6 +54,7 @@ import flitoTicketsRoutes from './modules/flito-tickets/flito-tickets.routes.js'
 import flitoTicketsSistemasRoutes, { RUTA_TICKETS_SISTEMAS } from './modules/flito-tickets/flito-tickets.sistemas.routes.js';
 import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
+import ticketsPublicRoutes from './modules/flito-tickets/flito-tickets.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
 import flitoProveedoresRoutes from './modules/flito-parametrizacion/flito-proveedores.routes.js';
@@ -454,6 +455,7 @@ export function createApp() {
   app.use('/api/tramite-portal', tramitePortalPublicRoutes); // Público — portal participantes (magic link)
   app.use('/api/public/drive', procesadorPublicRoutes); // Público — descarga archivos (hyperlinks Excel)
   app.use('/api/public/torre-cliente', torreClientePublicRoutes); // Público — torre del cliente sin login (Épica #14682, token en el body)
+  app.use('/api/public/tickets', ticketsPublicRoutes); // Público — enlace del asignado de un ticket (Épica #15202, token en el body)
   app.use('/api/drive', driveRoutes);
   app.use('/api/drive', procesadorRoutes);
   app.use('/api/laft/counterparties', laftCounterpartiesRoutes);

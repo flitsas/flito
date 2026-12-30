@@ -60,6 +60,8 @@ const PUBLICOS = [
   '/api/public/torre-cliente',
   // Épica #15202 (ADR-0069): API de tickets de los productos; autentica con credencial de sistema. Una sesión recibe 401 (abajo).
   '/api/integracion/tickets/v1',
+  // Épica #15202: el asignado sin acceso a la consola; la autenticación es el token del enlace (en el cuerpo o en `x-ticket-token`).
+  '/api/public/tickets',
 ];
 
 type Capa = {

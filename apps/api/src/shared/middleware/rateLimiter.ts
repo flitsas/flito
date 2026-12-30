@@ -1101,3 +1101,23 @@ export const derechosLoteLimiter = rateLimit({
   message: { error: 'Lanzó «Procesar todo» muchas veces seguidas. Espere unos minutos e intente de nuevo.' },
   store: makeStore('rl:derechos-lote:'),
 });
+
+/**
+ * Épica #15202 (§9.2): el enlace del asignado, por IP y por minuto. Cuentan todo pedido bien formado, sirva o no su token: aquí no hay
+ * sesión y el límite es también el freno a quien prueba tokens. Sin `skipFailedRequests`: cortar la conexión devolvería el cupo.
+ */
+const limiteEnlaceTicket = (que: string, max: number) => rateLimit({
+  windowMs: 60 * 1000,
+  max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica(`tickets-enlace-${que}:`),
+  handler: frenoConRastro(`tickets-enlace-${que}`),
+  message: { error: 'Demasiadas solicitudes. Espere un momento e intente de nuevo.', codigo: 'limite_superado' },
+  store: makeStore(`rl:tickets-enlace-${que}:`),
+});
+export const ticketsEnlaceConsultarLimiter = limiteEnlaceTicket('consultar', 30);
+export const ticketsEnlaceResponderLimiter = limiteEnlaceTicket('responder', 5);
+export const ticketsEnlaceAdjuntarLimiter = limiteEnlaceTicket('adjuntar', 5);
+export const ticketsEnlaceDescargarLimiter = limiteEnlaceTicket('descargar', 20);
+export const ticketsEnlaceRenovarLimiter = limiteEnlaceTicket('renovar', 5);
