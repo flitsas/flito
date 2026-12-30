@@ -1,17 +1,15 @@
 // Épica #15202 (ADR-0069) — tickets de soporte contra PostgreSQL de verdad: lo que protege la 0397 y los servicios sobre ella. Todo en
-// una transacción con ROLLBACK (`base-en-tx.ts`): cada caso aplica la 0397 dentro y la deshace. Se SALTA sin TEST_DATABASE_URL.
+// una transacción con ROLLBACK (`base-en-tx.ts`): cada caso aplica las migraciones dentro y las deshace. Se SALTA sin TEST_DATABASE_URL.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { Request, Response } from 'express';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import type postgres from 'postgres';
 import type { CrearTicketConsolaBody } from '@operaciones/shared-types';
 import { env } from '../../src/config/env.js';
-import * as schema from '../../src/db/schema.js';
 import type { SistemaAutenticado } from '../../src/modules/flito-tickets/flito-tickets.sistemas.auth.js';
-import { abrirBase, companiaDesechable, enTx, leerMigracion, URL_BASE } from '../helpers/base-en-tx.js';
+import { companiaDesechable, leerMigracion, URL_BASE } from '../helpers/base-en-tx.js';
+import { conMundoTickets, usuario, type Base, type MundoTickets, type Tx } from '../helpers/tickets-mundo.js';
 
-const actual: { db: ReturnType<typeof drizzle<typeof schema>> | null } = { db: null };
+const actual: Base = { db: null };
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/services/storage.js', async (o) => ({
   ...await o<object>(), uploadEntityDocument: vi.fn(async () => `flito-tickets/${randomUUID()}`), removeEntityDocument: vi.fn(async () => undefined),
@@ -38,44 +36,9 @@ const Adj = await import('../../src/modules/flito-tickets/flito-tickets.adjuntos
 const { autenticarSistema } = await import('../../src/modules/flito-tickets/flito-tickets.sistemas.auth.js');
 const { clavesReferenciadas } = await import('../../src/modules/flito-soat/flito-soat-borrados-pendientes.service.js');
 
-type Tx = postgres.TransactionSql;
-interface Mundo {
-  tx: Tx; ana: number; beto: number; flito: string; flit2: string;
-  alta: (cambios?: Partial<CrearTicketConsolaBody>) => CrearTicketConsolaBody;
-  crear: (cambios?: Partial<CrearTicketConsolaBody>) => ReturnType<typeof S.crearDesdeConsola>;
-}
-
-async function usuario(tx: Tx, nombre: string, correo: string | null = null): Promise<number> {
-  const [u] = await tx`INSERT INTO users (username, name, email, password_hash, role, active)
-    VALUES (${`t15202-${randomUUID().slice(0, 12)}`}, ${nombre}, ${correo}, 'x', 'admin', true) RETURNING id`;
-  return u!.id as number;
-}
-
-async function conMundo(fn: (m: Mundo) => Promise<void>) {
-  const sql = abrirBase();
-  try {
-    await enTx(sql, async (tx) => {
-      await tx.unsafe(leerMigracion('0397_flito_tickets_nucleo.sql'));
-      // `db.transaction` del servicio corre en un SAVEPOINT de la transacción del test.
-      const preparar = (t: Tx): Tx => Object.assign(t, {
-        options: sql.options, begin: (cb: (x: Tx) => unknown) => t.savepoint((sp) => cb(preparar(sp as Tx))),
-      }) as Tx;
-      actual.db = drizzle(preparar(tx) as unknown as postgres.Sql, { schema });
-      const ana = await usuario(tx, 'Ana Prueba');
-      const beto = await usuario(tx, 'Beto Prueba');
-      const sistema = async (codigo: string) => (await tx`SELECT id FROM flito_ticket_sistemas WHERE codigo = ${codigo}`)[0]!.id as string;
-      const flito = await sistema('flito');
-      const alta: Mundo['alta'] = (cambios) => ({
-        claveIdempotencia: randomUUID(), sistemaId: flito, titulo: 'No abre el SOAT', detalle: 'Sale un error al abrir la pantalla.',
-        reportante: { nombre: 'Persona Cliente', correo: 'persona@cliente.co' }, ...cambios,
-      });
-      await fn({ tx, ana, beto, flito, flit2: await sistema('flit-2'), alta, crear: (c) => S.crearDesdeConsola(alta(c), ana) });
-    });
-  } finally {
-    actual.db = null;
-    await sql.end();
-  }
-}
+type Mundo = MundoTickets & { crear: (cambios?: Partial<CrearTicketConsolaBody>) => ReturnType<typeof S.crearDesdeConsola> };
+const conMundo = (fn: (m: Mundo) => Promise<void>) =>
+  conMundoTickets(actual, (m) => fn({ ...m, crear: (c) => S.crearDesdeConsola(m.alta(c), m.ana) }));
 
 /** El error de PostgreSQL de `q`, en un SAVEPOINT para poder seguir. */
 async function falla(tx: Tx, q: string): Promise<{ code: string; message: string }> {

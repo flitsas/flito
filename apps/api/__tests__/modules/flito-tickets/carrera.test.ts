@@ -11,6 +11,7 @@ const tx = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), insert: vi.fn()
 vi.mock('../../../src/db/client.js', () => ({
   db: { ...tx, transaction: (cb: (t: typeof tx) => unknown) => cb(tx) }, getPoolStats: vi.fn(),
 }));
+vi.mock('../../../src/shared/permisos-efectivos.js', async (o) => ({ ...await o<object>(), usuariosConFuncion: async () => [] }));
 const { clasificarTicket, resolverTicket } = await import('../../../src/modules/flito-tickets/flito-tickets.gestion.js');
 const { crearDesdeConsola } = await import('../../../src/modules/flito-tickets/flito-tickets.service.js');
 const { registrarModulos, seguirFusion } = await import('../../../src/modules/flito-tickets/flito-tickets.modulos.js');

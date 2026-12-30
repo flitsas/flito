@@ -80,7 +80,10 @@ describe('bitácora', () => {
     // Solo ids, el número, huellas y nombres de error. Lo que no esté aquí no se registra sin pensarlo.
     const permitido = ['sistemaId, padreId', 'ticket: ticket.numero, err: nombreDeError(e)', 'claveHash, err: nombreDeError(e)',
       'ticket: f.numero, adjuntoId, err: nombreDeError(e)', 'credencialId: id', "ip: req.ip ?? null, requestId: req.headers['x-request-id']",
-      'err: errorSinDatos(e).message, requestId, sistemaId: req.sistemaTickets?.sistemaId'];
+      'err: errorSinDatos(e).message, requestId, sistemaId: req.sistemaTickets?.sistemaId',
+      'correoId: correo.id, plantilla: correo.plantilla, intento: correo.intentos, resultado: codigo, agotado',
+      'correoId: correo.id, err: errorSinDatos(e).message', 'host: HOST_ID', 'host: HOST_ID, parte, err: errorSinDatos(e).message',
+      'host: HOST_ID, sinConfigurar', 'host: HOST_ID, ...r', 'host: HOST_ID, cadaMs: LATIDO_TICKETS_MS'];
     const logs = readdirSync(MODULO).flatMap((f) => [...readFileSync(join(MODULO, f), 'utf8').matchAll(/\blog\.\w+\((?:\{ (.*?) \}, '[^'$]*'\))?/g)].map((m) => m[1]));
     expect(logs.length).toBeGreaterThan(0);
     for (const l of logs) expect(permitido).toContain(l);
@@ -88,10 +91,10 @@ describe('bitácora', () => {
   it('los textos del ticket se redactan si llegan a un log', () => {
     let salida = '';
     const destino = new Writable({ write(t, _c, listo) { salida += String(t); listo(); } });
-    const claves = { secreto: 'MARCA', correo: 'MARCA', detalle: 'MARCA', mensajePublico: 'MARCA', notaInterna: 'MARCA' };
-    pino({ redact: { paths: [...REDACT_PATHS], censor: '[REDACTED]' } }, destino).info({ ...claves, body: claves }, 'x');
+    const claves = { secreto: 'MARCA', correo: 'MARCA', detalle: 'MARCA', mensajePublico: 'MARCA', notaInterna: 'MARCA', token: 'MARCA', mensaje: 'MARCA' };
+    pino({ redact: { paths: [...REDACT_PATHS], censor: '[REDACTED]' } }, destino).info({ ...claves, body: claves, req: { headers: { 'x-ticket-token': 'MARCA' } } }, 'x');
     expect(salida).not.toContain('MARCA');
-    expect(salida.match(/\[REDACTED\]/g)).toHaveLength(10);
+    expect(salida.match(/\[REDACTED\]/g)).toHaveLength(15);
   });
 });
 

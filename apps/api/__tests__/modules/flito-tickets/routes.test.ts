@@ -34,7 +34,9 @@ vi.mock('../../../src/shared/pii-audit.js', async (o) => ({ ...await o<object>()
 const espiar = (...nombres: string[]) => Object.fromEntries(nombres.map((n) => [n, (...a: unknown[]) => h.servicio(n, ...a)]));
 const M = '../../../src/modules/flito-tickets/flito-tickets';
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.service.js', () => espiar('buscarTickets', 'crearDesdeConsola', 'leerBitacora', 'leerTicket', 'exigirCompania'));
-vi.mock('../../../src/modules/flito-tickets/flito-tickets.gestion.js', () => espiar('anotarTicket', 'asignarTicket', 'cambiarEstadoTicket', 'clasificarTicket', 'reabrirTicket', 'resolverTicket', 'responderTicket'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.gestion.js', () => espiar('anotarTicket', 'asignarTicket', 'cambiarEstadoTicket', 'clasificarTicket', 'reabrirTicket', 'reenviarEnlace', 'resolverTicket', 'responderTicket', 'revocarEnlace'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.correos.js', () => espiar('leerAjustesCorreo', 'editarAjustesCorreo'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.asignado.js', () => espiar('abrirEnlace'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.catalogos.js', () => espiar('leerOpciones', 'leerCatalogos', 'crearEnCatalogo', 'editarCatalogo', 'editarPrioridad', 'fijarReglaArea', 'listarReglasArea', 'quitarReglaArea'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.credenciales.js', () => espiar('listarSistemas', 'crearSistema', 'editarSistema', 'emitirCredencial', 'rotarCredencial', 'revocarCredencial'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.adjuntos.js', () => ({
@@ -84,6 +86,10 @@ const RUTAS: [string, string, object | undefined, string, number][] = [
   ['post', `/${ID}/respuestas`, { version: 1, mensajePublico: MARCA }, F.operar, 201],
   ['post', `/${ID}/resolver`, { version: 1, mensajePublico: MARCA, notaInterna: MARCA }, F.resolver, 200],
   ['post', `/${ID}/reabrir`, { version: 1, motivo: MARCA }, F.resolver, 200],
+  ['post', `/${ID}/enlace/reenviar`, undefined, F.operar, 202],
+  ['post', `/${ID}/enlace/revocar`, undefined, F.operar, 200],
+  ['get', '/correo', undefined, F.configurar, 200],
+  ['put', '/correo', { remitente: 'marca@privada.co' }, F.configurar, 200],
   ['get', '/catalogos', undefined, F.configurar, 200],
   ['post', '/catalogos/tipos', { nombre: 'Otro' }, F.configurar, 201],
   ['patch', `/catalogos/tipos/${ID}`, { activo: false }, F.configurar, 200],
