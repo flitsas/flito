@@ -16,7 +16,7 @@ INSERT INTO permisos_funciones (codigo, modulo, nombre_negocio, descripcion, tip
   ('pagina.flito_tickets', 'flito_soat_e_impuestos', 'FLITO — Soporte', 'Entrar a la pantalla «FLITO — Soporte».', 'pagina', 'menu.operaciones', '2', '170'),
   ('pagina.flito_tickets_config', 'flito_soat_e_impuestos', 'FLITO — Configuración de soporte', 'Entrar a la pantalla «FLITO — Configuración de soporte».', 'pagina', 'menu.operaciones', '2', '180'),
   ('accion.tickets.ver', 'flito_soat_e_impuestos', 'Ver los tickets de soporte', 'Consultar los tickets de todos los sistemas, con los datos de quien reportó y su historial.', 'accion', 'pagina.flito_tickets', '3', '10'),
-  ('accion.tickets.crear', 'flito_soat_e_impuestos', 'Crear tickets a nombre de otra persona', 'Registrar un ticket que alguien reportó por teléfono, correo o chat.', 'accion', 'pagina.flito_tickets', '3', '20'),
+  ('accion.tickets.crear', 'flito_soat_e_impuestos', 'Crear tickets a nombre de otra persona', 'Registrar un ticket que alguien reportó por teléfono, correo o chat. También permite ver los tickets de todos los sistemas, con los datos de quien reportó.', 'accion', 'pagina.flito_tickets', '3', '20'),
   ('accion.tickets.gestionar', 'flito_soat_e_impuestos', 'Gestionar los tickets de soporte', 'Tomar, asignar, clasificar, anotar, responder, resolver y reabrir tickets.', 'accion', 'pagina.flito_tickets', '3', '30'),
   ('accion.tickets_config.configurar', 'flito_soat_e_impuestos', 'Configurar los tickets de soporte', 'Administrar tipos, áreas, prioridades, módulos, reglas de área y las personas a las que se asignan tickets.', 'accion', 'pagina.flito_tickets_config', '3', '10')
 ON CONFLICT (codigo) DO UPDATE SET modulo = EXCLUDED.modulo, nombre_negocio = EXCLUDED.nombre_negocio,

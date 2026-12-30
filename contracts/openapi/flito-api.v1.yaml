@@ -80305,7 +80305,7 @@ paths:
       tags:
         - flito-tickets
       summary: POST /api/flito/tickets
-      description: "── Crear y consultar ──────────────────────────────────────────────────────────────────────────────────────────────── `CrearTicketConsolaBody` → 201 `TicketCreadoDto`; 200 si la clave ya se había usado con el mismo contenido. Fuente: apps/api/src/modules/flito-tickets/flito-tickets.routes.ts. Exige la función: tickets.consola.crear."
+      description: "── Crear y consultar ──────────────────────────────────────────────────────────────────────────────────────────────── `CrearTicketConsolaBody` → 201 `TicketCreadoDto`; 200 si la clave ya se había usado con el mismo contenido. Con `asignableId` exige también `tickets.gestion.operar`: asignar es «Gestionar» (§7). Fuente: apps/api/src/modules/flito-tickets/flito-tickets.routes.ts. Exige la función: tickets.consola.crear."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -80462,23 +80462,36 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  funcion:
-                    type: string
-                  motivo:
-                    type: string
-                    enum:
-                      - sin_funcion
-                      - sin_modulo
-                      - no_reconocida
-                      - no_resuelto
-                required:
-                  - error
-                  - funcion
-                  - motivo
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - funcion
+                      - motivo
         "404":
           description: No encontrado.
           content:

@@ -31,30 +31,47 @@ const delPadre = (sistemaId: string, padreId: string | null): SQL =>
   and(eq(flitoTicketModulos.sistemaId, sistemaId), padreId ? eq(flitoTicketModulos.padreId, padreId) : isNull(flitoTicketModulos.padreId))!;
 
 /**
+ * El módulo padre vigente, bloqueado hasta el final de la transacción: si se fusionó después de resolver su id, el destino. Sin
+ * esto, un submódulo nuevo quedaría bajo el alias. KEY SHARE es lo que ya toma la llave foránea al insertar: espera a una fusión
+ * del módulo (FOR UPDATE) y la hace esperar, pero no le impide redirigir un alias.
+ */
+async function bloquearPadre(tx: Tx, padreId: string): Promise<string> {
+  for (let id = padreId; ;) {
+    const [fila] = await tx.select({ fusionadoEnId: flitoTicketModulos.fusionadoEnId }).from(flitoTicketModulos)
+      .where(eq(flitoTicketModulos.id, id)).for('key share');
+    if (!fila?.fusionadoEnId) return id;
+    id = fila.fusionadoEnId;
+  }
+}
+
+/**
  * El id del módulo con ese nombre, siguiendo la fusión; lo registra «por revisar» si no existe. NULL si se alcanzó el tope.
  * Lo habitual es una lectura. El bloqueo de la fila del sistema solo ocurre al registrar uno nuevo, para que el tope sea
- * exacto, y es NO KEY: no frena a quien inserta tickets de ese sistema.
+ * exacto, y es NO KEY: no frena a quien inserta tickets de ese sistema. Orden de bloqueo: sistema → módulo padre → fila nueva. La
+ * fusión, crear y clasificar bloquean módulos y tickets, nunca el sistema.
  */
 async function registrar(sistemaId: string, padreId: string | null, nombre: string): Promise<string | null> {
   const clave = plegar(nombre);
-  const buscar = async () => (await db.select({ id: flitoTicketModulos.id, fusionadoEnId: flitoTicketModulos.fusionadoEnId })
-    .from(flitoTicketModulos).where(and(delPadre(sistemaId, padreId), eq(flitoTicketModulos.clave, clave))))[0];
+  const buscar = async (en: Tx | typeof db, padre: string | null) => {
+    const [fila] = await en.select({ id: flitoTicketModulos.id, fusionadoEnId: flitoTicketModulos.fusionadoEnId })
+      .from(flitoTicketModulos).where(and(delPadre(sistemaId, padre), eq(flitoTicketModulos.clave, clave)));
+    return fila ? fila.fusionadoEnId ?? fila.id : null;
+  };
 
-  let fila = await buscar();
-  if (!fila) {
-    await db.transaction(async (tx) => {
-      await tx.select({ id: flitoTicketSistemas.id }).from(flitoTicketSistemas).where(eq(flitoTicketSistemas.id, sistemaId)).for('no key update');
-      const [{ n }] = await tx.select({ n: count() }).from(flitoTicketModulos)
-        .where(and(delPadre(sistemaId, padreId), isNull(flitoTicketModulos.fusionadoEnId))) as [{ n: number }];
-      if (n >= (padreId ? TICKET_SUBMODULOS_POR_MODULO : TICKET_MODULOS_POR_SISTEMA)) {
-        log.warn({ sistemaId, padreId }, 'tope de módulos de tickets alcanzado: el ticket entra sin módulo registrado');
-        return;
-      }
-      await tx.insert(flitoTicketModulos).values({ sistemaId, padreId, nombre, clave }).onConflictDoNothing();
-    });
-    fila = await buscar();
-  }
-  return fila ? fila.fusionadoEnId ?? fila.id : null;
+  return await buscar(db, padreId) ?? db.transaction(async (tx) => {
+    await tx.select({ id: flitoTicketSistemas.id }).from(flitoTicketSistemas).where(eq(flitoTicketSistemas.id, sistemaId)).for('no key update');
+    const padre = padreId && await bloquearPadre(tx, padreId);
+    const ya = await buscar(tx, padre); // Pudo registrarlo otra petición, o ya estaba en el destino de la fusión.
+    if (ya) return ya;
+    const [{ n }] = await tx.select({ n: count() }).from(flitoTicketModulos)
+      .where(and(delPadre(sistemaId, padre), isNull(flitoTicketModulos.fusionadoEnId))) as [{ n: number }];
+    if (n >= (padre ? TICKET_SUBMODULOS_POR_MODULO : TICKET_MODULOS_POR_SISTEMA)) {
+      log.warn({ sistemaId, padreId }, 'tope de módulos de tickets alcanzado: el ticket entra sin módulo registrado');
+      return null;
+    }
+    await tx.insert(flitoTicketModulos).values({ sistemaId, padreId: padre, nombre, clave }).onConflictDoNothing();
+    return buscar(tx, padre);
+  });
 }
 
 export interface ModuloRegistrado {

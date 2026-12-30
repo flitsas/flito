@@ -12,7 +12,7 @@
 import { Router, type Request } from 'express';
 import { audit } from '../../shared/middleware/audit.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
-import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import configRoutes from './flito-tickets.config.routes.js';
 import { leerOpciones } from './flito-tickets.catalogos.js';
@@ -68,9 +68,17 @@ router.get('/asignables', exigirFuncion('tickets.gestion.operar'), ruta(async (r
 }));
 
 // ── Crear y consultar ────────────────────────────────────────────────────────────────────────────────────────────────
-/** `CrearTicketConsolaBody` → 201 `TicketCreadoDto`; 200 si la clave ya se había usado con el mismo contenido. */
+/** `CrearTicketConsolaBody` → 201 `TicketCreadoDto`; 200 si la clave ya se había usado con el mismo contenido.
+ *  Con `asignableId` exige también `tickets.gestion.operar`: asignar es «Gestionar» (§7). */
 router.post('/', exigirFuncion('tickets.consola.crear'), ruta(async (req, res) => {
-  const ticket = await crearDesdeConsola(validar(crearTicketSchema, req.body), usuarioDe(req));
+  const cuerpo = validar(crearTicketSchema, req.body);
+  if (cuerpo.asignableId !== undefined && !(await tieneFuncion(req, 'tickets.gestion.operar'))) {
+    res.status(403).json({
+      error: 'Para asignar el ticket al crearlo necesita el permiso de gestionar tickets.', funcion: 'tickets.gestion.operar', motivo: 'sin_funcion',
+    });
+    return;
+  }
+  const ticket = await crearDesdeConsola(cuerpo, usuarioDe(req));
   if (!ticket.repetido) {
     await audit(req, { action: 'create', resource: 'flito_ticket', resourceId: ticket.id, detail: `crear · ticket ${ticket.numero}` });
   }

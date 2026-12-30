@@ -1,7 +1,10 @@
 // Épica #15202 (ADR-0069) — `/api/flito/tickets` sobre `createApp()`: sesión y función de cada ruta, frontera de los usuarios con
 // enlace, validación, traducción de errores y rastro de lecturas. Los servicios se sustituyen: su lógica se prueba contra
 // PostgreSQL en `__tests__/db/flito-tickets.pg.test.ts`.
+import { inspect } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DrizzleQueryError } from 'drizzle-orm';
+import express from 'express';
 import request from 'supertest';
 import { soloEstas, registrarUsuarioDePrueba, testToken } from '../../helpers/auth.js';
 import { RUTAS_RECONDUCIDAS } from '../../fixtures/permisos-rutas-reconducidas.js';
@@ -13,6 +16,13 @@ vi.mock('../../../src/db/client.js', () => ({
 vi.mock('../../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
 }));
+/** Todo lo que recibe el logger de verdad (pino), antes de serializar ni redactar. */
+const log = vi.hoisted(() => ({ recibido: [] as unknown[][] }));
+vi.mock('../../../src/shared/logger.js', async (original) => {
+  const { default: pino } = await import('pino');
+  const logger = pino({ level: 'trace', hooks: { logMethod(args) { log.recibido.push(args); } } });
+  return { ...await original<object>(), logger, loggerFor: (component: string) => logger.child({ component }) };
+});
 const h = vi.hoisted(() => ({ audit: vi.fn(), pii: vi.fn(), servicio: vi.fn() }));
 vi.mock('../../../src/shared/middleware/audit.js', () => ({ audit: h.audit }));
 vi.mock('../../../src/shared/pii-audit.js', async (o) => ({ ...await o<object>(), logPiiAccess: h.pii }));
@@ -28,6 +38,8 @@ vi.mock('../../../src/modules/flito-tickets/flito-tickets.directorio.js', () => 
 
 const E = await import(`${M}.errors.js`) as typeof import('../../../src/modules/flito-tickets/flito-tickets.errors.js');
 const { createApp } = await import('../../../src/app.js');
+const { ruta } = await import(`${M}.http.js`) as typeof import('../../../src/modules/flito-tickets/flito-tickets.http.js');
+const { errorHandler } = await import('../../../src/shared/middleware/errorHandler.js');
 const app = createApp();
 
 const ID = '0b9f4f0e-6f0a-4a39-9d5c-6f2a8c1b7e11';
@@ -95,6 +107,7 @@ let todo: string;
 
 beforeEach(async () => {
   for (const f of Object.values(h)) f.mockReset();
+  log.recibido.length = 0;
   h.audit.mockResolvedValue(undefined);
   h.pii.mockResolvedValue(undefined);
   h.servicio.mockImplementation(async (nombre: string) => {
@@ -111,7 +124,7 @@ beforeEach(async () => {
 describe('guardas', () => {
   it('la lista de este fichero cubre todas las rutas declaradas', () => {
     const plantilla = (r: string) => r.split('?')[0]!.replace(/\/(100042|alta)$/, '/:p').replaceAll(ID, ':p');
-    const declaradas = RUTAS_RECONDUCIDAS.filter((r) => r.fichero.startsWith('flito-tickets/'))
+    const declaradas = RUTAS_RECONDUCIDAS.filter((r) => r.fichero.startsWith('flito-tickets/') && !r.condicion)
       .map((r) => `${r.metodo} ${r.ruta.replace(/:\w+/g, ':p')} ${r.codigo}`);
     expect(RUTAS.map(([m, r, , f]) => `${m.toUpperCase()} ${plantilla(r)} ${f}`).sort()).toEqual(declaradas.sort());
   });
@@ -131,6 +144,17 @@ describe('guardas', () => {
         expect((await llamar(con, m, r, c)).status, `con ${f}: ${m} ${r}`).toBe(ok);
       }
     }
+  });
+  it('crear con responsable exige además «Gestionar»: sin ella, 403 y no se crea nada', async () => {
+    const conResponsable = { ...ALTA, asignableId: OTRO };
+    const soloCrear = await tokenCon(9500, [F.crear]);
+    const r = await llamar(soloCrear, 'post', '/', conResponsable);
+    expect(r.status).toBe(403);
+    expect(r.body).toMatchObject({ error: expect.any(String), funcion: F.operar, motivo: 'sin_funcion' });
+    expect(h.servicio).not.toHaveBeenCalled();
+    expect(h.audit).not.toHaveBeenCalled();
+    expect((await llamar(soloCrear, 'post', '/', ALTA)).status).toBe(201);
+    expect((await llamar(await tokenCon(9501, [F.crear, F.operar]), 'post', '/', conResponsable)).status).toBe(201);
   });
   it.each(['compania', 'proveedor', 'organismos_transito', 'publico_companias'])(
     'centinela: un usuario con enlace «%s» no entra a ninguna, aunque tenga todas las funciones', async (enlace) => {
@@ -176,12 +200,51 @@ describe('entrada y errores', () => {
     expect(interno.status).toBe(500);
     expect(interno.text).not.toContain(MARCA);
   });
+  it('`resueltosDesde`: fuera de 2000–2099 es 400; PostgreSQL no llega a verla', async () => {
+    const con = async (resueltosDesde: string) => (await llamar(todo, 'post', '/buscar', { resueltosDesde })).status;
+    for (const f of ['0000-01-01T00:00:00Z', '1999-12-31T23:59:59Z', '2100-01-01T00:00:00Z', '9999-12-31T23:59:59-23:59', '2026-02-30T00:00:00Z', 'ayer']) {
+      expect(await con(f), f).toBe(400);
+    }
+    expect(h.servicio).not.toHaveBeenCalled();
+    for (const f of ['2000-01-01T00:00:00Z', '2026-12-30T08:00:00-05:00', '2099-12-31T23:59:59Z']) expect(await con(f), f).toBe(200);
+  });
   it('crear: 201 con auditoría; repetido, 200 sin ella', async () => {
     expect((await llamar(todo, 'post', '/', ALTA)).status).toBe(201);
     expect(h.audit).toHaveBeenCalledTimes(1);
     h.servicio.mockResolvedValue({ id: ID, numero: 100042, estado: 'nuevo', repetido: true, avisos: [] });
     expect((await llamar(todo, 'post', '/', ALTA)).status).toBe(200);
     expect(h.audit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('un error de la base no lleva datos personales al log', () => {
+  const deLaBase = () => new DrizzleQueryError(`insert into flito_tickets values ($1) -- ${MARCA}`, [MARCA, 'marca@privada.co'],
+    Object.assign(new Error(`detalle ${MARCA}`), { code: '22008', detail: MARCA }));
+  /** Mensaje, stack, `cause` y propiedades no enumerables. */
+  const enElLog = () => inspect(log.recibido, { depth: Infinity, showHidden: true });
+  const comprobar = () => {
+    expect(enElLog().match(/MARCA|marca@privada/g) ?? []).toEqual([]);
+    expect(enElLog()).toContain('DrizzleQueryError (22008)');
+  };
+
+  it('crear: 500 sin mensaje interno; al log llegan la clase y el SQLSTATE', async () => {
+    h.servicio.mockRejectedValue(deLaBase());
+    const r = await llamar(todo, 'post', '/', ALTA);
+    expect(r.status).toBe(500);
+    expect(r.text).not.toContain(MARCA);
+    comprobar();
+  });
+  it('también con la respuesta ya enviada', async () => {
+    const otra = express();
+    otra.get('/x', ruta(async (_req, res) => { res.json({ ok: true }); throw deLaBase(); }));
+    otra.use(errorHandler);
+    expect((await request(otra).get('/x')).status).toBe(200);
+    comprobar();
+  });
+  it('conserva el estado HTTP que ya trajera el error', async () => {
+    h.servicio.mockRejectedValue(Object.assign(new Error(MARCA), { status: 413 }));
+    expect((await llamar(todo, 'post', '/', ALTA)).status).toBe(413);
+    expect(enElLog()).not.toContain(MARCA);
   });
 });
 

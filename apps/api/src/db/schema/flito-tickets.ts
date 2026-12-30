@@ -277,7 +277,7 @@ export const flitoTicketEventos = pgTable('flito_ticket_eventos', {
   tipoChk: check('ck_flito_ticket_eventos_tipo', sql`${t.tipo} IN ('creado','estado','clasificacion','asignacion','nota_interna',
     'respuesta_publica','pregunta_cliente','resuelto','reabierto','adjunto')`),
   visibilidadChk: check('ck_flito_ticket_eventos_visibilidad', sql`${t.visibilidad} = 'interna' OR (${t.visibilidad} = 'publica'
-    AND ${t.tipo} IN ('creado','respuesta_publica','pregunta_cliente','resuelto','reabierto'))`),
+    AND ${t.tipo} IN ('creado','respuesta_publica','pregunta_cliente','resuelto'))`),
   actorChk: check('ck_flito_ticket_eventos_actor', sql`${t.actorTipo} IN ('usuario','asignable','sistema','cliente','flito')
     AND (${t.actorTipo} = 'usuario') = (${t.actorUsuarioId} IS NOT NULL)
     AND (${t.actorTipo} = 'asignable') = (${t.actorAsignableId} IS NOT NULL)

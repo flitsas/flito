@@ -10,6 +10,7 @@ export const GUARDAS_MEDIDAS_TICKETS: GuardaLeida[] = [
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/opciones/modulos", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/asignables", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/", condicion: "asignar", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/buscar", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/numero/:numero", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/:id", roles: [], heredada: false },

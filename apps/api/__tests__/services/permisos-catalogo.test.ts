@@ -328,7 +328,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // Épica #14590 (B2): `POST /operativa/inventario` y `/operativa/soportes` reutilizan `torre.tablero_operativo.ver`.
       // Épica #14590 (B5): Equipo = su pestaña (sin Excel) y la función de origen del detalle.
       // Épica #15202 (ADR-0069, 0398): `tickets.consola.crear` tiene una sola ruta.
-      ['tickets.configuracion.administrar', 17], ['tickets.consola.ver', 6], ['tickets.gestion.operar', 6], ['tickets.gestion.resolver', 2],
+      ['tickets.configuracion.administrar', 17], ['tickets.consola.ver', 6], ['tickets.gestion.operar', 7], ['tickets.gestion.resolver', 2],
       ['torre.equipo.ver', 2],
       // ADR-0047 (B1): el detalle exige en línea el dinero y la función de origen de la cifra (+1 a cada una).
       ['torre.metricas.consultar', 3], ['torre.metricas.dinero', 5], ['torre.placa.buscar', 2], ['torre.tablero_comercial.ver', 3],
@@ -434,6 +434,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [general]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [sinTramite]',
       'flito-soat/flito-soat.routes.ts POST /export [incluirPago]',
+      // Épica #15202: asignar al crear, en línea (`asignableId` en el cuerpo).
+      'flito-tickets/flito-tickets.routes.ts POST / [asignar]',
       // Épica #14590: el permiso de dinero de la Torre, en línea (explorador ×2, handlers comunes de los tableros ×2).
       // ADR-0047 (B1): el detalle, en línea: el dinero y la función de origen de la cifra.
       'flito-torre/flito-torre.detalle.routes.ts POST * [dinero_detalle]',

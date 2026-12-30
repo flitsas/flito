@@ -120,6 +120,8 @@ describe.skipIf(!URL_BASE)('0397 — lo que protege la base', () => {
     for (const t of ['nota_interna', 'asignacion', 'clasificacion', 'estado', 'adjunto']) {
       expect((await falla(tx, evento(t, { visibilidad: "'publica'" }))).message, t).toMatch(/visibilidad|con_texto/);
     }
+    // `reabierto` lleva un motivo escrito por el equipo: solo interno.
+    expect((await falla(tx, evento('reabierto', { visibilidad: "'publica'" }))).message).toContain('ck_flito_ticket_eventos_visibilidad');
     expect((await falla(tx, evento('clasificacion', { campo: "'area'", valor_nuevo: "'Persona Cliente'" }))).message).toContain('ck_flito_ticket_eventos_valores');
     expect((await falla(tx, evento('estado', { actor_tipo: "'sistema'" }))).message).toContain('ck_flito_ticket_eventos_actor');
     for (const [q, ck] of [["estado = 'resuelto'", 'resuelto'], ["estado = 'en_espera'", 'espera'], ["motivo_espera = 'otro'", 'espera'], ["estado = 'cerrado'", 'estado']]) {
@@ -224,6 +226,24 @@ describe.skipIf(!URL_BASE)('módulos que llegan solos', () => {
     await Mod.fusionarModulo(nuevo.modulo!.id, final.modulo!.id);
     expect(await S.leerTicket({ id: (await crear({ modulo: 'cobros' })).id })).toMatchObject({ modulo: final.modulo });
     expect((await Mod.listarModulos({ pagina: 1, tamano: 25 })).filas.map((m) => m.nombre).sort()).toEqual(['Finanzas', 'Mora', 'Pagos']);
+  }));
+
+  it('si el módulo se fusiona entre resolver su id y registrar un submódulo nuevo, el submódulo queda en el destino', () => conMundo(async ({ tx, flito, crear }) => {
+    const viejo = (await Mod.registrarModulos(flito, 'Cobros')).moduloId!;
+    const nuevo = (await Mod.registrarModulos(flito, 'Facturación')).moduloId!;
+    const d = actual.db!;
+    const transaction = d.transaction.bind(d);
+    // La primera transacción de `registrarModulos` es la del submódulo: el módulo ya existe. La fusión se cuela justo antes.
+    d.transaction = (async (cb: Parameters<typeof transaction>[0]) => {
+      d.transaction = transaction;
+      await Mod.fusionarModulo(viejo, nuevo);
+      return transaction(cb);
+    }) as typeof d.transaction;
+    const r = await Mod.registrarModulos(flito, 'Cobros', 'Mora');
+    expect(r.moduloId).toBe(viejo);
+    expect(await tx`SELECT id, padre_id FROM flito_ticket_modulos WHERE clave = 'mora'`).toEqual([{ id: r.submoduloId, padre_id: nuevo }]);
+    expect(await S.leerTicket({ id: (await crear({ modulo: 'Cobros', submodulo: 'mora' })).id }))
+      .toMatchObject({ modulo: { id: nuevo }, submodulo: { id: r.submoduloId } });
   }));
 
   it('área: gana la regla del módulo, luego la del sistema; una regla nueva no mueve lo ya creado', () => conMundo(async ({ tx, flito, crear }) => {

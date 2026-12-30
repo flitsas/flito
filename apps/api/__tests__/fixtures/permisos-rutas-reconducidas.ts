@@ -1077,6 +1077,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/opciones/modulos', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/asignables', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/', codigo: 'tickets.consola.crear' },
+  { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/', condicion: 'asignar', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/numero/:numero', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/:id', codigo: 'tickets.consola.ver' },

@@ -255,7 +255,7 @@ export const flitoTicketEventos = pgTable('flito_ticket_eventos', {
   textoId: uuid('texto_id'),                                    // FK a textos, único
   creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
 });
-// CHECK de visibilidad: visibilidad='interna' OR tipo IN ('creado','respuesta_publica','pregunta_cliente','resuelto','reabierto')
+// CHECK de visibilidad: visibilidad='interna' OR tipo IN ('creado','respuesta_publica','pregunta_cliente','resuelto'). Reabrir es interno: su motivo lo escribe el equipo
 
 // flito_ticket_adjuntos(id, ticket_id, evento_id NULL, origen, nombre NULL, storage_key NULL, mime, bytes, sha256,
 //   visibilidad 'interna'|'asignado' (interna por defecto), asignable_id NULL, creado_en, retirado_en) — UNIQUE (ticket_id, sha256) WHERE retirado_en IS NULL
@@ -457,6 +457,8 @@ interface CrearTicketSistema {
 
 Las rutas literales se declaran antes que `/:id`.
 
+`POST /` con `asignableId` exige además `tickets.gestion.operar`: asignar es «Gestionar» (§7). Sin ella, 403 y no se crea nada.
+
 **Crear desde FLITO sin acceso a la consola:** `POST /api/flito/tickets/solicitudes`. Cualquier usuario con sesión, también con enlace. Toma el nombre del usuario; si no tiene correo registrado, lo pide. Devuelve solo el número. Se declara en `RUTAS_TRANSVERSALES`, como hoy las de Dr. Flit, porque solo escribe datos del propio usuario. Si el usuario tiene compañía, el ticket la hereda: compañía y usuario salen de la sesión, nunca del cuerpo.
 
 - **Límite:** 5 por hora por usuario, como `drflitCasosLimiter`.
@@ -488,7 +490,7 @@ Sin sesión. Todo es POST con el token en el cuerpo, salvo la carga de archivos,
 | Acción del árbol | Operaciones | Reparto inicial |
 |---|---|---|
 | Ver tickets | `tickets.consola.ver` | `admin` |
-| Crear a nombre de otra persona | `tickets.consola.crear` | `admin` |
+| Crear a nombre de otra persona (también permite ver los tickets) | `tickets.consola.crear`, con `tickets.consola.ver` de apoyo | `admin` |
 | Gestionar | `tickets.gestion.operar`, `tickets.gestion.resolver` | `admin` |
 | Gestionar incidentes | `tickets.incidentes.gestionar` | `admin` |
 | Ver el tablero | `tickets.tablero.ver` | `admin` |

@@ -260,7 +260,7 @@ CREATE TABLE IF NOT EXISTS flito_ticket_eventos (
   CONSTRAINT ck_flito_ticket_eventos_tipo CHECK (tipo IN ('creado','estado','clasificacion','asignacion','nota_interna',
     'respuesta_publica','pregunta_cliente','resuelto','reabierto','adjunto')),
   CONSTRAINT ck_flito_ticket_eventos_visibilidad CHECK (visibilidad = 'interna' OR (visibilidad = 'publica'
-    AND tipo IN ('creado','respuesta_publica','pregunta_cliente','resuelto','reabierto'))),
+    AND tipo IN ('creado','respuesta_publica','pregunta_cliente','resuelto'))),
   CONSTRAINT ck_flito_ticket_eventos_actor CHECK (
     actor_tipo IN ('usuario','asignable','sistema','cliente','flito')
     AND (actor_tipo = 'usuario') = (actor_usuario_id IS NOT NULL)

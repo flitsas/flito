@@ -37,6 +37,7 @@ export const OPERACIONES_DECLARADAS_TICKETS: OperacionDeclarada[] = [
   op(`${TCK} GET /opciones/modulos`, VER),
   op(`${TCK} GET /asignables`, OPERAR),
   op(`${TCK} POST /`, CREAR),
+  op(`${TCK} POST / [asignar]`, OPERAR), // en línea: `asignableId` en el cuerpo
   op(`${TCK} POST /buscar`, VER),
   op(`${TCK} GET /numero/:numero`, VER),
   op(`${TCK} GET /:id`, VER),

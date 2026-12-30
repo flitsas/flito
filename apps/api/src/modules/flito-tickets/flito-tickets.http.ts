@@ -15,6 +15,20 @@ export function validar<T extends z.ZodType>(esquema: T, valor: unknown): z.outp
 
 export const usuarioDe = (req: Request): number => Number(req.user!.sub);
 
+/**
+ * Lo único que sale del módulo de un error inesperado (Ley 1581): clase y SQLSTATE. El mensaje y el stack de `DrizzleQueryError`
+ * llevan los parámetros de la consulta —nombre, correo, teléfono y textos de quien reporta— y el manejador global los registra.
+ * Conserva el estado HTTP que ya trajera.
+ */
+export function errorSinDatos(e: unknown): Error {
+  const x = (e ?? {}) as { code?: unknown; cause?: { code?: unknown } | null; status?: unknown; statusCode?: unknown };
+  const clase = e instanceof Error ? e.constructor.name : 'Error';
+  const codigo = [x.cause?.code, x.code].find((c) => typeof c === 'string' && /^[A-Z0-9_]{1,40}$/.test(c));
+  const status = [x.status, x.statusCode].find((s) => Number.isInteger(s) && (s as number) >= 400 && (s as number) <= 599);
+  const limpio = new Error(`fallo interno en tickets: ${clase}${codigo ? ` (${codigo as string})` : ''}`);
+  return status === undefined ? limpio : Object.assign(limpio, { status });
+}
+
 function responderError(e: unknown, res: Response, next: NextFunction): void {
   if (e instanceof EntradaInvalidaError) res.status(400).json({ error: e.message, codigo: 'datos_invalidos', campos: e.campos });
   else if (e instanceof TicketNoEncontradoError) res.status(404).json({ error: e.message, codigo: e.codigo });
@@ -23,7 +37,7 @@ function responderError(e: unknown, res: Response, next: NextFunction): void {
   } else if (e instanceof TicketCambioError) {
     res.status(409).json({ error: e.message, codigo: e.codigo, estado: e.estado, version: e.version });
   } else if (e instanceof TicketError) res.status(409).json({ error: e.message, codigo: e.codigo });
-  else next(e); // El manejador global responde 500 sin el mensaje interno.
+  else next(errorSinDatos(e)); // El manejador global lo registra y responde 500.
 }
 
 /** El manejador async, con sus errores traducidos. */
@@ -31,7 +45,7 @@ export const ruta = (manejar: (req: Request, res: Response) => Promise<unknown>)
   try {
     await manejar(req, res);
   } catch (e) {
-    if (res.headersSent) next(e);
+    if (res.headersSent) next(errorSinDatos(e));
     else responderError(e, res, next);
   }
 };

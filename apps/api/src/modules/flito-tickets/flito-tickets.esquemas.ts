@@ -26,6 +26,10 @@ const correo = z.string().trim().toLowerCase().max(254, 'Admite hasta 254 caract
 const codigo = z.string().trim().regex(/^[a-z0-9][a-z0-9_]*$/, 'El código no es válido.').max(40);
 const lista = <T extends z.ZodType>(de: T) => z.array(de).max(50, 'Admite hasta 50 valores.');
 
+/** Acotada: PostgreSQL rechaza el año 0 y los de cinco cifras. */
+const fecha = z.iso.datetime({ offset: true, error: 'La fecha no es válida.' })
+  .refine((v) => new Date(v) >= new Date('2000-01-01') && new Date(v) < new Date('2100-01-01'), 'La fecha no es válida.');
+
 const pagina = z.number().int().positive().max(100_000).default(1);
 const tamano = z.number().int().positive().max(TICKET_PAGINA_MAX).default(TICKET_PAGINA_DEFECTO);
 const conAlgo = (o: object) => Object.values(o).some((v) => v !== undefined);
@@ -82,7 +86,7 @@ export const buscarTicketsSchema = z.strictObject({
   areaIds: lista(id).optional(),
   tipoIds: lista(id).optional(),
   prioridades: lista(codigo).optional(),
-  resueltosDesde: z.iso.datetime({ offset: true, error: 'La fecha no es válida.' }).optional(),
+  resueltosDesde: fecha.optional(),
   pagina,
   tamano,
 });

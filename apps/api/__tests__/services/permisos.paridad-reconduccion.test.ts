@@ -397,6 +397,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-tickets/flito-tickets.routes.ts GET /opciones/modulos',
       'flito-tickets/flito-tickets.routes.ts GET /asignables',
       'flito-tickets/flito-tickets.routes.ts POST /',
+      'flito-tickets/flito-tickets.routes.ts POST / [asignar]',
       'flito-tickets/flito-tickets.routes.ts POST /buscar',
       'flito-tickets/flito-tickets.routes.ts GET /numero/:numero',
       'flito-tickets/flito-tickets.routes.ts GET /:id',
