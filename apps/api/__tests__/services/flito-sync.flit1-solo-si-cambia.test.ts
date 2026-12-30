@@ -135,7 +135,8 @@ describe('HU #13629 · AC6 · FLIT 1 con todo idéntico', () => {
     const proyecciones = e.selects.filter((s) => s.tabla === 'vehicles').map((s) => s.dato);
     // Épica #14713: el adaptador de FLIT 1 trae `clase` → `vehicleClass` (insumo de la condición de impuestos), y
     // año/capacidad (solo FLIT 2) dejaron de ser relleno coalesce: entran al SET y a la comparación.
-    expect(proyecciones).toEqual([['id'], [
+    // Bug #15288: el lookup de identidad proyecta `id`+`vin` (fusión placa→VIN). Luego las 13 columnas del parche.
+    expect(proyecciones).toEqual([['id', 'vin'], [
       'plate', 'brand', 'model', 'ownerName', 'ownerDocument', 'cilindraje', 'carroceria', 'tipoServicio', 'vehicleClass',
       'numMotor', 'numSerie', 'year', 'pasajerosSentados',
     ]]);
@@ -246,7 +247,7 @@ describe('HU #13629 · AC9 · invariantes del Bug #13585', () => {
   it('anulado con VIN existente: ni lee las columnas del vehículo ni lo actualiza', async () => {
     const e = espiar();
     await sincronizar(RANGO, puerto([tramiteFlit({ estadoFlit: 'Anulado', placa: null, marca: 'OTRA' })]));
-    expect(e.selects.filter((s) => s.tabla === 'vehicles').map((s) => s.dato)).toEqual([['id']]);
+    expect(e.selects.filter((s) => s.tabla === 'vehicles').map((s) => s.dato)).toEqual([['id', 'vin']]);
     expect(e.de(e.updates, 'vehicles')).toEqual([]);
   });
 
