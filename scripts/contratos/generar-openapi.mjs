@@ -211,7 +211,8 @@ function nuevoAnalisis() {
   };
 }
 
-const AUTENTICA = new Set(['authMiddleware', 'metricsAuth']);
+/** Middleware que autentica → su esquema en `components.securitySchemes`. Uno que falte aquí deja sus rutas como públicas. */
+const AUTENTICA = new Map([['authMiddleware', 'bearerAuth'], ['metricsAuth', 'bearerAuth'], ['autenticarSistema', 'credencialSistema']]);
 const FUNCION_PERMISO = new Set(['exigirFuncion', 'exigirCualquierFuncion', 'exigirAlguna', 'exigirFunciones']);
 
 function analizarMiddleware(arg, a, profundidad) {
@@ -228,7 +229,7 @@ function analizarMiddleware(arg, a, profundidad) {
     return;
   }
   if (ts.isArrayLiteralExpression(n)) { n.elements.forEach((e) => analizarMiddleware(e, a, profundidad)); return; }
-  if (ts.isIdentifier(n) && AUTENTICA.has(n.text)) { a.auth = true; a.autenticadores.add(n.text); return; }
+  if (ts.isIdentifier(n) && AUTENTICA.has(n.text)) { a.auth = true; a.autenticadores.add(AUTENTICA.get(n.text)); return; }
   if (ts.isCallExpression(n)) {
     const nombre = nombreLlamada(n);
     if (nombre === 'requireRole') { n.arguments.forEach((x) => { const t = textoLiteral(x); if (t) a.roles.add(t); }); return; }
@@ -614,7 +615,7 @@ function operacionDe(inv, entrada) {
     tags: [etiquetaDe(archivo, ruta)],
     summary: `${metodo.toUpperCase()} ${ruta}`,
     description: notas.join(' '),
-    security: a.auth ? [{ bearerAuth: [] }] : [],
+    security: [...a.autenticadores].map((esquema) => ({ [esquema]: [] })),
   };
   if (a.funciones.size) op['x-flit-funciones'] = [...a.funciones].sort();
   if (a.roles.size) op['x-flit-roles'] = [...a.roles].sort();
@@ -636,7 +637,7 @@ function inventario() {
 const DESCRIPCION = `API HTTP de FLITO (Express en apps/api). Contrato generado desde el código con scripts/contratos/generar-openapi.mjs: las
 rutas salen del Express real y los cuerpos, de los esquemas de Zod y de los tipos de TypeScript. Lo que no se pudo derivar del código
 lleva [por verificar] en su descripción: no es una garantía de forma, es un pendiente. Interna: la consume la web de FLITO con un Bearer
-JWT (/api/auth/login); lo compartible con terceros va en flit2-integracion.v1.yaml. El CI falla si una ruta de Express no está aquí.`;
+JWT (/api/auth/login); lo compartible con otros equipos va en flit2-integracion.v1.yaml y tickets-sistemas.v1.yaml. El CI falla si una ruta de Express no está aquí.`;
 
 /** Sube a components.schemas las formas grandes repetidas (filas de tablas, sobre todo): Atlas recibe hasta 5 MiB por spec. */
 function compartirFormas(doc) {
@@ -695,7 +696,10 @@ function construir() {
     tags: [...tags].sort().map((name) => ({ name, description: `Módulo ${name} de apps/api.` })),
     paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b, 'en'))),
     components: {
-      securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'JWT emitido por POST /api/auth/login. Referencia de buenas prácticas de JWT: RFC8725.' } },
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'JWT emitido por POST /api/auth/login. Referencia de buenas prácticas de JWT: RFC8725.' },
+        credencialSistema: { type: 'http', scheme: 'bearer', bearerFormat: 'flk_<ambiente>_<secreto>', description: 'Credencial de un producto de FLIT, emitida por el Administrador. El contrato para esos equipos es tickets-sistemas.v1.yaml.' },
+      },
       schemas: { Error: { ...ERROR, description: 'Cuerpo de error habitual de la API.' } },
     },
   };
