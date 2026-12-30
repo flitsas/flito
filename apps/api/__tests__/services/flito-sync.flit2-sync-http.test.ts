@@ -138,13 +138,20 @@ describe('HU #13091 · adaptador HTTP', () => {
 });
 
 describe('HU #13091 · aItemFlit2 (normalización del ítem)', () => {
-  it('vehículo: cilindraje int → texto; tipoServicio = nombre; VIN null/vacío/demasiado largo → sin vehículo', () => {
+  it('vehículo: cilindraje int → texto; tipoServicio = nombre; VIN null/vacío/demasiado largo → bloque con vin null (Bug #15288)', () => {
     expect(aItemFlit2(item())?.vehiculo).toMatchObject({ vin: '9FKTEST0000000001', cilindraje: '2000', tipoServicio: 'Particular' });
     expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, cilindraje: null, cilindrajeTexto: '1.6L' } }))?.vehiculo?.cilindraje).toBe('1.6L');
     expect(aItemFlit2(item({ vehiculo: null }))?.vehiculo).toBeNull();
-    expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: null } }))?.vehiculo).toBeNull();
-    expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: '  ' } }))?.vehiculo).toBeNull();
-    expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: '9FKTEST00000000000001' } }))?.vehiculo).toBeNull();
+    expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: null } }))?.vehiculo).toMatchObject({ vin: null, placa: 'ZZZ001' });
+    expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: '  ' } }))?.vehiculo).toMatchObject({ vin: null, placa: 'ZZZ001' });
+    const largo = '9FKTEST00000000000001';
+    const conLargo = aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: largo } }));
+    expect(conLargo?.vehiculo).toMatchObject({ vin: null, placa: 'ZZZ001' });
+    expect(logMock.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ idFlit2: U1, campo: 'vin', longitud: largo.length }),
+      expect.any(String),
+    );
+    expect(JSON.stringify(logMock.warn.mock.calls)).not.toContain(largo);
   });
 
   it('gestor: nombreGestor/correoGestor planos se mapean; ausentes → undefined, vacíos → null (Épica #14713); nunca en raw (PII)', () => {

@@ -46,6 +46,15 @@ describe('Bug #14414 — condiciones de arrancarTramiteGuardado', () => {
     expect(arrancarMock).toHaveBeenCalledTimes(1);
     expect(arrancarMock.mock.calls[0]![1]).toEqual({ vin: 'VIN1', idFlit: 'RAD-1', valorImpuestoLiquidado: 150000 });
     expect(arrancarMock.mock.calls[0]![2]).toEqual({ tramiteId: 'tramite-1', soatId: null, vehiculoId: 3, compania: COMPANIA, organismoCodigo: '11001' });
+    expect(arrancarMock.mock.calls[0]![4]).toEqual({ soat: true, impuesto: true });
+  });
+
+  it('Bug #15288: Asignado sin VIN → arranca impuesto, no SOAT', async () => {
+    const tx = txCon([[{ id: 'comprador' }], [{ vin: null }]]);
+    await arrancarTramiteGuardado(tx as never, base, COMPANIA, contadores());
+    expect(arrancarMock).toHaveBeenCalledTimes(1);
+    expect(arrancarMock.mock.calls[0]![1]).toEqual({ vin: null, idFlit: 'RAD-1', valorImpuestoLiquidado: 150000 });
+    expect(arrancarMock.mock.calls[0]![4]).toEqual({ soat: false, impuesto: true });
   });
 
   it('Épica #14713: `conceptos` llega a `arrancarSoatEImpuesto`; sin él, los dos (comportamiento de siempre)', async () => {
@@ -74,7 +83,6 @@ describe('Bug #14414 — condiciones de arrancarTramiteGuardado', () => {
     ['sin organismo emparejado', { organismoCodigo: null }, []],
     ['FLIT 2 enmascarado', { flit2PiiEnmascarada: true }, []],
     ['FLIT 2 sin comprador principal', {}, [[]]],
-    ['vehículo sin VIN', {}, [[{ id: 'comprador' }], [{ vin: null }]]],
   ])('%s → no arranca', async (_n, cambio, cola) => {
     await arrancarTramiteGuardado(txCon(cola) as never, { ...base, ...cambio } as never, COMPANIA, contadores());
     expect(arrancarMock).not.toHaveBeenCalled();

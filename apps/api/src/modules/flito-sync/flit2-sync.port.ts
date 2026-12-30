@@ -12,7 +12,8 @@
  * `placa` es la excepción (RN-04): `null` = no vino y NO borra la conocida.
  */
 export interface VehiculoFlit2 {
-  vin: string;
+  /** null = vacío, blanco o >17; no es compuerta del trámite (Bug #15288 / RN-04). Nunca se persiste como `''`. */
+  vin: string | null;
   placa: string | null;
   marca?: string | null;
   linea?: string | null;
@@ -81,7 +82,7 @@ export interface ItemFlit2 {
   familia: string | null;
   fechaCreacion: string | null;
   fechaAprobacion: string | null;
-  /** null si el bloque o el VIN llegan null/vacíos: «sin vehículo». */
+  /** null solo si el feed no trae bloque `vehiculo`. VIN vacío ya no tira el bloque (Bug #15288). */
   vehiculo: VehiculoFlit2 | null;
   organismo: OrganismoFlit2 | null;
   companiaNit: string | null;

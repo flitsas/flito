@@ -36,7 +36,8 @@ export interface TramiteFlit {
   idFlit: string;
   /** Estado CRUDO de FLIT (Borrador, Asignado, Aprobado, …). Fuente de verdad; gating por 'Asignado'. */
   estadoFlit: string;
-  vin: string;
+  /** null = vacío/blanco en el reporte. Nunca se persiste como `''` (Bug #15288). */
+  vin: string | null;
   placa: string | null;
   ciudad: string | null;
   tipoTramite: string | null;
