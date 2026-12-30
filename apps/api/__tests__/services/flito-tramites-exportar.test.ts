@@ -7,6 +7,7 @@ import request from 'supertest';
 import ExcelJS from 'exceljs';
 import { testToken } from '../helpers/auth.js';
 import { conAlcance } from '../helpers/frontera.js';
+import { vehicles } from '../../src/db/schema.js';
 import type { crearCaptura } from '../helpers/alcance-captura.js';
 
 const h = vi.hoisted(() => {
@@ -49,7 +50,9 @@ const deCompania = async () => `Bearer ${await testToken({
 
 const fila = {
   tramiteId: T1, idFlit: 'FLIT-0132456', fuente: 'flit2', estadoTramite: 'anulado', flitEstado: 'Revocado',
-  placa: 'QTQ100', vin: '9BWZZZ377VT004251', marca: 'MAZDA', linea: 'CX-30', tipoVehiculo: 'AUTOMOVIL', tipoServicio: 'Particular',
+  placa: 'QTQ100', vin: '9BWZZZ377VT004251', marca: 'MAZDA', linea: 'CX-30', tipoServicio: 'Particular',
+  // Como llega de FLIT: la sincronización escribe `vehicle_class` y deja `tipo_vehiculo` (enum de flota) en null.
+  tipoVehiculo: null, claseFlit: 'AUTOMOVIL',
   companiaId: C, companiaNombre: '=HYPERLINK("http://x","y")', companiaNit: '900123456', concesion: 'Concesión Norte',
   soatAutogestionable: false, impuestosAutogestionable: false,
   tipoTramite: 'Matrícula inicial', ciudad: 'Bogotá', transitoNombreFlit: 'STT Bogotá',
@@ -144,6 +147,29 @@ describe('Bug #15272 · POST /exportar — archivo', () => {
     expect(celda('Acreedor prenda').value).toBe('Banco X');
     const todo = JSON.stringify(s.getRow(2).values);
     expect(todo).not.toMatch(/123456,|987654|"123456"/);
+  });
+
+  it.each([
+    ['solo la clase sincronizada de FLIT', null, 'MOTOCICLETA', 'MOTOCICLETA'],
+    ['los dos: manda el tipo de flota', 'camioneta', 'CAMPERO', 'camioneta'],
+    ['ninguno: celda vacía', null, null, null],
+    ['clase en blanco: celda vacía', null, '  ', null],
+  ])('«Tipo de vehículo» con %s', async (_n, tipoVehiculo, claseFlit, esperado) => {
+    h.cap.responder([{ ...fila, tipoVehiculo, claseFlit }], []);
+    const { celda } = await hoja((await descargar(await admin())).body as Buffer);
+    expect(celda('Tipo de vehículo').value).toBe(esperado);
+  });
+
+  // El doble de BD devuelve la fixture sin mirar la proyección: sin esto, no pedir la columna pasaría en verde.
+  it('la consulta pide `vehicles.vehicle_class` para «Tipo de vehículo»', async () => {
+    const select = vi.spyOn(h.cap.db, 'select');
+    try {
+      h.cap.responder([fila], []);
+      await descargar(await admin());
+      const campos = (select.mock.calls as unknown[][]).map(([c]) => c as Record<string, unknown> | undefined);
+      const pedida = campos.find((c) => c && 'idFlit' in c)?.claseFlit;
+      expect(pedida === vehicles.vehicleClass).toBe(true);
+    } finally { select.mockRestore(); }
   });
 
   it('un texto que empieza por «=» queda como texto, no como fórmula', async () => {

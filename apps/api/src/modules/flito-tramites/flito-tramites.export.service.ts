@@ -80,7 +80,11 @@ function celdaCompradores(compradores: readonly CompradorFila[], dato: DatoCompr
   return valores.map((v) => v ?? '-').join(SEPARADOR_COMPRADORES);
 }
 
-function filaExport(t: TramiteFila): Record<string, string | null> {
+/**
+ * `claseFlit` = `vehicles.vehicle_class`, la clase que escribe la sincronización de FLIT. `tipo_vehiculo` (enum de
+ * flota) la sincronización no lo llena: manda si está, y si no, va la clase de FLIT.
+ */
+function filaExport(t: TramiteFila, claseFlit: string | null): Record<string, string | null> {
   return {
     idFlit: celdaTexto(t.idFlit),
     fuente: ETIQUETA_FUENTE[t.fuente] ?? celdaTexto(t.fuente),
@@ -98,7 +102,7 @@ function filaExport(t: TramiteFila): Record<string, string | null> {
     vin: celdaTexto(t.vehiculo.vin),
     marca: celdaTexto(t.vehiculo.marca),
     linea: celdaTexto(t.vehiculo.linea),
-    tipoVehiculo: celdaTexto(t.vehiculo.tipoVehiculo),
+    tipoVehiculo: celdaTexto(t.vehiculo.tipoVehiculo) ?? celdaTexto(claseFlit),
     servicio: celdaTexto(t.vehiculo.tipoServicio),
     compradorNombre: celdaCompradores(t.compradores, 'nombreCompleto'),
     compradorDocumento: celdaCompradores(t.compradores, 'numeroDocumento'),
@@ -142,7 +146,7 @@ export async function construirFilasExportTramites(
     if (lista) lista.push(c); else porTramite.set(c.tramiteId, [c]);
   }
 
-  return rows.map((r) => filaExport(aFila(r, porTramite.get(r.tramiteId) ?? [])));
+  return rows.map((r) => filaExport(aFila(r, porTramite.get(r.tramiteId) ?? []), r.claseFlit));
 }
 
 /** `tramites_YYYYMMDD-HHmm.xlsx`, en hora de Colombia. */
