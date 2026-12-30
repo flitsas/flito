@@ -18,6 +18,7 @@ import { ARBOL_GENERAL } from './general.js';
 import { ARBOL_LEGADO } from './legado.js';
 import { ARBOL_PERFIL } from './perfil.js';
 import { ARBOL_DR_FLIT } from './dr-flit.js';
+import { ARBOL_TICKETS } from './tickets.js';
 import { ARBOL_TORRE } from './torre.js';
 
 /**
@@ -93,12 +94,13 @@ export { ARBOL_ADMINISTRACION, ITEMS_ADMINISTRACION } from './administracion.js'
 export { ARBOL_GENERAL, ITEMS_GENERAL } from './general.js';
 export { ARBOL_PERFIL, ITEMS_PERFIL } from './perfil.js';
 export { ARBOL_DR_FLIT, ITEMS_DR_FLIT } from './dr-flit.js';
+export { ARBOL_TICKETS, ITEMS_TICKETS } from './tickets.js';
 export { ARBOL_TORRE, ITEMS_TORRE } from './torre.js';
 export { ARBOL_LEGADO, ITEMS_LEGADO } from './legado.js';
 
 /** Ítems y acciones de todas las áreas (sin los `menu.*`), padres antes que hijos: lo que el API mapea. */
 export const ARBOL_ITEMS_Y_ACCIONES: readonly NodoArbolDef[] = [
-  ...ARBOL_GESTION, ...ARBOL_CLIENTES_Y_BITACORA, ...ARBOL_ENVIO_SOPORTES, ...ARBOL_CLIENTES_360, ...ARBOL_INFORMES, ...ARBOL_DRIVES_SECRETARIAS, ...ARBOL_FINANZAS, ...ARBOL_COMPROBANTES_OUTLOOK, ...ARBOL_ADMINISTRACION, ...ARBOL_GENERAL, ...ARBOL_DR_FLIT, ...ARBOL_TORRE, ...ARBOL_PERFIL, ...ARBOL_LEGADO,
+  ...ARBOL_GESTION, ...ARBOL_CLIENTES_Y_BITACORA, ...ARBOL_ENVIO_SOPORTES, ...ARBOL_CLIENTES_360, ...ARBOL_INFORMES, ...ARBOL_DRIVES_SECRETARIAS, ...ARBOL_TICKETS, ...ARBOL_FINANZAS, ...ARBOL_COMPROBANTES_OUTLOOK, ...ARBOL_ADMINISTRACION, ...ARBOL_GENERAL, ...ARBOL_DR_FLIT, ...ARBOL_TORRE, ...ARBOL_PERFIL, ...ARBOL_LEGADO,
 ];
 
 /** El árbol entero, padres antes que hijos. */

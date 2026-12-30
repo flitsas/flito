@@ -99,6 +99,7 @@ export const PAGINAS_NACIDAS_EN_EL_ARBOL: readonly PageSlug[] = [
   'flito_informes', 'flito_informes_modelos', // Épica #14911 (ADR-0061, PR b): su propia migración (0354).
   'flito_comprobantes_outlook', // Épica #15147 (ADR-0066): su propia migración (0379).
   'flito_drives_secretarias', // Épica #15149 (ADR-0067): su propia migración (0385).
+  'flito_tickets', 'flito_tickets_config', // Épica #15202 (ADR-0069): su propia migración (0398).
 ];
 
 /**

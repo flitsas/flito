@@ -1,0 +1,66 @@
+// Todas las vistas del recorrido: nombre para el enlace, grupo, título, ruta y qué mirar.
+const R = '/flito/soporte';
+export interface Vista { id: string; g: string; n: string; r: string; q: string }
+const v = (id: string, g: string, n: string, r: string, q: string): Vista => ({ id, g, n, r, q });
+export const VISTAS: Vista[] = [
+  v('todo', 'Guía', 'Todo el módulo', '/guia', 'El índice de las pantallas.'),
+  v('reglas', 'Guía', 'Cómo funciona', '/guia/reglas', 'Estados, quién hace qué, incidentes, ANS y avisos.'),
+  v('api', 'Guía', 'La API', '/guia/api', 'Lo que usan los productos de FLIT para crear tickets.'),
+  v('permisos-datos', 'Guía', 'Permisos y datos', '/guia/datos', 'Quién puede hacer cada cosa y qué se protege.'),
+  v('decisiones', 'Guía', 'Decisiones y orden', '/guia/decidir', 'Lo que quedó decidido, en qué orden se construye y qué queda fuera.'),
+
+  v('bandeja', 'Tickets', 'Bandeja', R, 'Primero lo que nadie ha tomado, luego lo vencido. Puedes tomar, filtrar y marcar varios.'),
+  v('crear', 'Tickets', 'Crear ticket', `${R}?modal=crear`, 'Cinco datos obligatorios. Lo demás es opcional.'),
+  v('crear-mas', 'Tickets', 'Crear, con más datos', `${R}?modal=crear&mas=1`, 'Módulo, tipo, prioridad, responsable, trámite y adjuntos.'),
+  v('agrupar', 'Tickets', 'Agrupar a mano', `${R}?modal=agrupar&demo=1`, 'Marcas tickets en la bandeja y los juntas en un incidente.'),
+  v('bandeja-vacia', 'Tickets', 'Bandeja sin tickets', `${R}?estado=vacio`, 'Lo que se ve el primer día.'),
+  v('bandeja-sin-resultados', 'Tickets', 'Búsqueda sin resultados', `${R}?estado=vacio-filtro`, 'Cuando ningún ticket coincide con los filtros.'),
+  v('bandeja-error', 'Tickets', 'Bandeja con error', `${R}?estado=error`, 'Cuando no se pudo cargar.'),
+
+  v('ticket-nuevo', 'Un ticket', 'Sin asignar', `${R}/tickets/100051`, 'Nadie lo ha tomado y ya venció.'),
+  v('ticket-en-gestion', 'Un ticket', 'En gestión', `${R}/tickets/100042`, 'Lo reportado, la solución que ya sirvió antes, los datos y la bitácora.'),
+  v('ticket-en-espera', 'Un ticket', 'En espera', `${R}/tickets/100033`, 'Le preguntamos algo al cliente y el reloj está en pausa.'),
+  v('ticket-resuelto', 'Un ticket', 'Resuelto', `${R}/tickets/100019`, 'Solo el equipo lo puede reabrir.'),
+  v('ticket-en-incidente', 'Un ticket', 'Dentro de un incidente', `${R}/tickets/100047`, 'Se resuelve desde el incidente, junto con los demás.'),
+  v('asignar', 'Un ticket', 'Asignar o reasignar', `${R}/tickets/100042?modal=asignar`, 'A una persona con cuenta o sin cuenta de FLITO.'),
+  v('cambiar-estado', 'Un ticket', 'Cambiar estado', `${R}/tickets/100042?modal=estado`, 'En espera pide decir qué se espera.'),
+  v('editar-datos', 'Un ticket', 'Editar datos', `${R}/tickets/100042?modal=editar`, 'Tipo, área, prioridad, cliente, sistema y módulo.'),
+  v('pedir-dato', 'Un ticket', 'Pedirle un dato al cliente', `${R}/tickets/100042?modal=cliente-dato`, 'Le llega un enlace que sirve una sola vez.'),
+  v('resolver', 'Un ticket', 'Resolver', `${R}/tickets/100042?modal=cliente-solucion`, 'Escribes la solución y ves el correo antes de enviarlo.'),
+  v('reabrir', 'Un ticket', 'Reabrir', `${R}/tickets/100019?modal=reabrir`, 'Pide el motivo. Al cliente no le llega nada.'),
+
+  v('incidentes', 'Incidentes', 'Incidentes y soluciones', `${R}/incidentes`, 'Los que agrupó FLITO, los que ya tienen responsable y las soluciones guardadas.'),
+  v('incidente-nuevo', 'Incidentes', 'Uno que agrupó FLITO', `${R}/incidentes/13`, 'Nadie lo ha tomado. Se toma completo o se separa si no es lo mismo.'),
+  v('separar', 'Incidentes', 'Separar los tickets', `${R}/incidentes/13?modal=separar`, 'Para cuando FLITO agrupó de más.'),
+  v('incidente', 'Incidentes', 'Un incidente en gestión', `${R}/incidentes/12`, '14 tickets de 12 personas con la misma causa.'),
+  v('resolver-todos', 'Incidentes', 'Resolver todos: escribir', `${R}/incidentes/12?modal=resolver`, 'Causa y solución para el equipo, aparte de la respuesta al cliente.'),
+  v('resolver-todos-revisar', 'Incidentes', 'Resolver todos: revisar', `${R}/incidentes/12?modal=resolver&paso=2`, 'Ves a quién le llega antes de enviar.'),
+  v('incidente-resuelto', 'Incidentes', 'Incidente resuelto', `${R}/incidentes/12?resuelto=1`, 'Incluye qué pasa si un correo no sale.'),
+
+  v('personas', 'Personas y tablero', 'Personas', `${R}/personas`, 'A quién se le puede asignar, con cuenta o sin cuenta.'),
+  v('agregar-persona', 'Personas y tablero', 'Agregar persona', `${R}/personas?modal=persona`, 'Solo correo, nombre y área.'),
+  v('vincular-cuenta', 'Personas y tablero', 'Vincular cuenta', `${R}/personas?modal=vincular`, 'Cuando le crean usuario, conserva todo su historial.'),
+  v('desactivar-persona', 'Personas y tablero', 'Desactivar persona', `${R}/personas?modal=desactivar`, 'Sus tickets vuelven a quedar sin responsable y sus enlaces dejan de servir.'),
+  v('tablero', 'Personas y tablero', 'Tablero', `${R}/tablero`, 'Pendientes, cumplimiento del ANS, carga por persona y lo que más llega.'),
+
+  v('conf-ans', 'Configuración', 'ANS, horario y festivos', `${R}/configuracion/ans`, 'Horas por prioridad, horario y excepciones por cliente.'),
+  v('conf-tipos', 'Configuración', 'Tipos y áreas', `${R}/configuracion/catalogos`, 'Las listas que administra FLITO para todos los sistemas.'),
+  v('conf-modulos', 'Configuración', 'Módulos y áreas', `${R}/configuracion/modulos`, 'Los envía cada sistema. Aquí se revisan y se dice qué área los atiende.'),
+  v('revisar-modulo', 'Configuración', 'Revisar un módulo', `${R}/configuracion/modulos?modal=modulo`, 'Se le pone nombre y área, o se une con uno que ya existe.'),
+  v('conf-incidentes', 'Configuración', 'Agrupación de incidentes', `${R}/configuracion/incidentes`, 'Cuántas personas y en cuánto tiempo para agrupar solo.'),
+  v('conf-avisos', 'Configuración', 'Avisos', `${R}/configuracion/avisos`, 'Quién se entera de qué, por correo o por campana.'),
+  v('conf-sistemas', 'Configuración', 'Sistemas conectados', `${R}/configuracion/sistemas`, 'Cada producto con su clave, que se puede suspender.'),
+  v('conectar-sistema', 'Configuración', 'Conectar un sistema', `${R}/configuracion/sistemas?modal=acceso`, 'Un producto normal o un canal, como Mía y Mateo.'),
+  v('claves', 'Configuración', 'Claves de un sistema', `${R}/configuracion/sistemas?modal=claves`, 'Puede tener dos a la vez, para cambiarla sin cortar el servicio.'),
+  v('clave', 'Configuración', 'Entregar la clave', `${R}/configuracion/sistemas?modal=clave`, 'Se muestra una sola vez.'),
+
+  v('pedir-soporte', 'Fuera de la consola', 'Pedir soporte en FLITO', '/maqueta/pedir?modal=pedir', 'Lo abre cualquier usuario desde un botón en el sitio de Dr. Flit.'),
+  v('pedir-soporte-enviado', 'Fuera de la consola', 'Pedir soporte, enviado', '/maqueta/pedir?modal=pedir&enviado=1', 'Recibe su número. Lo demás le llega por correo.'),
+  v('asignado', 'Fuera de la consola', 'Quien atiende sin cuenta', '/soporte/asignado', 'Abre su ticket desde el correo y responde. No ve notas internas ni el contacto del cliente.'),
+  v('asignado-vencido', 'Fuera de la consola', 'Su enlace venció', '/soporte/asignado?estado=vencido', 'Puede pedir otro, que solo llega a su mismo correo.'),
+  v('asignado-no-sirve', 'Fuera de la consola', 'Su enlace ya no sirve', '/soporte/asignado?estado=no-sirve', 'El ticket se resolvió o lo tiene otra persona.'),
+  v('cliente', 'Fuera de la consola', 'El cliente responde un dato', '/soporte/responder', 'Solo ve la pregunta. Responde una vez.'),
+  v('cliente-usado', 'Fuera de la consola', 'Ya había respondido', '/soporte/responder?estado=usado', 'El enlace no sirve dos veces.'),
+  v('cliente-vencido', 'Fuera de la consola', 'El enlace del cliente venció', '/soporte/responder?estado=vencido', 'Puede pedir uno nuevo.'),
+  v('correos', 'Fuera de la consola', 'Correos y campana', '/maqueta/correos', 'El texto de cada correo y de los avisos en FLITO.'),
+];
