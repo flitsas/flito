@@ -34,7 +34,7 @@ export const flitoAvisosUsuario = pgTable('flito_avisos_usuario', {
   /** Solo en `solicitud_retirada`. */
   motivo: varchar('motivo', { length: 10 }).$type<'anulado' | 'abortado' | 'revocado'>(),
   /** Épica #15021: qué objeto referencia `ref_id` (sin FK: el tipo decide la tabla). */
-  refTipo: varchar('ref_tipo', { length: 20 }).$type<'recogida' | 'recogida_ot' | 'traslado' | 'novedad'>(),
+  refTipo: varchar('ref_tipo', { length: 20 }).$type<'recogida' | 'recogida_ot' | 'traslado' | 'novedad' | 'ticket' | 'incidente'>(),
   refId: uuid('ref_id'),
   organismoCodigo: varchar('organismo_codigo', { length: 5 })
     .references(() => organismosTransitoConfig.codigo, { onDelete: 'set null' }),
@@ -57,17 +57,18 @@ export const flitoAvisosUsuario = pgTable('flito_avisos_usuario', {
   pushPendiente: index('idx_flito_avisos_usuario_push_pendiente').on(t.pushProximoEn)
     .where(sql`${t.pushEstado} = 'pendiente'`),
   historial: index('idx_flito_avisos_usuario_historial').on(t.usuarioId, t.creadoEn.desc(), t.id.desc()),
-  // Épica #15021, N2 (0368, P13): + `entrega_anulada`.
+  // Épica #15021, N2 (0368, P13): + `entrega_anulada`. Épica #15202 (0401): + los de tickets; `ticket_vencido` e
+  // `incidente_detectado` se usan desde su PR 6.
   tipoChk: check('flito_avisos_usuario_tipo_chk', sql`${t.tipo} IN ('solicitud_retirada','ot_asignada','ot_cerrada',
     'novedad_recogida','llegada_flit','entrega_programada','entregado','alerta_sin_recoger','alerta_ot_abierta','alerta_en_flit',
-    'entrega_anulada')`),
+    'entrega_anulada','ticket_asignado','ticket_cambio','ticket_respuesta','ticket_vencido','tickets_nuevos','incidente_detectado')`),
   conceptoChk: check('flito_avisos_usuario_concepto_chk', sql`${t.concepto} IS NULL OR ${t.concepto} IN ('soat','impuesto')`),
   motivoChk: check('flito_avisos_usuario_motivo_chk',
     sql`${t.motivo} IS NULL OR ${t.motivo} IN ('anulado','abortado','revocado')`),
   solicitudChk: check('flito_avisos_usuario_solicitud_chk', sql`${t.tipo} <> 'solicitud_retirada'
     OR (${t.concepto} IS NOT NULL AND ${t.registroId} IS NOT NULL AND ${t.motivo} IS NOT NULL)`),
   refTipoChk: check('flito_avisos_usuario_ref_tipo_chk',
-    sql`${t.refTipo} IS NULL OR ${t.refTipo} IN ('recogida','recogida_ot','traslado','novedad')`),
+    sql`${t.refTipo} IS NULL OR ${t.refTipo} IN ('recogida','recogida_ot','traslado','novedad','ticket','incidente')`),
   cantidadChk: check('flito_avisos_usuario_cantidad_chk', sql`${t.cantidad} IS NULL OR ${t.cantidad} >= 0`),
   pushEstadoChk: check('flito_avisos_usuario_push_estado_chk',
     sql`${t.pushEstado} IN ('no_aplica','pendiente','enviado','sin_suscripcion','fallido')`),

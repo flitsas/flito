@@ -8,7 +8,7 @@
 //     solo puede pasar a NULL al anonimizar.
 // En `flitoTicketEventos` y `flitoTicketTextos` SOLO escribe `modules/flito-tickets/flito-tickets.bitacora.ts`.
 //
-// Enlaces, preguntas, incidentes, correos, ajustes y ANS por compañía llegan con sus tablas en los PR 3 y 6.
+// Enlaces, correos y ajustes están en `flito-tickets-correos.ts` (0400). Preguntas, incidentes y ANS por compañía llegan en el PR 6.
 import {
   bigserial, boolean, char, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique,
   uniqueIndex, uuid, varchar,

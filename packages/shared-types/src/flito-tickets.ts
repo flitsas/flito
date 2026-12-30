@@ -49,14 +49,14 @@ export type TicketAviso = 'modulo_no_valido' | 'tipo_desconocido';
 export const TICKET_BLOQUE = ['sin_tomar', 'en_curso', 'en_espera', 'resuelto'] as const;
 export type TicketBloque = (typeof TICKET_BLOQUE)[number];
 
-/** `sin_cuenta` y `sin_acceso` reciben enlace (PR 3). `sin_acceso` = tiene cuenta pero no `tickets.consola.ver`. */
+/** `sin_cuenta` y `sin_acceso` reciben enlace. `sin_acceso` = tiene cuenta pero no `tickets.consola.ver`. */
 export type TicketAcceso = 'con_acceso' | 'sin_acceso' | 'sin_cuenta';
 
 export type TicketErrorCodigo =
   | 'no_encontrado' | 'ticket_cambio' | 'transicion_no_permitida' | 'ticket_resuelto' | 'clave_reutilizada'
   | 'asignable_inactivo' | 'referencia_invalida' | 'duplicado' | 'cuenta_ya_vinculada' | 'fusion_no_permitida' | 'en_uso'
   | 'datos_de_la_cuenta' | 'limite_credenciales' | 'ambiente_sin_configurar' | 'sistema_inactivo' | 'adjuntos_completos'
-  | 'archivo_no_valido' | 'archivo_muy_grande' | 'subidas_en_curso';
+  | 'archivo_no_valido' | 'archivo_muy_grande' | 'subidas_en_curso' | 'sin_responsable' | 'responsable_con_acceso';
 
 // ── Límites ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const TICKET_TITULO_MIN = 3;
@@ -186,7 +186,8 @@ export type AsignarTicketBody =
   | { version: number; asignableId: string; mensaje?: string }
   | { version: number; aMi: true; mensaje?: string };
 export interface NotaTicketBody { nota: string }
-export interface ResponderTicketBody { version: number; mensajePublico: string }
+/** `avisarCliente`: enviarle también el mensaje por correo. Ausente = no se envía. */
+export interface ResponderTicketBody { version: number; mensajePublico: string; avisarCliente?: boolean }
 /** Dos campos y dos textos: nunca se copia uno en el otro. */
 export interface ResolverTicketBody { version: number; mensajePublico: string; notaInterna?: string }
 /** El motivo es interno: reabrir no avisa al cliente. */
@@ -232,6 +233,41 @@ export interface EditarAsignableBody { nombre?: string; correo?: string; sector?
 export interface VincularAsignableBody { usuarioId: number }
 export interface BuscarCuentasBody { texto: string }
 export interface TicketCuentaDto { id: number; nombre: string; correo: string | null }
+
+/** `envio`: `apagado` si el ambiente no dice a quién puede escribir; `restringido`, solo a unos dominios. */
+export interface TicketCorreoAjustesDto { remitente: string | null; servidorConfigurado: boolean; envio: 'apagado' | 'restringido' | 'abierto' }
+/** `null` = quitarlo: deja de salir todo correo de tickets, y lo pendiente espera. */
+export interface EditarCorreoAjustesBody { remitente: string | null }
+
+// ── Enlace del asignado sin cuenta: `/api/public/tickets/asignado/*` ─────────────────────────────────────────────────
+/** El token va en el cuerpo; solo la carga de un archivo lo lleva en esta cabecera. Nunca en la URL. */
+export const TICKET_ENLACE_CABECERA = 'x-ticket-token';
+export const TICKET_ENLACE_DIAS = 30;
+export const TICKET_ENLACE_RENOVACIONES_MAX = 3;
+export interface TicketEnlaceBody { token: string }
+export interface ResponderEnlaceBody { token: string; mensaje: string }
+/** Va en la consulta de `/adjuntar`: a qué respuesta pertenece el archivo. Uno por respuesta. */
+export interface TicketRespuestaEnlaceDto { respuestaId: string }
+export interface DescargarAdjuntoEnlaceBody { token: string; adjuntoId: string }
+/** Sin id: `repetido` puede referirse a un archivo que el asignado no ve. */
+export interface TicketAdjuntoEnlaceDto { repetido: boolean }
+/** Todo lo que ve el asignado con su enlace (§9.2). Sin quién reportó, sin notas internas y sin archivos del equipo. */
+export interface TicketEnlaceDto {
+  numero: number; titulo: string | null; detalle: string | null; estado: TicketEstado; prioridad: string;
+  sistema: string; modulo: string | null; submodulo: string | null; creadoEn: string;
+  /** Lo que escribió quien le asignó el ticket. */
+  instruccion: string | null;
+  /** `usted`: el archivo lo envió el asignado; si no, quien reportó. */
+  adjuntos: { id: string; nombre: string | null; mime: TicketAdjuntoMime; bytes: number; de: 'usted' | 'quien_reporta'; creadoEn: string }[];
+  /** Las del equipo al cliente y las del asignado, en orden. */
+  respuestas: { id: string; de: 'usted' | 'equipo'; texto: string | null; creadoEn: string }[];
+  venceEn: string;
+}
+export type TicketEnlaceErrorCodigo =
+  | 'enlace_no_valido' | 'enlace_vencido' | 'enlace_vigente' | 'renovaciones_agotadas' | 'respuesta_con_archivo' | 'datos_invalidos'
+  | 'limite_superado' | 'no_disponible' | Extract<TicketErrorCodigo,
+    'adjuntos_completos' | 'archivo_no_valido' | 'archivo_muy_grande' | 'subidas_en_curso'>;
+export interface TicketEnlaceErrorDto { error: string; codigo: TicketEnlaceErrorCodigo; campos?: { campo: string; mensaje: string }[] }
 
 // ── «Pedir soporte»: cualquier persona con sesión ────────────────────────────────────────────────────────────────────
 export interface CrearSolicitudSoporteBody {

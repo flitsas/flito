@@ -59,6 +59,7 @@ export * from './schema/flito-outlook-ingesta.js';
 export * from './schema/flito-drives-secretarias.js';
 // Épica #15202 (ADR-0069): tickets de soporte (catálogos, directorio de asignables, ticket, bitácora y adjuntos; 0397).
 export * from './schema/flito-tickets.js';
+export * from './schema/flito-tickets-correos.js';
 // Épica #15021 (ADR-0062, bloque 1): la recogida del día (envíos, OT, ítems, exclusiones, parámetros, festivos, cierres).
 export * from './schema/flito-logistica-recogida.js';
 // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía (0365).
