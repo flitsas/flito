@@ -262,7 +262,7 @@ export const flitoTicketEventos = pgTable('flito_ticket_eventos', {
 // flito_ticket_referencias(id, ticket_id, tipo 'tramite'|'otro', valor varchar(60)) — se resuelve al leer, sin FK
 
 // ── Enlaces (dos clases, dos tablas) ────────────────────────────────────────
-// flito_ticket_enlaces(id, ticket_id, asignable_id, token_hash NULL, emitido_en, vence_en, revocado_en, motivo_revocacion,
+// flito_ticket_enlaces(id, ticket_id, asignable_id, token_hash NULL, correo_hash NULL, emitido_en, vence_en, revocado_en, motivo_revocacion,
 //   ultimo_uso_en) — UNIQUE (ticket_id) WHERE revocado_en IS NULL
 // flito_ticket_preguntas(id, ticket_id, pregunta_texto_id, respuesta_texto_id NULL, token_hash NULL, vence_en,
 //   respondida_en, anulada_en, vencida_en, creada_por_id) — UNIQUE (ticket_id) con las tres últimas en NULL
@@ -557,7 +557,7 @@ El origen sale siempre de la credencial. Para un producto normal, sistema afecta
 - **Toma con `FOR UPDATE SKIP LOCKED`**, 25 correos por minuto, hasta 5 intentos con espera creciente. **[I]** Office 365 limita el envío por SMTP a unos 30 mensajes por minuto y el buzón es el mismo del resto de FLITO; se confirma el valor antes de fijar el tope.
 - **Garantía real: al menos una vez.** Si el proceso muere entre el envío y la marca, el correo puede salir dos veces. No hay forma de evitarlo con SMTP. Todo lo demás (doble clic, reintento, dos procesos) sí queda cubierto.
 - **Sin SMTP o sin remitente configurado** no se toman filas ni se gastan intentos, y la consola lo muestra.
-- **Antes de cada envío con enlace**, una transacción comprueba que el ticket siga abierto, el enlace no esté revocado y el asignado sea el mismo, y guarda el hash. Así, reasignar con el correo en cola no le envía nada a la persona anterior.
+- **Antes de cada envío con enlace**, una transacción comprueba que el ticket siga abierto, el enlace no esté revocado y el asignado sea el mismo, y guarda el hash del token y el de la dirección. Así, reasignar con el correo en cola no le envía nada a la persona anterior. Si el envío falla, el enlace queda como estaba.
 - **A quién se puede escribir:** variable `TICKETS_CORREO_DOMINIOS_PRUEBA`, **cerrada por defecto**. Sin valor no se envía nada; con dominios, solo a ellos, y lo demás queda `omitido`; PDN declara `*`. Evita escribirle a un cliente real desde una prueba.
 - **Ambiente de las credenciales:** `flk_<ambiente>` necesita `DEPLOY_ENVIRONMENT`. Si no está definida, no se emiten credenciales. **[V]** Los ConfigMap de `flito-dev`, `flito-qa` y `flito-pdn` tienen el mismo servidor SMTP, y ninguno define `DEPLOY_ENVIRONMENT`.
 
@@ -583,7 +583,7 @@ El origen sale siempre de la credencial. Para un producto normal, sistema afecta
 | No ve | Notas internas, archivos del equipo o de un asignado anterior, correo y teléfono de quien reporta, otros tickets, incidente | El detalle, los adjuntos y el estado |
 | Puede | Leer y responder varias veces. No resuelve ni reasigna | Responder una vez |
 | Vence | 30 días desde el último envío | 7 días |
-| Se revoca | Al reasignar, resolver, desactivar, obtener permiso o a mano | Al responder, anular, resolver o preguntar de nuevo |
+| Se revoca | Al reasignar, resolver, desactivar, obtener permiso o a mano. También deja de servir al vincular una cuenta o si cambia el correo de la persona | Al responder, anular, resolver o preguntar de nuevo |
 | Uso único | No | Sí: `UPDATE … WHERE token_hash = $1 AND respondida_en IS NULL AND anulada_en IS NULL AND vence_en > now()` |
 
 Reglas comunes:

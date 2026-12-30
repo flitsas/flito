@@ -2,9 +2,10 @@
 //
 // RN-TCK-53 · Lo que va al cliente se lee de una lista cerrada de columnas y SOLO de eventos públicos (§9.1).
 // RN-TCK-54 · Lo que va al responsable se comprueba con el ticket bloqueado: sigue siendo él, está activo y, si necesita enlace, el suyo
-//   no se revocó. Ahí mismo se genera el token y se guarda su hash. Reasignar con el correo en cola no le escribe a la persona anterior.
+//   no se revocó. Ahí mismo se genera el token y se guarda su hash con el de la dirección. Reasignar con el correo en cola no le escribe a
+//   la persona anterior. La persona también queda bloqueada: corregir su correo ocurre antes o después, no en medio.
 // RN-TCK-55 · Solo se escribe a los dominios de `TICKETS_CORREO_DOMINIOS_PRUEBA` (`*` = a todos). Se mira antes de generar el token: un
-//   correo que no va a salir no invalida el enlace anterior.
+//   correo que no va a salir no invalida el enlace anterior. Y si falla al enviarse, `reponer` deja el enlace como estaba.
 // RN-TCK-65 · Hasta 10 «Creado» por hora a una misma dirección (§6.3): la escribe cualquiera, y sin tope serviría para llenarle el buzón a
 //   otra persona. El ticket entra igual. Se cuentan los anteriores a este, así que dos procesos deciden lo mismo.
 import { and, count, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
@@ -18,7 +19,7 @@ import {
 import type { Tx } from './flito-tickets.bitacora.js';
 import { hashSecreto } from './flito-tickets.credenciales.js';
 import { asignableActivo, correoAsignable, puedenVer } from './flito-tickets.directorio.js';
-import { nuevoToken } from './flito-tickets.enlaces.js';
+import { huellaCorreo, nuevoToken } from './flito-tickets.enlaces.js';
 import { NOMBRE_ESTADO } from './flito-tickets.estados.js';
 import {
   correoAsignado, correoAvance, correoCambio, correoCreado, correoResuelto, type Acceso, type CorreoArmado,
@@ -27,7 +28,8 @@ import {
 type Correo = typeof flitoTicketCorreos.$inferSelect;
 export type Omision =
   | 'sin_correo' | 'sin_texto' | 'dominio_no_permitido' | 'tope_direccion' | 'ya_no_aplica' | 'otro_responsable' | 'responsable_inactivo' | 'sin_enlace';
-export type Preparado = { para: string; correo: CorreoArmado } | { omitir: Omision };
+/** `reponer`, solo si se cambió el token: lo deshace. Hay que llamarlo si el correo no salió. */
+export type Preparado = { para: string; correo: CorreoArmado; reponer?: () => Promise<void> } | { omitir: Omision };
 
 const DIA_MS = 86_400_000;
 const HORA_MS = 3_600_000;
@@ -36,7 +38,8 @@ const t = flitoTickets;
 
 export function dominioPermitido(correo: string): boolean {
   const dominios = env.TICKETS_CORREO_DOMINIOS_PRUEBA;
-  return dominios === '*' || dominios.includes(correo.slice(correo.lastIndexOf('@') + 1).toLowerCase());
+  const [, dominio, sobra] = correo.split('@');
+  return dominio !== undefined && sobra === undefined && (dominios === '*' || dominios.includes(dominio.toLowerCase()));
 }
 
 const base = () => env.PUBLIC_URL.replace(/\/+$/, '');
@@ -81,15 +84,25 @@ async function fraseDelCambio(tx: Tx, numero: number, eventoId: string): Promise
 }
 
 /** El token nuevo del enlace vivo de esta asignación; NULL si no hay o lo revocaron. El anterior deja de servir. */
-async function tokenPara(tx: Tx, correo: Correo): Promise<string | null> {
+async function tokenPara(tx: Tx, correo: Correo, para: string): Promise<{ token: string; reponer: () => Promise<void> } | null> {
   if (!correo.enlaceId) return null;
   const e = flitoTicketEnlaces;
+  const [antes] = await tx.select({ tokenHash: e.tokenHash, correoHash: e.correoHash, emitidoEn: e.emitidoEn, venceEn: e.venceEn }).from(e)
+    .where(and(eq(e.id, correo.enlaceId), eq(e.asignableId, correo.asignableId!), isNull(e.revocadoEn))).for('update');
+  if (!antes) return null;
   const token = nuevoToken();
+  const tokenHash = hashSecreto(token);
   const ahora = Date.now();
-  const [vivo] = await tx.update(e)
-    .set({ tokenHash: hashSecreto(token), emitidoEn: new Date(ahora), venceEn: new Date(ahora + TICKET_ENLACE_DIAS * DIA_MS) })
-    .where(and(eq(e.id, correo.enlaceId), eq(e.asignableId, correo.asignableId!), isNull(e.revocadoEn))).returning({ id: e.id });
-  return vivo ? token : null;
+  await tx.update(e)
+    .set({ tokenHash, correoHash: huellaCorreo(para), emitidoEn: new Date(ahora), venceEn: new Date(ahora + TICKET_ENLACE_DIAS * DIA_MS) })
+    .where(eq(e.id, correo.enlaceId));
+  return {
+    token,
+    // Solo si sigue siendo el de este intento: mientras se enviaba pudieron revocarlo, vaciarlo o emitir otro.
+    reponer: async () => {
+      await db.update(e).set(antes).where(and(eq(e.id, correo.enlaceId!), eq(e.tokenHash, tokenHash), isNull(e.revocadoEn)));
+    },
+  };
 }
 
 async function paraAsignado(correo: Correo): Promise<Preparado> {
@@ -100,6 +113,8 @@ async function paraAsignado(correo: Correo): Promise<Preparado> {
     if (f!.asignableId !== correo.asignableId) return { omitir: 'otro_responsable' };
     const resuelto = f!.estado === 'resuelto';
     if (resuelto && correo.plantilla !== 'cambio') return { omitir: 'ya_no_aplica' };
+    // En una consulta aparte: si hubo que esperar, la siguiente ya lee el correo y la cuenta nuevos.
+    await tx.select({ id: flitoTicketAsignables.id }).from(flitoTicketAsignables).where(eq(flitoTicketAsignables.id, correo.asignableId!)).for('share');
     const [persona] = await tx.select({ para: correoAsignable, usuarioId: flitoTicketAsignables.usuarioId, activo: asignableActivo })
       .from(flitoTicketAsignables).leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId))
       .where(eq(flitoTicketAsignables.id, correo.asignableId!));
@@ -109,16 +124,19 @@ async function paraAsignado(correo: Correo): Promise<Preparado> {
     if (!dominioPermitido(para)) return { omitir: 'dominio_no_permitido' };
 
     let acceso: Acceso = null;
+    let reponer: (() => Promise<void>) | undefined;
     if (usuarioId !== null && conAcceso.has(usuarioId)) acceso = { tipo: 'consola', url: `${base()}/flito/soporte/tickets/${f!.numero}` };
     else if (!resuelto) {
-      const token = await tokenPara(tx, correo);
-      if (!token) return { omitir: 'sin_enlace' };
-      acceso = { tipo: 'enlace', url: `${base()}/soporte/asignado#${token}` };
+      const nuevo = await tokenPara(tx, correo, para);
+      if (!nuevo) return { omitir: 'sin_enlace' };
+      reponer = nuevo.reponer;
+      acceso = { tipo: 'enlace', url: `${base()}/soporte/asignado#${nuevo.token}` };
     }
     const [sistema] = await tx.select({ nombre: flitoTicketSistemas.nombre }).from(flitoTicketSistemas).where(eq(flitoTicketSistemas.id, f!.sistemaId));
     const datos = { numero: f!.numero, titulo: f!.titulo, sistema: sistema!.nombre, prioridad: await nombrePrioridad(tx, f!.prioridad), acceso };
     return {
       para,
+      reponer,
       correo: correo.plantilla === 'cambio'
         ? correoCambio({ ...datos, cambio: await fraseDelCambio(tx, f!.numero, correo.eventoId!) })
         : correoAsignado(datos, correo.plantilla === 'renovacion'),

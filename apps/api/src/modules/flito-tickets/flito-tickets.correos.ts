@@ -4,12 +4,15 @@
 // RN-TCK-48 · Clave única por suceso: repetir una acción no repite su correo.
 // RN-TCK-49 · Se toma una fila a la vez, con `FOR UPDATE SKIP LOCKED`. Tomarla cuenta el intento y la aparta `TOMADA_MS`: si el proceso
 //   muere, vuelve sola a la cola. Hasta 5 intentos, con espera creciente. La garantía es «al menos una vez»: si muere entre enviar y
-//   anotarlo, ese correo puede salir dos veces.
+//   anotarlo, ese correo puede salir dos veces. De un mismo enlace se envía un correo a la vez: si fallan dos juntos, el segundo repondría
+//   el token del primero, que nadie recibió.
 // RN-TCK-50 · Hasta 25 por minuto ENTRE TODOS los procesos. Exchange Online admite 30 por minuto y buzón, y rechaza el resto
 //   («Exchange Online limits», Message rate limit); el margen es para los demás correos de FLITO, que salen del mismo buzón.
 // RN-TCK-51 · Sin servidor de correo, sin remitente o sin `TICKETS_CORREO_DOMINIOS_PRUEBA` no se toma ninguna fila: esperan en la cola.
 // RN-TCK-52 · Al log solo van ids, plantilla y códigos propios. El mensaje del servidor SMTP puede llevar la dirección.
-import { and, asc, count, eq, gt, gte, lt, lte, sql } from 'drizzle-orm';
+// RN-TCK-67 · Un correo que no sale no le quita el acceso al responsable: el enlace que ya tenía sigue sirviendo, y uno vencido sigue
+//   vencido y se puede renovar. Solo lo reemplaza el que salió.
+import { and, asc, count, eq, gt, gte, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { EditarCorreoAjustesBody, TicketCorreoAjustesDto } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
@@ -74,7 +77,10 @@ export async function tomarCorreo(quien: string): Promise<Correo | null> {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('flito_ticket_correos'))`);
     const [{ n }] = await tx.select({ n: count() }).from(c).where(gt(c.tomadoEn, new Date(Date.now() - MINUTO))) as [{ n: number }];
     if (n >= POR_MINUTO) return null;
-    const [libre] = await tx.select().from(c).where(and(pendiente(), lt(c.intentos, INTENTOS_MAX)))
+    const enEnvio = await tx.select({ enlaceId: c.enlaceId }).from(c)
+      .where(and(eq(c.estado, 'pendiente'), isNotNull(c.tomadoPor), gt(c.proximoIntentoEn, sql`now()`), isNotNull(c.enlaceId)));
+    const [libre] = await tx.select().from(c).where(and(
+      pendiente(), lt(c.intentos, INTENTOS_MAX), or(isNull(c.enlaceId), notInArray(c.enlaceId, enEnvio.map((x) => x.enlaceId!)))))
       .orderBy(asc(c.proximoIntentoEn), asc(c.creadoEn)).limit(1).for('update', { skipLocked: true });
     if (!libre) return null;
     const ahora = Date.now();
@@ -99,12 +105,14 @@ const cerrarAbandonados = () => db.update(c).set({ estado: 'error', ultimoCodigo
 type Resultado = 'enviado' | 'omitido' | 'fallido' | 'sin_configurar';
 
 async function despachar(correo: Correo, desde: string): Promise<Resultado> {
+  let reponer: (() => Promise<void>) | undefined;
   const fallar = async (codigo: string): Promise<Resultado> => {
+    await reponer?.();
     const agotado = correo.intentos >= INTENTOS_MAX;
     log.warn({ correoId: correo.id, plantilla: correo.plantilla, intento: correo.intentos, resultado: codigo, agotado }, 'no salió un correo de tickets');
     await cerrar(correo, agotado
       ? { estado: 'error', ultimoCodigo: codigo }
-      : { ultimoCodigo: codigo, proximoIntentoEn: new Date(Date.now() + ESPERAS_MS[correo.intentos - 1]!) });
+      : { ultimoCodigo: codigo, tomadoPor: null, proximoIntentoEn: new Date(Date.now() + ESPERAS_MS[correo.intentos - 1]!) });
     return 'fallido';
   };
   try {
@@ -113,14 +121,17 @@ async function despachar(correo: Correo, desde: string): Promise<Resultado> {
       await cerrar(correo, { estado: 'omitido', ultimoCodigo: listo.omitir });
       return 'omitido';
     }
+    reponer = listo.reponer;
     const { asunto, html, text } = listo.correo;
     const r = await sendEmail({ to: listo.para, subject: asunto, html, text, from: desde, fromName: NOMBRE_REMITENTE });
     if (r.ok) {
+      reponer = undefined; // Salió: aunque falle anotarlo, el enlace que vale es el que lleva.
       await cerrar(correo, { estado: 'enviado', enviadoEn: new Date(), ultimoCodigo: null, messageId: r.messageId?.slice(0, 255) });
       return 'enviado';
     }
     if (r.code === 'smtp_no_config' || r.code === 'sin_from') {
-      await cerrar(correo, { intentos: correo.intentos - 1, proximoIntentoEn: new Date(), ultimoCodigo: r.code });
+      await reponer?.();
+      await cerrar(correo, { intentos: correo.intentos - 1, tomadoPor: null, proximoIntentoEn: new Date(), ultimoCodigo: r.code });
       return 'sin_configurar';
     }
     return await fallar(r.code ?? 'error_smtp');

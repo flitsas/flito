@@ -2,15 +2,15 @@
 // Diseño: docs/diseno/epica-15202-soporte-tickets.md §4.2, §8.5 y §9.2.
 //
 // `flitoTicketCorreos` es la cola y guarda SOLO referencias: la dirección y el texto se resuelven al enviar.
-// `flitoTicketEnlaces` nace con la asignación y sin token; `tokenHash` (SHA-256) se pone al enviar cada correo, y el token no se
-// guarda en ninguna parte.
-import { char, check, index, pgTable, smallint, timestamp, unique, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+// `flitoTicketEnlaces` nace con la asignación y sin token; `tokenHash` y `correoHash` (SHA-256) se ponen al enviar cada correo;
+// ni el token ni la dirección se guardan.
+import { char, check, index, pgTable, smallint, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { flitoTicketAsignables, flitoTicketEventos, flitoTickets } from './flito-tickets.js';
 
 const instante = (nombre: string) => timestamp(nombre, { withTimezone: true });
 
-export type MotivoRevocacion = 'reasignado' | 'reemplazado' | 'resuelto' | 'desactivado' | 'cuenta_vinculada' | 'con_acceso' | 'manual';
+export type MotivoRevocacion = 'reasignado' | 'reemplazado' | 'resuelto' | 'desactivado' | 'con_acceso' | 'manual';
 
 export const flitoTicketEnlaces = pgTable('flito_ticket_enlaces', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -18,6 +18,8 @@ export const flitoTicketEnlaces = pgTable('flito_ticket_enlaces', {
   asignableId: uuid('asignable_id').notNull().references(() => flitoTicketAsignables.id, { onDelete: 'restrict' }),
   /** SHA-256 en hex. NULL hasta que sale el primer correo. */
   tokenHash: char('token_hash', { length: 64 }).unique('uq_flito_ticket_enlaces_hash'),
+  /** SHA-256 de la dirección a la que salió, en minúsculas. */
+  correoHash: char('correo_hash', { length: 64 }),
   emitidoEn: instante('emitido_en'),
   venceEn: instante('vence_en'),
   revocadoEn: instante('revocado_en'),
@@ -28,11 +30,12 @@ export const flitoTicketEnlaces = pgTable('flito_ticket_enlaces', {
   vivo: uniqueIndex('uq_flito_ticket_enlaces_vivo').on(t.ticketId).where(sql`${t.revocadoEn} IS NULL`),
   porAsignable: index('idx_flito_ticket_enlaces_asignable').on(t.asignableId).where(sql`${t.revocadoEn} IS NULL`),
   hashChk: check('ck_flito_ticket_enlaces_hash', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+  correoChk: check('ck_flito_ticket_enlaces_correo', sql`${t.correoHash} ~ '^[0-9a-f]{64}$'`),
   emitidoChk: check('ck_flito_ticket_enlaces_emitido',
-    sql`(${t.tokenHash} IS NULL) = (${t.emitidoEn} IS NULL) AND (${t.tokenHash} IS NULL) = (${t.venceEn} IS NULL)`),
+    sql`num_nulls(${t.tokenHash}, ${t.correoHash}, ${t.emitidoEn}, ${t.venceEn}) IN (0, 4)`),
   revocadoChk: check('ck_flito_ticket_enlaces_revocado', sql`(${t.revocadoEn} IS NULL) = (${t.motivoRevocacion} IS NULL)`),
   motivoChk: check('ck_flito_ticket_enlaces_motivo', sql`${t.motivoRevocacion} IN
-    ('reasignado','reemplazado','resuelto','desactivado','cuenta_vinculada','con_acceso','manual')`),
+    ('reasignado','reemplazado','resuelto','desactivado','con_acceso','manual')`),
 }));
 
 export type PlantillaCorreo = 'creado' | 'avance' | 'resuelto' | 'asignado' | 'cambio' | 'renovacion';

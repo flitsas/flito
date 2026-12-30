@@ -3,7 +3,8 @@
 -- Diseño: docs/diseno/epica-15202-soporte-tickets.md §4.2, §8.5 y §9.2.
 --
 --   · flito_ticket_enlaces: el acceso sin cuenta de quien tiene asignado el ticket. Nace con la asignación y sin token: el token se
---     genera al enviar el correo y aquí solo queda su SHA-256. Un enlace sin revocar por ticket, como mucho.
+--     genera al enviar el correo y aquí solo queda su SHA-256, junto con el de la dirección a la que salió: solo sirve mientras sea el
+--     correo de esa persona. Un enlace sin revocar por ticket, como mucho.
 --   · flito_ticket_correos: la cola. Solo referencias: ni la dirección ni el texto se guardan; se resuelven al enviar.
 --     `clave` única por suceso: repetir la acción no repite el correo.
 --   · flito_ticket_ajustes: una sola fila. Hoy lleva el remitente; sin él no sale ningún correo.
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS flito_ticket_enlaces (
   ticket_id         uuid        NOT NULL REFERENCES flito_tickets(id) ON DELETE RESTRICT,
   asignable_id      uuid        NOT NULL REFERENCES flito_ticket_asignables(id) ON DELETE RESTRICT,
   token_hash        char(64),
+  correo_hash       char(64),
   emitido_en        timestamptz,
   vence_en          timestamptz,
   revocado_en       timestamptz,
@@ -24,10 +26,11 @@ CREATE TABLE IF NOT EXISTS flito_ticket_enlaces (
   creado_en         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_flito_ticket_enlaces_hash UNIQUE (token_hash),
   CONSTRAINT ck_flito_ticket_enlaces_hash CHECK (token_hash ~ '^[0-9a-f]{64}$'),
-  CONSTRAINT ck_flito_ticket_enlaces_emitido CHECK ((token_hash IS NULL) = (emitido_en IS NULL) AND (token_hash IS NULL) = (vence_en IS NULL)),
+  CONSTRAINT ck_flito_ticket_enlaces_correo CHECK (correo_hash ~ '^[0-9a-f]{64}$'),
+  CONSTRAINT ck_flito_ticket_enlaces_emitido CHECK (num_nulls(token_hash, correo_hash, emitido_en, vence_en) IN (0, 4)),
   CONSTRAINT ck_flito_ticket_enlaces_revocado CHECK ((revocado_en IS NULL) = (motivo_revocacion IS NULL)),
   CONSTRAINT ck_flito_ticket_enlaces_motivo CHECK (motivo_revocacion IN
-    ('reasignado','reemplazado','resuelto','desactivado','cuenta_vinculada','con_acceso','manual'))
+    ('reasignado','reemplazado','resuelto','desactivado','con_acceso','manual'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_ticket_enlaces_vivo ON flito_ticket_enlaces (ticket_id) WHERE revocado_en IS NULL;
 CREATE INDEX IF NOT EXISTS idx_flito_ticket_enlaces_asignable ON flito_ticket_enlaces (asignable_id) WHERE revocado_en IS NULL;

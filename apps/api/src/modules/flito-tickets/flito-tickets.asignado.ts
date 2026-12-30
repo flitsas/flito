@@ -1,7 +1,8 @@
 // Lo que puede hacer el asignado con su enlace, sin sesión (Épica #15202, §9.2 y §6.5).
 //
 // RN-TCK-56 · El token se comprueba en cada petición contra su hash, y además que el ticket siga abierto, que él siga siendo el responsable,
-//   que esté activo y que no pueda entrar ya a la consola. Todo lo que no cumpla es el MISMO 404. Solo si venció por tiempo, 410.
+//   que esté activo, que su correo sea el mismo al que salió (RN-TCK-66) y que no pueda entrar ya a la consola. Todo lo que no
+//   cumpla es el MISMO 404. Solo si venció por tiempo, 410.
 // RN-TCK-57 · Ve una lista cerrada de campos: nunca una nota interna, un archivo del equipo o de un asignado anterior, el nombre o el contacto
 //   de quien reporta, ni otro ticket.
 // RN-TCK-58 · Su respuesta es un evento interno y no cambia el estado. Un archivo por respuesta.
@@ -24,8 +25,8 @@ import { avisarRespuestaDelAsignado } from './flito-tickets.avisos.js';
 import { registrarEventos, type Tx } from './flito-tickets.bitacora.js';
 import { encolarCorreo } from './flito-tickets.correos.js';
 import { hashSecreto } from './flito-tickets.credenciales.js';
-import { asignableActivo, equipoDeSoporte, puedenVer } from './flito-tickets.directorio.js';
-import { emitirEnlace, FORMATO_TOKEN } from './flito-tickets.enlaces.js';
+import { asignableActivo, correoAsignable, equipoDeSoporte, puedenVer } from './flito-tickets.directorio.js';
+import { emitirEnlace, FORMATO_TOKEN, huellaCorreo } from './flito-tickets.enlaces.js';
 import { EnlaceError, enlaceNoValido } from './flito-tickets.errors.js';
 
 const e = flitoTicketEnlaces;
@@ -40,16 +41,19 @@ export interface EnlaceAbierto {
 /** RN-TCK-56, en una sola condición. La usan la primera comprobación y la que se repite con el ticket bloqueado. */
 const sirve = (hash: string): SQL => and(
   eq(e.tokenHash, hash), isNull(e.revocadoEn), eq(t.asignableId, e.asignableId), inArray(t.estado, ['nuevo', 'en_gestion', 'en_espera']))!;
+/** La otra parte: salió a la dirección que la persona tiene hoy (RN-TCK-66). */
+const DIRECCION = { correoHash: e.correoHash, correo: correoAsignable };
+const esSuCorreo = (f: { correoHash: string | null; correo: string | null }): boolean => f.correo !== null && f.correoHash === huellaCorreo(f.correo);
 
 async function leer(token: string): Promise<EnlaceAbierto> {
   if (!FORMATO_TOKEN.test(token)) throw enlaceNoValido();
   const hash = hashSecreto(token);
   const [f] = await db.select({
     id: e.id, ticketId: e.ticketId, numero: t.numero, asignableId: e.asignableId, usuarioId: flitoTicketAsignables.usuarioId, venceEn: e.venceEn,
-    activo: asignableActivo,
+    activo: asignableActivo, ...DIRECCION,
   }).from(e).innerJoin(t, eq(t.id, e.ticketId)).innerJoin(flitoTicketAsignables, eq(flitoTicketAsignables.id, e.asignableId))
     .leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId)).where(sirve(hash));
-  if (!f?.activo) throw enlaceNoValido();
+  if (!f?.activo || !esSuCorreo(f)) throw enlaceNoValido();
   if (f.usuarioId !== null && (await puedenVer()).has(f.usuarioId)) {
     // Ya entra con su usuario. Se revoca para que no reviva si un día le quitan el permiso; el nuevo nace sin token.
     await db.transaction(async (tx) => {
@@ -70,8 +74,10 @@ export async function abrirEnlace(token: string): Promise<EnlaceAbierto> {
 }
 
 async function sigueSirviendo(tx: Tx, hash: string): Promise<boolean> {
-  const [f] = await tx.select({ id: e.id }).from(e).innerJoin(t, eq(t.id, e.ticketId)).where(sirve(hash));
-  return f !== undefined;
+  const [f] = await tx.select(DIRECCION).from(e).innerJoin(t, eq(t.id, e.ticketId))
+    .innerJoin(flitoTicketAsignables, eq(flitoTicketAsignables.id, e.asignableId))
+    .leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId)).where(sirve(hash));
+  return f !== undefined && esSuCorreo(f);
 }
 
 /** RN-TCK-59. Reasignar y resolver actualizan el ticket: con él bloqueado, ocurren antes o después, no en medio. */
@@ -152,7 +158,7 @@ export const adjuntarConEnlace = async (x: EnlaceAbierto, respuestaId: string, a
     fila: { visibilidad: 'asignado', asignableId: x.asignableId, eventoId: respuestaId },
     comprobar: async (tx, sha256) => {
       if (!await sigueSirviendo(tx, x.hash)) throw enlaceNoValido();
-      const [otro] = await tx.select({ sha256: a.sha256 }).from(a).where(eq(a.eventoId, respuestaId));
+      const [otro] = await tx.select({ sha256: a.sha256 }).from(a).where(and(eq(a.ticketId, x.ticketId), eq(a.eventoId, respuestaId)));
       if (otro && otro.sha256 !== sha256) throw new EnlaceError(409, 'respuesta_con_archivo', 'Esa respuesta ya tiene su archivo. Escriba otra para enviar uno más.');
     },
   });

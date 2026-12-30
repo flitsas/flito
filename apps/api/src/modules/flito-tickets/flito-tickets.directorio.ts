@@ -4,7 +4,7 @@
 // RN-TCK-12 · Vincular una cuenta es siempre manual: `users.email` no es único ni verificado. La coincidencia solo se sugiere.
 // RN-TCK-13 · «Con acceso» mira la función `tickets.consola.ver`, no si existe usuario.
 // RN-TCK-14 · Desactivar es siempre posible: sus tickets quedan con responsable inactivo y vuelven a «sin tomar». Sus enlaces dejan
-//   de servir en el momento. Vincular una cuenta también los cambia: el que tenía deja de servir.
+//   de servir en el momento. También al corregir su correo o vincular una cuenta; ahí le llega otro si lo necesita (RN-TCK-66).
 import { and, asc, count, eq, ilike, inArray, isNotNull, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import {
   FUNCION_TICKETS_OPERAR, FUNCION_TICKETS_VER,
@@ -16,7 +16,7 @@ import { flitoTicketAsignables, flitoTickets, permisosRoles, users } from '../..
 import { usuariosConFuncion } from '../../shared/permisos-efectivos.js';
 import { esCodigoPg } from '../../shared/utils/pg-error.js';
 import type { Tx } from './flito-tickets.bitacora.js';
-import { reemplazarEnlacesDe, revocarEnlacesDe } from './flito-tickets.enlaces.js';
+import { reenviarEnlacesDe, revocarEnlacesDe, vaciarEnlacesDe } from './flito-tickets.enlaces.js';
 import { TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 
 /** Un selector no pagina: si el directorio crece por encima de esto, el selector necesita búsqueda. */
@@ -145,10 +145,14 @@ export async function editarAsignable(id: string, cambios: EditarAsignableBody):
   const deLaCuenta = cambios.nombre !== undefined || cambios.correo !== undefined;
   try {
     const fila = await db.transaction(async (tx) => {
+      const [antes] = await tx.select({ correo: flitoTicketAsignables.correo }).from(flitoTicketAsignables)
+        .where(eq(flitoTicketAsignables.id, id)).for('no key update');
       const [f] = await tx.update(flitoTicketAsignables).set(cambios)
         .where(and(eq(flitoTicketAsignables.id, id), deLaCuenta ? isNull(flitoTicketAsignables.usuarioId) : undefined))
         .returning({ id: flitoTicketAsignables.id });
-      if (f && cambios.activo === false) await revocarEnlacesDe(tx, id, 'desactivado');
+      if (!f) return f;
+      if (cambios.activo === false) await revocarEnlacesDe(tx, id, 'desactivado');
+      else if (cambios.correo !== undefined && cambios.correo.toLowerCase() !== antes!.correo?.toLowerCase()) await reenviarEnlacesDe(tx, id);
       return f;
     });
     const actual = await leerUno(id);
@@ -162,12 +166,16 @@ export async function editarAsignable(id: string, cambios: EditarAsignableBody):
 /** Misma fila: tickets y bitácora apuntan aquí, así que el historial no cambia. */
 export async function vincularAsignable(id: string, usuarioId: number, actorId: number): Promise<TicketAsignableDto> {
   await exigirCuenta(usuarioId);
+  const conAcceso = await puedenVer();
   try {
     const fila = await db.transaction(async (tx) => {
       const [f] = await tx.update(flitoTicketAsignables)
         .set({ usuarioId, vinculadoEn: new Date(), vinculadoPorId: actorId })
         .where(and(eq(flitoTicketAsignables.id, id), isNull(flitoTicketAsignables.usuarioId))).returning({ id: flitoTicketAsignables.id });
-      if (f) await reemplazarEnlacesDe(tx, id, 'cuenta_vinculada');
+      if (f) {
+        if (!conAcceso.has(usuarioId)) await reenviarEnlacesDe(tx, id);
+        await vaciarEnlacesDe(tx, id);
+      }
       return f;
     });
     const actual = await leerUno(id);

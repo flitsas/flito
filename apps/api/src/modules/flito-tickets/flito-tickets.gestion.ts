@@ -159,7 +159,8 @@ export async function reenviarEnlace(id: string): Promise<TicketMutadoDto> {
     const vivo = await enlaceVivo(tx, id);
     const c = flitoTicketCorreos;
     const [enCola] = vivo
-      ? await tx.select({ id: c.id }).from(c).where(and(eq(c.enlaceId, vivo), eq(c.estado, 'pendiente'), eq(c.plantilla, 'asignado'))) : [];
+      ? await tx.select({ id: c.id }).from(c)
+        .where(and(eq(c.ticketId, id), eq(c.enlaceId, vivo), eq(c.estado, 'pendiente'), eq(c.plantilla, 'asignado'))) : [];
     if (enCola) return t;
     const enlaceId = await emitirEnlace(tx, id, t.asignableId, 'reemplazado');
     await encolarCorreo(tx, {
