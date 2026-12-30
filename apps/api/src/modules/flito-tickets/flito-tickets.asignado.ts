@@ -26,7 +26,7 @@ import { registrarEventos, type Tx } from './flito-tickets.bitacora.js';
 import { encolarCorreo } from './flito-tickets.correos.js';
 import { hashSecreto } from './flito-tickets.credenciales.js';
 import { asignableActivo, correoAsignable, equipoDeSoporte, puedenVer } from './flito-tickets.directorio.js';
-import { emitirEnlace, FORMATO_TOKEN, huellaCorreo } from './flito-tickets.enlaces.js';
+import { emitirEnlace, esSuCorreo, FORMATO_TOKEN } from './flito-tickets.enlaces.js';
 import { EnlaceError, enlaceNoValido } from './flito-tickets.errors.js';
 
 const e = flitoTicketEnlaces;
@@ -41,9 +41,8 @@ export interface EnlaceAbierto {
 /** RN-TCK-56, en una sola condición. La usan la primera comprobación y la que se repite con el ticket bloqueado. */
 const sirve = (hash: string): SQL => and(
   eq(e.tokenHash, hash), isNull(e.revocadoEn), eq(t.asignableId, e.asignableId), inArray(t.estado, ['nuevo', 'en_gestion', 'en_espera']))!;
-/** La otra parte: salió a la dirección que la persona tiene hoy (RN-TCK-66). */
+/** La otra parte, con `esSuCorreo`. */
 const DIRECCION = { correoHash: e.correoHash, correo: correoAsignable };
-const esSuCorreo = (f: { correoHash: string | null; correo: string | null }): boolean => f.correo !== null && f.correoHash === huellaCorreo(f.correo);
 
 async function leer(token: string): Promise<EnlaceAbierto> {
   if (!FORMATO_TOKEN.test(token)) throw enlaceNoValido();

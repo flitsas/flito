@@ -446,6 +446,7 @@ interface CrearTicketSistema {
 | `GET /:id/sugerencias` (causas conocidas) | `tickets.consola.ver` |
 | `POST /` (a nombre de otra persona) · `POST /:id/adjuntos` | `tickets.consola.crear` |
 | `POST /:id/estado` · `/clasificacion` · `/asignar` · `/notas` · `/respuestas` · `/preguntas` | `tickets.gestion.operar` |
+| `POST /:id/respuestas/vista` (cómo le llegaría al cliente; no guarda ni envía) · `POST /opciones/companias/buscar` | `tickets.gestion.operar` |
 | `POST /:id/enlace/reenviar` · `/enlace/revocar` · `/preguntas/:preguntaId/anular` | `tickets.gestion.operar` |
 | `POST /:id/resolver` · `POST /:id/reabrir` | `tickets.gestion.resolver` |
 | `POST /incidentes/buscar` · `GET /incidentes/:id` | `tickets.consola.ver` |
@@ -601,6 +602,8 @@ Reglas comunes:
 |---|---|---|
 | Bandeja y búsqueda | `flito_ticket` / `search`, solo cantidad de filas | Sigue, queda en el log (regla 16: bandejas fallan abierto) |
 | Detalle y bitácora | `flito_ticket` / `read`, `resource_id` = número | Sigue, queda en el log |
+| Vista previa del correo al cliente: lleva su dirección | `flito_ticket` / `read`, `resource_id` = número | Sigue, queda en el log |
+| Buscar el cliente de un ticket: puede ser una persona | `client` / `search`, solo cantidad de filas | Sigue, queda en el log |
 | Descarga de adjunto con sesión | `flito_ticket` / `export` | Sigue, queda en el log |
 | Consulta o descarga con enlace de asignado | `flito_ticket` / `read` o `export`, `user_id` NULL, motivo con el id del asignable | **503 sin datos** (`logPiiAccessOrThrow`, ADR-0058 D6): es el único rastro |
 | Directorio de asignables | `flito_ticket_asignable` / `read` | Sigue, queda en el log |

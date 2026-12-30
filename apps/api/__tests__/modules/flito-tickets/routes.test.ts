@@ -33,9 +33,10 @@ vi.mock('../../../src/shared/pii-audit.js', async (o) => ({ ...await o<object>()
 /** Cada función del servicio llama a `h.servicio(nombre, ...args)`. */
 const espiar = (...nombres: string[]) => Object.fromEntries(nombres.map((n) => [n, (...a: unknown[]) => h.servicio(n, ...a)]));
 const M = '../../../src/modules/flito-tickets/flito-tickets';
-vi.mock('../../../src/modules/flito-tickets/flito-tickets.service.js', () => espiar('buscarTickets', 'crearDesdeConsola', 'leerBitacora', 'leerTicket', 'exigirCompania'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.service.js', () => espiar('buscarTickets', 'crearDesdeConsola', 'leerBitacora', 'leerTicket', 'exigirCompania', 'buscarCompanias'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.gestion.js', () => espiar('anotarTicket', 'asignarTicket', 'cambiarEstadoTicket', 'clasificarTicket', 'reabrirTicket', 'reenviarEnlace', 'resolverTicket', 'responderTicket', 'revocarEnlace'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.correos.js', () => espiar('leerAjustesCorreo', 'editarAjustesCorreo'));
+vi.mock('../../../src/modules/flito-tickets/flito-tickets.correos.consulta.js', () => espiar('vistaDelCorreo'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.asignado.js', () => espiar('abrirEnlace'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.catalogos.js', () => espiar('leerOpciones', 'leerCatalogos', 'crearEnCatalogo', 'editarCatalogo', 'editarPrioridad', 'fijarReglaArea', 'listarReglasArea', 'quitarReglaArea'));
 vi.mock('../../../src/modules/flito-tickets/flito-tickets.credenciales.js', () => espiar('listarSistemas', 'crearSistema', 'editarSistema', 'emitirCredencial', 'rotarCredencial', 'revocarCredencial'));
@@ -71,6 +72,7 @@ const MUTADO = { id: ID, numero: 100042, estado: 'en_gestion', motivoEspera: nul
 const RUTAS: [string, string, object | undefined, string, number][] = [
   ['get', '/opciones', undefined, F.ver, 200],
   ['get', `/opciones/modulos?sistemaId=${ID}`, undefined, F.ver, 200],
+  ['post', '/opciones/companias/buscar', { texto: MARCA }, F.operar, 200],
   ['get', '/asignables', undefined, F.operar, 200],
   ['post', '/', ALTA, F.crear, 201],
   ['post', '/buscar', {}, F.ver, 200],
@@ -84,6 +86,7 @@ const RUTAS: [string, string, object | undefined, string, number][] = [
   ['post', `/${ID}/asignar`, { version: 1, aMi: true }, F.operar, 200],
   ['post', `/${ID}/notas`, { nota: MARCA }, F.operar, 201],
   ['post', `/${ID}/respuestas`, { version: 1, mensajePublico: MARCA }, F.operar, 201],
+  ['post', `/${ID}/respuestas/vista`, { plantilla: 'avance', mensajePublico: MARCA }, F.operar, 200],
   ['post', `/${ID}/resolver`, { version: 1, mensajePublico: MARCA, notaInterna: MARCA }, F.resolver, 200],
   ['post', `/${ID}/reabrir`, { version: 1, motivo: MARCA }, F.resolver, 200],
   ['post', `/${ID}/enlace/reenviar`, undefined, F.operar, 202],
@@ -114,7 +117,7 @@ const RUTAS: [string, string, object | undefined, string, number][] = [
   ['post', `/credenciales/${ID}/rotar`, {}, F.credenciales, 201],
   ['post', `/credenciales/${ID}/revocar`, undefined, F.credenciales, 200],
 ];
-const LECTURAS_CON_PII = new Set(['/asignables', '/buscar', '/numero/100042', `/${ID}`, `/${ID}/eventos`, `/${ID}/adjuntos/${ID}`, '/directorio/buscar', '/directorio/cuentas/buscar']);
+const LECTURAS_CON_PII = new Set(['/asignables', '/opciones/companias/buscar', `/${ID}/respuestas/vista`, '/buscar', '/numero/100042', `/${ID}`, `/${ID}/eventos`, `/${ID}/adjuntos/${ID}`, '/directorio/buscar', '/directorio/cuentas/buscar']);
 
 const llamar = (t: string | null, metodo: string, ruta: string, cuerpo?: object) => {
   const r = (request(app) as unknown as Record<string, (u: string) => request.Test>)[metodo]!(`/api/flito/tickets${ruta}`);
@@ -137,7 +140,8 @@ beforeEach(async () => {
   h.servicio.mockImplementation(async (nombre: string) => {
     if (nombre === 'buscarTickets' || nombre === 'buscarAsignables') return { filas: [{}, {}], total: 2, pagina: 1, tamano: 25 };
     if (nombre === 'leerBitacora') return { numero: 100042, eventos: [], siguiente: null };
-    if (nombre === 'opcionesAsignables' || nombre === 'buscarCuentas') return [{ id: 1, nombre: 'X' }];
+    if (nombre === 'vistaDelCorreo') return { numero: 100042, para: 'marca@privada.co', asunto: 'Avance', texto: MARCA, impedimento: null };
+    if (nombre === 'buscarCompanias' || nombre === 'opcionesAsignables' || nombre === 'buscarCuentas') return [{ id: 1, nombre: 'X' }];
     if (nombre === 'crearDesdeConsola') return { id: ID, numero: 100042, estado: 'nuevo', repetido: false, avisos: [] };
     if (nombre === 'ticketDeConsola') return { id: ID, numero: 100042 };
     if (nombre === 'guardarAdjunto') return { id: OTRO, repetido: false };
@@ -239,6 +243,17 @@ describe('entrada y errores', () => {
     expect(h.servicio).not.toHaveBeenCalled();
     for (const f of ['2000-01-01T00:00:00Z', '2026-12-30T08:00:00-05:00', '2099-12-31T23:59:59Z']) expect(await con(f), f).toBe(200);
   });
+  it('la vista del correo sale tal cual, sin el número; el cuerpo no admite otra plantilla ni la versión', async () => {
+    const r = await llamar(todo, 'post', `/${ID}/respuestas/vista`, { plantilla: 'resuelto', mensajePublico: ' Ya quedó ' });
+    expect(r.body).toEqual({ para: 'marca@privada.co', asunto: 'Avance', texto: MARCA, impedimento: null });
+    expect(h.servicio).toHaveBeenCalledWith('vistaDelCorreo', ID, { plantilla: 'resuelto', mensajePublico: 'Ya quedó' });
+    h.servicio.mockClear();
+    for (const c of [{ plantilla: 'creado', mensajePublico: 'x' }, { plantilla: 'avance' }, { plantilla: 'avance', mensajePublico: ' ' },
+      { plantilla: 'avance', mensajePublico: 'x', version: 1 }]) {
+      expect((await llamar(todo, 'post', `/${ID}/respuestas/vista`, c)).status, JSON.stringify(c)).toBe(400);
+    }
+    expect(h.servicio).not.toHaveBeenCalled();
+  });
   it('crear: 201 con auditoría; repetido, 200 sin ella', async () => {
     expect((await llamar(todo, 'post', '/', ALTA)).status).toBe(201);
     expect(h.audit).toHaveBeenCalledTimes(1);
@@ -286,7 +301,7 @@ describe('rastro', () => {
       h.pii.mockClear();
       const res = await llamar(todo, m, r, c);
       expect(res.headers['cache-control'], r).toBe('no-store');
-      const lectura = m === 'get' || r.endsWith('/buscar');
+      const lectura = m === 'get' || /\/(buscar|vista)$/.test(r);
       expect(h.pii.mock.calls.length, `pii ${m} ${r}`).toBe(LECTURAS_CON_PII.has(r) ? 1 : 0);
       expect(h.audit.mock.calls.length, `audit ${m} ${r}`).toBe(lectura ? 0 : 1);
       const rastro = JSON.stringify([...h.pii.mock.calls.map((x) => x[1]), ...h.audit.mock.calls.map((x) => x[1])]);
@@ -298,6 +313,19 @@ describe('rastro', () => {
     expect(h.pii.mock.calls[0]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: null, accion: 'search', motivo: 'Bandeja · 2 filas' });
     await llamar(todo, 'get', `/${ID}`);
     expect(h.pii.mock.calls[1]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'read' });
+  });
+});
+
+describe('vista previa del correo', () => {
+  it('queda registrada como lectura del ticket, sin el mensaje ni la dirección; un fallo no lleva el mensaje al log', async () => {
+    await llamar(todo, 'post', `/${ID}/respuestas/vista`, { plantilla: 'avance', mensajePublico: MARCA });
+    expect(h.pii.mock.calls[0]![1]).toEqual({
+      resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'read', motivo: 'Vista previa del correo', camposAccedidos: ['titulo', 'reportante_correo'],
+    });
+    h.servicio.mockRejectedValue(new DrizzleQueryError(`select -- ${MARCA}`, [MARCA], Object.assign(new Error(MARCA), { code: '08006' })));
+    const r = await llamar(todo, 'post', `/${ID}/respuestas/vista`, { plantilla: 'avance', mensajePublico: MARCA });
+    expect(r.status).toBe(500);
+    expect(r.text + inspect(log.recibido, { depth: Infinity, showHidden: true })).not.toContain(MARCA);
   });
 });
 

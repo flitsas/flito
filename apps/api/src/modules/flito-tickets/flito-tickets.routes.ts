@@ -17,14 +17,16 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { contentDispositionArchivo } from '../../shared/utils/content-disposition.js';
+import { registrarAccesoCliente } from '../siigo/siigo.pii.js';
 import { abrirAdjunto, conArchivo, guardarAdjunto, ticketDeConsola } from './flito-tickets.adjuntos.js';
 import configRoutes from './flito-tickets.config.routes.js';
 import credencialesRoutes from './flito-tickets.credenciales.routes.js';
 import { leerOpciones } from './flito-tickets.catalogos.js';
+import { vistaDelCorreo } from './flito-tickets.correos.consulta.js';
 import { opcionesAsignables } from './flito-tickets.directorio.js';
 import {
-  asignarSchema, buscarTicketsSchema, clasificarSchema, crearTicketSchema, estadoSchema, notaSchema, paramsAdjunto, paramsId, paramsNumero,
-  queryEventos, querySistema, reabrirSchema, resolverSchema, responderSchema,
+  asignarSchema, buscarCompaniasSchema, buscarTicketsSchema, clasificarSchema, crearTicketSchema, estadoSchema, notaSchema, paramsAdjunto, paramsId, paramsNumero,
+  queryEventos, querySistema, reabrirSchema, resolverSchema, responderSchema, vistaCorreoSchema,
 } from './flito-tickets.esquemas.js';
 import {
   anotarTicket, asignarTicket, cambiarEstadoTicket, clasificarTicket, reabrirTicket, reenviarEnlace, resolverTicket, responderTicket,
@@ -32,7 +34,7 @@ import {
 } from './flito-tickets.gestion.js';
 import { ruta, usuarioDe, validar } from './flito-tickets.http.js';
 import { opcionesDeModulo } from './flito-tickets.modulos.js';
-import { buscarTickets, crearDesdeConsola, leerBitacora, leerTicket } from './flito-tickets.service.js';
+import { buscarCompanias, buscarTickets, crearDesdeConsola, leerBitacora, leerTicket } from './flito-tickets.service.js';
 import solicitudesRoutes from './flito-tickets.solicitudes.routes.js';
 import type { TicketDetalleDto, TicketMutadoDto } from '@operaciones/shared-types';
 
@@ -64,6 +66,13 @@ router.get('/opciones', exigirFuncion('tickets.consola.ver'), ruta(async (_req, 
 /** `?sistemaId=` → módulos y submódulos vigentes del sistema. */
 router.get('/opciones/modulos', exigirFuncion('tickets.consola.ver'), ruta(async (req, res) => {
   res.json(await opcionesDeModulo(validar(querySistema, req.query).sistemaId));
+}));
+
+/** `BuscarCompaniasTicketBody` → `TicketCompaniaOpcionDto[]`, hasta 20. Lo escrito va en el cuerpo: una compañía puede ser una persona. */
+router.post('/opciones/companias/buscar', exigirFuncion('tickets.gestion.operar'), ruta(async (req, res) => {
+  const companias = await buscarCompanias(validar(buscarCompaniasSchema, req.body).texto);
+  await registrarAccesoCliente(req, { accion: 'search', campos: ['name'], filas: companias.length });
+  res.json(companias);
 }));
 
 /** A quién se le puede asignar. Sin correo. */
@@ -190,6 +199,16 @@ router.post('/:id/respuestas', exigirFuncion('tickets.gestion.operar'), ruta(asy
   const t = await responderTicket(validar(paramsId, req.params).id, validar(responderSchema, req.body), usuarioDe(req));
   await auditar(req, 'responder', t);
   res.status(201).json(t);
+}));
+
+/** `VistaCorreoTicketBody` → `TicketCorreoVistaDto`: cómo le llegaría a quien reportó. No guarda ni envía nada. Lleva su correo, así que queda
+ *  registrada como lectura del ticket (§9.3). */
+router.post('/:id/respuestas/vista', exigirFuncion('tickets.gestion.operar'), ruta(async (req, res) => {
+  const { numero, ...vista } = await vistaDelCorreo(validar(paramsId, req.params).id, validar(vistaCorreoSchema, req.body));
+  await logPiiAccess(req, {
+    resourceTipo: 'flito_ticket', resourceId: numero, accion: 'read', motivo: 'Vista previa del correo', camposAccedidos: ['titulo', 'reportante_correo'],
+  });
+  res.json(vista);
 }));
 
 /** Un enlace nuevo por correo para el responsable que no entra a la consola; el anterior deja de servir. 202: sale con la cola. */

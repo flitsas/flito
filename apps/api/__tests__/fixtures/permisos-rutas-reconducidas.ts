@@ -1075,6 +1075,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #15202 (ADR-0069): tickets de soporte; nacen en el árbol (0398 y 0399, a `admin`).
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/opciones', codigo: 'tickets.consola.ver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/opciones/modulos', codigo: 'tickets.consola.ver' },
+  { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/opciones/companias/buscar', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'GET', ruta: '/asignables', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/', codigo: 'tickets.consola.crear' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/', condicion: 'asignar', codigo: 'tickets.gestion.operar' },
@@ -1089,6 +1090,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/asignar', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/notas', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/respuestas', codigo: 'tickets.gestion.operar' },
+  { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/respuestas/vista', codigo: 'tickets.gestion.operar' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/resolver', codigo: 'tickets.gestion.resolver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/reabrir', codigo: 'tickets.gestion.resolver' },
   { fichero: 'flito-tickets/flito-tickets.routes.ts', metodo: 'POST', ruta: '/:id/enlace/reenviar', codigo: 'tickets.gestion.operar' },

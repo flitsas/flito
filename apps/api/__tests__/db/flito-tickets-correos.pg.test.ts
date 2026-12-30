@@ -34,6 +34,7 @@ const G = await import('../../src/modules/flito-tickets/flito-tickets.gestion.js
 const D = await import('../../src/modules/flito-tickets/flito-tickets.directorio.js');
 const Q = await import('../../src/modules/flito-tickets/flito-tickets.correos.js');
 const E = await import('../../src/modules/flito-tickets/flito-tickets.asignado.js');
+const { vistaDelCorreo } = await import('../../src/modules/flito-tickets/flito-tickets.correos.consulta.js');
 const V = await import('../../src/modules/flito-tickets/flito-tickets.avisos.js');
 const Adj = await import('../../src/modules/flito-tickets/flito-tickets.adjuntos.js');
 const Api = await import('../../src/modules/flito-tickets/flito-tickets.sistemas.service.js');
@@ -547,5 +548,83 @@ describe.skipIf(!URL_BASE)('campana', () => {
     expect((await listarAvisosNoVistos(ana)).avisos).toMatchObject([{ tipo: 'tickets_nuevos', cantidad: 1, refId: deBeto.id, numero: deBeto.numero }]);
     expect((await listarAvisosNoVistos(beto)).avisos).toMatchObject([{ tipo: 'tickets_nuevos', cantidad: 2, refId: null, numero: null }]);
     expect((await listarAvisosNoVistos(auditor)).avisos).toEqual([]);
+  }));
+});
+
+describe.skipIf(!URL_BASE)('lo que muestra la ficha', () => {
+  const ficha = async (id: string) => {
+    const { correos, enlace, responsable } = await S.leerTicket({ id });
+    return { cliente: correos.cliente && [correos.cliente.plantilla, correos.cliente.estado, correos.cliente.codigo],
+      responsable: correos.responsable && [correos.responsable.plantilla, correos.responsable.estado, correos.responsable.codigo],
+      enlace: enlace?.estado ?? null, acceso: responsable?.acceso ?? null };
+  };
+  /** `creado_en` es `now()` de la transacción, igual para todos: se atrasan los que ya hay para que el siguiente sea el último. */
+  const envejecer = (tx: Tx) => tx`UPDATE flito_ticket_correos SET creado_en = creado_en - interval '1 hour'`;
+
+  it('de «sin enviar» a vigente, vencido, revocado y otra vez; y ninguno si entra con su cuenta o el ticket se resolvió', () => conMundo(async ({ tx, crear, asignar, ana, beto, oscar, version }) => {
+    const t = await crear();
+    expect(await ficha(t.id)).toEqual({ cliente: ['creado', 'esperando', null], responsable: null, enlace: null, acceso: null });
+    await asignar(t, oscar);
+    expect(await ficha(t.id)).toEqual({ cliente: ['creado', 'esperando', null], responsable: ['asignado', 'esperando', null], enlace: 'sin_enviar', acceso: 'sin_cuenta' });
+    await drenar();
+    expect(await ficha(t.id)).toEqual({ cliente: ['creado', 'enviado', null], responsable: ['asignado', 'enviado', null], enlace: 'vigente', acceso: 'sin_cuenta' });
+    const { enlace } = await S.leerTicket({ id: t.id });
+    expect(new Date(enlace!.venceEn!).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
+
+    await tx`UPDATE flito_ticket_enlaces SET emitido_en = now() - interval '40 days', vence_en = now() - interval '10 days' WHERE revocado_en IS NULL`;
+    expect((await ficha(t.id)).enlace).toBe('vencido');
+    await G.revocarEnlace(t.id);
+    expect((await ficha(t.id)).enlace).toBe('revocado');
+    await envejecer(tx);
+    await G.reenviarEnlace(t.id);
+    expect(await ficha(t.id)).toMatchObject({ enlace: 'sin_enviar', responsable: ['asignado', 'esperando', null] });
+
+    await envejecer(tx);
+    const idBeto = (await D.crearAsignable({ usuarioId: beto }, ana)).id;
+    await asignar(t, idBeto);
+    expect(await ficha(t.id)).toMatchObject({ enlace: null, acceso: 'con_acceso', responsable: ['asignado', 'esperando', 'sin_correo'] });
+    await asignar(t, oscar);
+    await G.resolverTicket(t.id, { version: await version(t), mensajePublico: 'Listo' }, ana);
+    expect(await ficha(t.id)).toMatchObject({ enlace: null, acceso: 'sin_cuenta' });
+  }));
+
+  it('el que cambió de correo en Usuarios: el enlace que tenía aparece como revocado', () => conMundo(async ({ tx, crear, asignar, ana }) => {
+    const sinVer = await usuario(tx, 'Sin Consola', 'antes@flit.test', 'auditor');
+    const t = await crear();
+    await asignar(t, (await D.crearAsignable({ usuarioId: sinVer }, ana)).id);
+    await drenar();
+    expect(await ficha(t.id)).toMatchObject({ acceso: 'sin_acceso', enlace: 'vigente' });
+    await tx`UPDATE users SET email = 'despues@flit.test' WHERE id = ${sinVer}`;
+    expect((await ficha(t.id)).enlace).toBe('revocado');
+  }));
+
+  it('un correo que no salió se ve, con su código y sin la dirección ni el mensaje del servidor', () => conMundo(async ({ crear, asignar, oscar }) => {
+    const t = await crear();
+    env.TICKETS_CORREO_DOMINIOS_PRUEBA = ['taller.test'];
+    expect((await ficha(t.id)).cliente).toEqual(['creado', 'esperando', 'dominio_no_permitido']);
+    await asignar(t, oscar);
+    correo.enviar.mockResolvedValue({ ok: false, code: 'error_smtp', error: '550 oscar@taller.test' });
+    await drenar();
+    const { correos } = await S.leerTicket({ id: t.id });
+    expect(correos).toEqual({
+      cliente: { plantilla: 'creado', estado: 'no_salio', codigo: 'dominio_no_permitido', fecha: expect.any(String) },
+      responsable: { plantilla: 'asignado', estado: 'esperando', codigo: 'error_envio', fecha: expect.any(String) },
+    });
+    correo.configurado = false;
+    expect((await ficha(t.id)).responsable).toEqual(['asignado', 'esperando', 'envio_apagado']);
+  }));
+
+  it('la vista previa es el correo que sale después y no deja nada escrito', () => conMundo(async ({ tx, crear, ana }) => {
+    const t = await crear();
+    await drenar();
+    const mensajePublico = 'Ya quedó.\n\n<b>Pruebe</b> de nuevo';
+    const cuantos = async () => (await tx`SELECT (SELECT count(*) FROM flito_ticket_correos)::int AS c, (SELECT count(*) FROM flito_ticket_eventos)::int AS e,
+      (SELECT count(*) FROM flito_ticket_textos)::int AS x, (SELECT version FROM flito_tickets WHERE id = ${t.id}) AS v`)[0];
+    const antes = await cuantos();
+    const vista = await vistaDelCorreo(t.id, { plantilla: 'resuelto', mensajePublico });
+    expect(await cuantos()).toEqual(antes);
+    await G.resolverTicket(t.id, { version: 1, mensajePublico }, ana);
+    const [c] = await drenar();
+    expect(c).toMatchObject({ to: vista.para, subject: vista.asunto, text: vista.texto });
   }));
 });

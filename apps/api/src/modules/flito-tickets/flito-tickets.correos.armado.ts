@@ -52,11 +52,21 @@ async function llegoAlTope(correo: Correo, para: string): Promise<boolean> {
   return n >= CREADOS_POR_HORA;
 }
 
-async function paraCliente(correo: Correo): Promise<Preparado> {
+/** Todo lo que un correo al cliente toma del ticket (RN-TCK-53). */
+export async function leerParaCliente(ticketId: string) {
   const [f] = await db.select({
     numero: t.numero, titulo: t.titulo, estado: t.estado, sistema: flitoTicketSistemas.nombre, para: t.reportanteCorreo,
-  }).from(t).innerJoin(flitoTicketSistemas, eq(flitoTicketSistemas.id, t.sistemaId)).where(eq(t.id, correo.ticketId));
-  const { para, ...ticket } = f!;
+  }).from(t).innerJoin(flitoTicketSistemas, eq(flitoTicketSistemas.id, t.sistemaId)).where(eq(t.id, ticketId));
+  return f;
+}
+
+/** El único sitio donde se arma un mensaje al cliente: lo usan el envío y la vista previa. */
+export const armarAlCliente = (
+  plantilla: 'avance' | 'resuelto', ticket: { numero: number; sistema: string; titulo: string | null }, mensaje: string,
+): CorreoArmado => (plantilla === 'resuelto' ? correoResuelto : correoAvance)({ ...ticket, mensaje });
+
+async function paraCliente(correo: Correo): Promise<Preparado> {
+  const { para, ...ticket } = (await leerParaCliente(correo.ticketId))!;
   if (!para) return { omitir: 'sin_correo' };
   if (!dominioPermitido(para)) return { omitir: 'dominio_no_permitido' };
   if (correo.plantilla === 'creado') return await llegoAlTope(correo, para) ? { omitir: 'tope_direccion' } : { para, correo: correoCreado(ticket) };
@@ -67,8 +77,7 @@ async function paraCliente(correo: Correo): Promise<Preparado> {
     .innerJoin(flitoTicketTextos, eq(flitoTicketTextos.id, flitoTicketEventos.textoId))
     .where(and(eq(flitoTicketEventos.id, correo.eventoId!), eq(flitoTicketEventos.visibilidad, 'publica')));
   if (!texto?.cuerpo) return { omitir: 'sin_texto' };
-  const armar = correo.plantilla === 'resuelto' ? correoResuelto : correoAvance;
-  return { para, correo: armar({ ...ticket, mensaje: texto.cuerpo }) };
+  return { para, correo: armarAlCliente(correo.plantilla === 'resuelto' ? 'resuelto' : 'avance', ticket, texto.cuerpo) };
 }
 
 const nombrePrioridad = async (tx: Tx, codigo: string): Promise<string> =>

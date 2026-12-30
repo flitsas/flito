@@ -5,23 +5,25 @@
 //   única por origen y dos personas podrían generar la misma.
 // RN-TCK-17 · Si nace con responsable, nace En gestión.
 // RN-TCK-18 · La bandeja no trae quién reportó. Sin elegir estados, no muestra los resueltos.
+// RN-TCK-71 · Las cuentas de los bloques son de lo que se está mostrando, y suman el total; las de estado no miran el estado elegido.
 import { createHash } from 'node:crypto';
-import { and, asc, count, eq, exists, ilike, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, exists, ilike, inArray, isNull, min, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
   TICKET_BLOQUE, TICKET_ESTADO,
-  type CrearTicketConsolaBody, type TicketAdjuntoMime, type TicketAviso, type TicketCanal, type TicketCreadoDto, type TicketDetalleDto,
-  type TicketEstado, type TicketEventosDto, type TicketFilaDto, type TicketsPaginaDto,
+  type CrearTicketConsolaBody, type TicketAdjuntoMime, type TicketAviso, type TicketBloque, type TicketCanal, type TicketCompaniaOpcionDto,
+  type TicketCreadoDto, type TicketDetalleDto, type TicketEstado, type TicketEventosDto, type TicketFilaDto, type TicketsPaginaDto,
 } from '@operaciones/shared-types';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
-  clients, flitoTicketAdjuntos, flitoTicketAreas, flitoTicketAsignables, flitoTicketModulos, flitoTicketReferencias, flitoTickets,
+  clients, flitoTicketAdjuntos, flitoTicketAreas, flitoTicketAsignables, flitoTicketEnlaces, flitoTicketModulos, flitoTicketReferencias, flitoTickets,
   flitoTicketSistemas, flitoTicketTipos, users,
 } from '../../db/schema.js';
 import { avisar } from './flito-tickets.avisos.js';
 import { leerEventos, registrarEventos, type ActorTicket, type NuevoEvento, type Tx } from './flito-tickets.bitacora.js';
 import { areaPorRegla, exigirActivo, resolverPrioridad, SISTEMA_FLITO } from './flito-tickets.catalogos.js';
-import { asignableActivo, exigirAsignableActivo, nombreAsignable, patron, puedenVer } from './flito-tickets.directorio.js';
+import { correosDelTicket, estadoDelEnlace } from './flito-tickets.correos.consulta.js';
+import { accesos, asignableActivo, correoAsignable, exigirAsignableActivo, nombreAsignable, patron, puedenVer } from './flito-tickets.directorio.js';
 import { TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 import { transitar } from './flito-tickets.estados.js';
 import type { BusquedaTickets } from './flito-tickets.esquemas.js';
@@ -45,6 +47,13 @@ export async function exigirCompania(tx: Tx, id: number): Promise<void> {
   const [fila] = await tx.select({ id: clients.id }).from(clients).where(and(eq(clients.id, id), isNull(clients.deletedAt)));
   if (!fila) throw new TicketReferenciaError('companiaId', 'La compañía no existe.');
 }
+
+const MAX_COMPANIAS = 20;
+
+/** Para elegir el cliente de un ticket. Solo id y nombre: `/api/clients` pide otro permiso y trae documento y contacto. */
+export const buscarCompanias = (texto: string): Promise<TicketCompaniaOpcionDto[]> =>
+  db.select({ id: clients.id, nombre: clients.name }).from(clients)
+    .where(and(isNull(clients.deletedAt), ilike(clients.name, patron(texto)))).orderBy(asc(clients.name), asc(clients.id)).limit(MAX_COMPANIAS);
 
 /** De dónde viene el ticket. Lo decide cada canal a partir de la sesión o de la credencial, nunca del cuerpo. */
 export interface EntradaTicket {
@@ -246,12 +255,20 @@ function filtros(f: BusquedaTickets, usuarioId: number): (SQL | undefined)[] {
 export async function buscarTickets(f: BusquedaTickets, usuarioId: number): Promise<TicketsPaginaDto> {
   const base = filtros(f, usuarioId);
   const estados = f.estados ?? TICKET_ESTADO.filter((e) => e !== 'resuelto');
-  const porEstado = await db.select({ estado: flitoTickets.estado, n: count() }).from(flitoTickets)
+  const grupos = await db.select({ estado: flitoTickets.estado, bloque, n: count(), desde: min(flitoTickets.creadoEn) }).from(flitoTickets)
     .leftJoin(flitoTicketAsignables, eq(flitoTicketAsignables.id, flitoTickets.asignableId))
     .leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId))
-    .where(and(...base)).groupBy(flitoTickets.estado);
+    .where(and(...base)).groupBy(flitoTickets.estado, bloque);
   const conteos: Record<TicketEstado, number> = { nuevo: 0, en_gestion: 0, en_espera: 0, resuelto: 0 };
-  for (const c of porEstado) conteos[c.estado] = c.n;
+  const bloques: Record<TicketBloque, number> = { sin_tomar: 0, en_curso: 0, en_espera: 0, resuelto: 0 };
+  let sinTomarDesde: Date | null = null;
+  for (const g of grupos) {
+    conteos[g.estado] += g.n;
+    if (!estados.includes(g.estado)) continue;
+    const cual = TICKET_BLOQUE[g.bloque]!;
+    bloques[cual] += g.n;
+    if (cual === 'sin_tomar' && (sinTomarDesde === null || g.desde! < sinTomarDesde)) sinTomarDesde = g.desde;
+  }
 
   const filas = await db.select(COLUMNAS).from(flitoTickets)
     .innerJoin(flitoTicketSistemas, eq(flitoTicketSistemas.id, flitoTickets.sistemaId))
@@ -267,10 +284,12 @@ export async function buscarTickets(f: BusquedaTickets, usuarioId: number): Prom
     .limit(f.tamano).offset((f.pagina - 1) * f.tamano);
   return {
     filas: filas.map(aFila),
-    total: [...new Set(estados)].reduce((n, e) => n + conteos[e], 0),
+    total: TICKET_BLOQUE.reduce((n, b) => n + bloques[b], 0),
     pagina: f.pagina,
     tamano: f.tamano,
     conteos,
+    bloques,
+    sinTomarDesde: sinTomarDesde?.toISOString() ?? null,
   };
 }
 
@@ -281,6 +300,8 @@ export async function leerTicket(cual: { id: string } | { numero: number }): Pro
     reportanteTelefono: flitoTickets.reportanteTelefono, origenId: flitoTickets.origenId, origen: origenes.nombre, canal: flitoTickets.canal,
     companiaId: flitoTickets.companiaId, compania: clients.name, moduloRecibido: flitoTickets.moduloRecibido,
     submoduloRecibido: flitoTickets.submoduloRecibido, ciclo: flitoTickets.ciclo, anonimizadoEn: flitoTickets.anonimizadoEn,
+    responsableUsuarioId: flitoTicketAsignables.usuarioId, responsableCorreo: correoAsignable,
+    enlaceId: flitoTicketEnlaces.id, correoHash: flitoTicketEnlaces.correoHash, venceEn: flitoTicketEnlaces.venceEn,
   }).from(flitoTickets)
     .innerJoin(flitoTicketSistemas, eq(flitoTicketSistemas.id, flitoTickets.sistemaId))
     .innerJoin(origenes, eq(origenes.id, flitoTickets.origenId))
@@ -291,6 +312,8 @@ export async function leerTicket(cual: { id: string } | { numero: number }): Pro
     .leftJoin(flitoTicketAsignables, eq(flitoTicketAsignables.id, flitoTickets.asignableId))
     .leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId))
     .leftJoin(clients, eq(clients.id, flitoTickets.companiaId))
+    // Uno sin revocar por ticket, como mucho (`uq_flito_ticket_enlaces_vivo`).
+    .leftJoin(flitoTicketEnlaces, and(eq(flitoTicketEnlaces.ticketId, flitoTickets.id), isNull(flitoTicketEnlaces.revocadoEn)))
     .where('id' in cual ? eq(flitoTickets.id, cual.id) : eq(flitoTickets.numero, cual.numero));
   if (!f) throw new TicketNoEncontradoError();
   const referencias = await db.select({ tipo: flitoTicketReferencias.tipo, valor: flitoTicketReferencias.valor })
@@ -298,8 +321,13 @@ export async function leerTicket(cual: { id: string } | { numero: number }): Pro
   const a = flitoTicketAdjuntos;
   const adjuntos = await db.select({ id: a.id, nombre: a.nombre, mime: a.mime, bytes: a.bytes, origen: a.origen, creadoEn: a.creadoEn })
     .from(a).where(and(eq(a.ticketId, f.id), isNull(a.retiradoEn))).orderBy(asc(a.creadoEn), asc(a.id));
+  const fila = aFila(f);
+  const responsable = fila.responsable && { ...fila.responsable, acceso: (await accesos())(f.responsableUsuarioId) };
   return {
-    ...aFila(f),
+    ...fila,
+    responsable,
+    correos: await correosDelTicket(f),
+    enlace: estadoDelEnlace({ ...f, responsable }),
     estadoPublico: estadoPublico(f.estado),
     detalle: f.detalle,
     reportante: { nombre: f.reportanteNombre, correo: f.reportanteCorreo, telefono: f.reportanteTelefono },

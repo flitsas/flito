@@ -80688,7 +80688,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-e89cf125a3"
+                "$ref": "#/components/schemas/Forma-a379542d73"
         "400":
           description: Petición inválida.
           content:
@@ -84318,6 +84318,303 @@ paths:
                 required:
                   - error
                   - codigo
+  "/api/flito/tickets/{id}/respuestas/vista":
+    post:
+      operationId: post-api-flito-tickets-id-respuestas-vista
+      tags:
+        - flito-tickets
+      summary: "POST /api/flito/tickets/:id/respuestas/vista"
+      description: "`VistaCorreoTicketBody` → `TicketCorreoVistaDto`: cómo le llegaría a quien reportó. No guarda ni envía nada. Lleva su correo, así que queda registrada como lectura del ticket (§9.3). Fuente: apps/api/src/modules/flito-tickets/flito-tickets.routes.ts. Exige la función: tickets.gestion.operar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tickets.gestion.operar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plantilla:
+                  type: string
+                  enum:
+                    - resuelto
+                    - avance
+                mensajePublico:
+                  type: string
+              required:
+                - plantilla
+                - mensajePublico
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  para:
+                    type:
+                      - string
+                      - "null"
+                  asunto:
+                    type: string
+                  texto:
+                    type: string
+                  impedimento:
+                    type:
+                      - string
+                      - "null"
+                    enum:
+                      - sin_correo
+                      - dominio_no_permitido
+                      - envio_apagado
+                      - null
+                required:
+                  - para
+                  - asunto
+                  - texto
+                  - impedimento
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - codigo
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - ticket_cambio
+                          - no_encontrado
+                          - duplicado
+                          - archivo_muy_grande
+                          - transicion_no_permitida
+                          - ticket_resuelto
+                          - clave_reutilizada
+                          - asignable_inactivo
+                          - referencia_invalida
+                          - cuenta_ya_vinculada
+                          - fusion_no_permitida
+                          - en_uso
+                          - datos_de_la_cuenta
+                          - limite_credenciales
+                          - ambiente_sin_configurar
+                          - sistema_inactivo
+                          - adjuntos_completos
+                          - archivo_no_valido
+                          - subidas_en_curso
+                          - sin_responsable
+                          - responsable_con_acceso
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - codigo
+                      - campos
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - ticket_cambio
+                      - no_encontrado
+                      - duplicado
+                      - archivo_muy_grande
+                      - transicion_no_permitida
+                      - ticket_resuelto
+                      - clave_reutilizada
+                      - asignable_inactivo
+                      - referencia_invalida
+                      - cuenta_ya_vinculada
+                      - fusion_no_permitida
+                      - en_uso
+                      - datos_de_la_cuenta
+                      - limite_credenciales
+                      - ambiente_sin_configurar
+                      - sistema_inactivo
+                      - adjuntos_completos
+                      - archivo_no_valido
+                      - subidas_en_curso
+                      - sin_responsable
+                      - responsable_con_acceso
+                required:
+                  - error
+                  - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-2c6ffc4519"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - ticket_cambio
+                          - no_encontrado
+                          - duplicado
+                          - archivo_muy_grande
+                          - transicion_no_permitida
+                          - ticket_resuelto
+                          - clave_reutilizada
+                          - asignable_inactivo
+                          - referencia_invalida
+                          - cuenta_ya_vinculada
+                          - fusion_no_permitida
+                          - en_uso
+                          - datos_de_la_cuenta
+                          - limite_credenciales
+                          - ambiente_sin_configurar
+                          - sistema_inactivo
+                          - adjuntos_completos
+                          - archivo_no_valido
+                          - subidas_en_curso
+                          - sin_responsable
+                          - responsable_con_acceso
+                    required:
+                      - error
+                      - codigo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - ticket_cambio
+                      - no_encontrado
+                      - duplicado
+                      - archivo_muy_grande
+                      - transicion_no_permitida
+                      - ticket_resuelto
+                      - clave_reutilizada
+                      - asignable_inactivo
+                      - referencia_invalida
+                      - cuenta_ya_vinculada
+                      - fusion_no_permitida
+                      - en_uso
+                      - datos_de_la_cuenta
+                      - limite_credenciales
+                      - ambiente_sin_configurar
+                      - sistema_inactivo
+                      - adjuntos_completos
+                      - archivo_no_valido
+                      - subidas_en_curso
+                      - sin_responsable
+                      - responsable_con_acceso
+                required:
+                  - error
+                  - codigo
   /api/flito/tickets/asignables:
     get:
       operationId: get-api-flito-tickets-asignables
@@ -84841,12 +85138,34 @@ paths:
                       - resuelto
                       - nuevo
                       - en_gestion
+                  bloques:
+                    type: object
+                    properties:
+                      en_curso:
+                        type: number
+                      en_espera:
+                        type: number
+                      resuelto:
+                        type: number
+                      sin_tomar:
+                        type: number
+                    required:
+                      - en_curso
+                      - en_espera
+                      - resuelto
+                      - sin_tomar
+                  sinTomarDesde:
+                    type:
+                      - string
+                      - "null"
                 required:
                   - filas
                   - total
                   - pagina
                   - tamano
                   - conteos
+                  - bloques
+                  - sinTomarDesde
         "400":
           description: Petición inválida.
           content:
@@ -89960,7 +90279,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-e89cf125a3"
+                "$ref": "#/components/schemas/Forma-a379542d73"
         "400":
           description: Petición inválida.
           content:
@@ -90211,6 +90530,277 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Forma-ee02a8382f"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - codigo
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - ticket_cambio
+                          - no_encontrado
+                          - duplicado
+                          - archivo_muy_grande
+                          - transicion_no_permitida
+                          - ticket_resuelto
+                          - clave_reutilizada
+                          - asignable_inactivo
+                          - referencia_invalida
+                          - cuenta_ya_vinculada
+                          - fusion_no_permitida
+                          - en_uso
+                          - datos_de_la_cuenta
+                          - limite_credenciales
+                          - ambiente_sin_configurar
+                          - sistema_inactivo
+                          - adjuntos_completos
+                          - archivo_no_valido
+                          - subidas_en_curso
+                          - sin_responsable
+                          - responsable_con_acceso
+                      campos:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            campo:
+                              type: string
+                            mensaje:
+                              type: string
+                          required:
+                            - campo
+                            - mensaje
+                    required:
+                      - error
+                      - codigo
+                      - campos
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - ticket_cambio
+                      - no_encontrado
+                      - duplicado
+                      - archivo_muy_grande
+                      - transicion_no_permitida
+                      - ticket_resuelto
+                      - clave_reutilizada
+                      - asignable_inactivo
+                      - referencia_invalida
+                      - cuenta_ya_vinculada
+                      - fusion_no_permitida
+                      - en_uso
+                      - datos_de_la_cuenta
+                      - limite_credenciales
+                      - ambiente_sin_configurar
+                      - sistema_inactivo
+                      - adjuntos_completos
+                      - archivo_no_valido
+                      - subidas_en_curso
+                      - sin_responsable
+                      - responsable_con_acceso
+                required:
+                  - error
+                  - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-2c6ffc4519"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - ticket_cambio
+                          - no_encontrado
+                          - duplicado
+                          - archivo_muy_grande
+                          - transicion_no_permitida
+                          - ticket_resuelto
+                          - clave_reutilizada
+                          - asignable_inactivo
+                          - referencia_invalida
+                          - cuenta_ya_vinculada
+                          - fusion_no_permitida
+                          - en_uso
+                          - datos_de_la_cuenta
+                          - limite_credenciales
+                          - ambiente_sin_configurar
+                          - sistema_inactivo
+                          - adjuntos_completos
+                          - archivo_no_valido
+                          - subidas_en_curso
+                          - sin_responsable
+                          - responsable_con_acceso
+                    required:
+                      - error
+                      - codigo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - ticket_cambio
+                      - no_encontrado
+                      - duplicado
+                      - archivo_muy_grande
+                      - transicion_no_permitida
+                      - ticket_resuelto
+                      - clave_reutilizada
+                      - asignable_inactivo
+                      - referencia_invalida
+                      - cuenta_ya_vinculada
+                      - fusion_no_permitida
+                      - en_uso
+                      - datos_de_la_cuenta
+                      - limite_credenciales
+                      - ambiente_sin_configurar
+                      - sistema_inactivo
+                      - adjuntos_completos
+                      - archivo_no_valido
+                      - subidas_en_curso
+                      - sin_responsable
+                      - responsable_con_acceso
+                required:
+                  - error
+                  - codigo
+  /api/flito/tickets/opciones/companias/buscar:
+    post:
+      operationId: post-api-flito-tickets-opciones-companias-buscar
+      tags:
+        - flito-tickets
+      summary: POST /api/flito/tickets/opciones/companias/buscar
+      description: "`BuscarCompaniasTicketBody` → `TicketCompaniaOpcionDto[]`, hasta 20. Lo escrito va en el cuerpo: una compañía puede ser una persona. Fuente: apps/api/src/modules/flito-tickets/flito-tickets.routes.ts. Exige la función: tickets.gestion.operar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tickets.gestion.operar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                texto:
+                  type: string
+              required:
+                - texto
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: number
+                    nombre:
+                      type: string
+                  required:
+                    - id
+                    - nombre
         "400":
           description: Petición inválida.
           content:
@@ -182553,6 +183143,375 @@ components:
         - tramitesTotal
         - tramitesEnCurso
         - reversa
+    Forma-a379542d73:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        responsable:
+          anyOf:
+            - allOf:
+                - type: object
+                  properties:
+                    id:
+                      type: string
+                    nombre:
+                      type:
+                        - string
+                        - "null"
+                    activo:
+                      type: boolean
+                  required:
+                    - id
+                    - nombre
+                    - activo
+                - type: object
+                  properties:
+                    acceso:
+                      type: string
+                      enum:
+                        - con_acceso
+                        - sin_acceso
+                        - sin_cuenta
+                  required:
+                    - acceso
+            - type: "null"
+        correos:
+          type: object
+          properties:
+            cliente:
+              type:
+                - object
+                - "null"
+              properties:
+                plantilla:
+                  type: string
+                  enum:
+                    - asignado
+                    - resuelto
+                    - cambio
+                    - creado
+                    - avance
+                    - renovacion
+                estado:
+                  type: string
+                  enum:
+                    - enviado
+                    - esperando
+                    - no_salio
+                codigo:
+                  type:
+                    - string
+                    - "null"
+                  enum:
+                    - error_envio
+                    - sin_correo
+                    - dominio_no_permitido
+                    - envio_apagado
+                    - tope_direccion
+                    - ya_no_aplica
+                    - otro_responsable
+                    - responsable_inactivo
+                    - sin_enlace
+                    - sin_texto
+                    - error_interno
+                    - sin_confirmar
+                    - null
+                fecha:
+                  type: string
+              required:
+                - plantilla
+                - estado
+                - codigo
+                - fecha
+            responsable:
+              type:
+                - object
+                - "null"
+              properties:
+                plantilla:
+                  type: string
+                  enum:
+                    - asignado
+                    - resuelto
+                    - cambio
+                    - creado
+                    - avance
+                    - renovacion
+                estado:
+                  type: string
+                  enum:
+                    - enviado
+                    - esperando
+                    - no_salio
+                codigo:
+                  type:
+                    - string
+                    - "null"
+                  enum:
+                    - error_envio
+                    - sin_correo
+                    - dominio_no_permitido
+                    - envio_apagado
+                    - tope_direccion
+                    - ya_no_aplica
+                    - otro_responsable
+                    - responsable_inactivo
+                    - sin_enlace
+                    - sin_texto
+                    - error_interno
+                    - sin_confirmar
+                    - null
+                fecha:
+                  type: string
+              required:
+                - plantilla
+                - estado
+                - codigo
+                - fecha
+          required:
+            - cliente
+            - responsable
+        enlace:
+          type:
+            - object
+            - "null"
+          properties:
+            estado:
+              type: string
+              enum:
+                - vigente
+                - vencido
+                - revocado
+                - sin_enviar
+            venceEn:
+              type:
+                - string
+                - "null"
+          required:
+            - estado
+            - venceEn
+        estadoPublico:
+          type: string
+          enum:
+            - resuelto
+            - en_gestion
+            - recibido
+        detalle:
+          type:
+            - string
+            - "null"
+        reportante:
+          type: object
+          properties:
+            nombre:
+              type:
+                - string
+                - "null"
+            correo:
+              type:
+                - string
+                - "null"
+            telefono:
+              type:
+                - string
+                - "null"
+          required:
+            - nombre
+            - correo
+            - telefono
+        origen:
+          type: object
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        canal:
+          type: string
+          enum:
+            - flito
+            - api
+            - consola
+        compania:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        moduloRecibido:
+          type:
+            - string
+            - "null"
+        submoduloRecibido:
+          type:
+            - string
+            - "null"
+        referencias:
+          type: array
+          items:
+            type: object
+            properties:
+              tipo:
+                type: string
+                enum:
+                  - otro
+                  - tramite
+              valor:
+                type: string
+            required:
+              - tipo
+              - valor
+        ciclo:
+          type: number
+        adjuntos:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-51dbde87f8"
+        anonimizado:
+          type: boolean
+        id:
+          type: string
+        numero:
+          type: number
+        titulo:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - en_espera
+            - resuelto
+            - nuevo
+            - en_gestion
+        motivoEspera:
+          type:
+            - string
+            - "null"
+          enum:
+            - otro
+            - cliente
+            - tercero
+            - tecnologia
+            - null
+        prioridad:
+          type: string
+        bloque:
+          type: string
+          enum:
+            - en_curso
+            - en_espera
+            - resuelto
+            - sin_tomar
+        sistema:
+          type: object
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        modulo:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        submodulo:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        tipo:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        area:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        version:
+          type: number
+        creadoEn:
+          type: string
+        actualizadoEn:
+          type: string
+        resueltoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - responsable
+        - correos
+        - enlace
+        - estadoPublico
+        - detalle
+        - reportante
+        - origen
+        - canal
+        - compania
+        - moduloRecibido
+        - submoduloRecibido
+        - referencias
+        - ciclo
+        - adjuntos
+        - anonimizado
+        - id
+        - numero
+        - titulo
+        - estado
+        - motivoEspera
+        - prioridad
+        - bloque
+        - sistema
+        - modulo
+        - submodulo
+        - tipo
+        - area
+        - version
+        - creadoEn
+        - actualizadoEn
+        - resueltoEn
     Forma-a66c2ea435:
       description: Forma que comparten varias operaciones.
       type: object
@@ -187740,247 +188699,6 @@ components:
         - cantidad
         - valorUnitario
         - subtotal
-    Forma-e89cf125a3:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        estadoPublico:
-          type: string
-          enum:
-            - resuelto
-            - en_gestion
-            - recibido
-        detalle:
-          type:
-            - string
-            - "null"
-        reportante:
-          type: object
-          properties:
-            nombre:
-              type:
-                - string
-                - "null"
-            correo:
-              type:
-                - string
-                - "null"
-            telefono:
-              type:
-                - string
-                - "null"
-          required:
-            - nombre
-            - correo
-            - telefono
-        origen:
-          type: object
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        canal:
-          type: string
-          enum:
-            - flito
-            - api
-            - consola
-        compania:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        moduloRecibido:
-          type:
-            - string
-            - "null"
-        submoduloRecibido:
-          type:
-            - string
-            - "null"
-        referencias:
-          type: array
-          items:
-            type: object
-            properties:
-              tipo:
-                type: string
-                enum:
-                  - otro
-                  - tramite
-              valor:
-                type: string
-            required:
-              - tipo
-              - valor
-        ciclo:
-          type: number
-        adjuntos:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-51dbde87f8"
-        anonimizado:
-          type: boolean
-        id:
-          type: string
-        numero:
-          type: number
-        titulo:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - en_espera
-            - resuelto
-            - nuevo
-            - en_gestion
-        motivoEspera:
-          type:
-            - string
-            - "null"
-          enum:
-            - otro
-            - cliente
-            - tercero
-            - tecnologia
-            - null
-        prioridad:
-          type: string
-        bloque:
-          type: string
-          enum:
-            - en_curso
-            - en_espera
-            - resuelto
-            - sin_tomar
-        sistema:
-          type: object
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        modulo:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        submodulo:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        tipo:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        area:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        responsable:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type:
-                - string
-                - "null"
-            activo:
-              type: boolean
-          required:
-            - id
-            - nombre
-            - activo
-        version:
-          type: number
-        creadoEn:
-          type: string
-        actualizadoEn:
-          type: string
-        resueltoEn:
-          type:
-            - string
-            - "null"
-      required:
-        - estadoPublico
-        - detalle
-        - reportante
-        - origen
-        - canal
-        - compania
-        - moduloRecibido
-        - submoduloRecibido
-        - referencias
-        - ciclo
-        - adjuntos
-        - anonimizado
-        - id
-        - numero
-        - titulo
-        - estado
-        - motivoEspera
-        - prioridad
-        - bloque
-        - sistema
-        - modulo
-        - submodulo
-        - tipo
-        - area
-        - responsable
-        - version
-        - creadoEn
-        - actualizadoEn
-        - resueltoEn
     Forma-e8f59f1124:
       description: Forma que comparten varias operaciones.
       type: object

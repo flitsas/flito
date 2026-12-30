@@ -329,7 +329,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // Épica #14590 (B5): Equipo = su pestaña (sin Excel) y la función de origen del detalle.
       // Épica #15202 (ADR-0069): «Crear» también adjunta y «Ver» también descarga.
       ['tickets.configuracion.administrar', 19], ['tickets.consola.crear', 2], ['tickets.consola.ver', 7], ['tickets.credenciales.administrar', 6],
-      ['tickets.gestion.operar', 9], ['tickets.gestion.resolver', 2],
+      ['tickets.gestion.operar', 11], ['tickets.gestion.resolver', 2],
       ['torre.equipo.ver', 2],
       // ADR-0047 (B1): el detalle exige en línea el dinero y la función de origen de la cifra (+1 a cada una).
       ['torre.metricas.consultar', 3], ['torre.metricas.dinero', 5], ['torre.placa.buscar', 2], ['torre.tablero_comercial.ver', 3],

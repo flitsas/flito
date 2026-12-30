@@ -22,7 +22,7 @@ import { encolarCorreo } from './flito-tickets.correos.js';
 import { asignableDeUsuario, exigirAsignableActivo, puedenVer } from './flito-tickets.directorio.js';
 import { adelantarCorreos, emitirEnlace, enlaceVivo, revocarEnlaceDelTicket, vaciarEnlace } from './flito-tickets.enlaces.js';
 import { TicketCambioError, TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
-import { transitar, type CambioDeEstado, type Destino } from './flito-tickets.estados.js';
+import { exigirAbierto, transitar, type CambioDeEstado, type Destino } from './flito-tickets.estados.js';
 import { exigirCompania } from './flito-tickets.service.js';
 
 type Ticket = typeof flitoTickets.$inferSelect;
@@ -65,10 +65,6 @@ async function mutar(
     await avisar(tx, { ticketId: id, asignableId: mutado.asignableId, actor, eventos: guardados, conAcceso, avisarCliente });
     return mutado;
   });
-}
-
-function exigirAbierto(t: Ticket): void {
-  if (t.estado === 'resuelto') throw new TicketConflictoError('ticket_resuelto', 'El ticket ya está resuelto. Reábralo para seguir trabajando en él.');
 }
 
 function cambiarEstado(t: Ticket, destino: Destino): { cambios: CambioDeEstado; eventos: NuevoEvento[] } {

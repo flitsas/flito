@@ -41,6 +41,7 @@ const op = (llave: string, funcion: Funcion): OperacionDeclarada => ({ llave, ..
 export const OPERACIONES_DECLARADAS_TICKETS: OperacionDeclarada[] = [
   op(`${TCK} GET /opciones`, VER),
   op(`${TCK} GET /opciones/modulos`, VER),
+  op(`${TCK} POST /opciones/companias/buscar`, OPERAR),
   op(`${TCK} GET /asignables`, OPERAR),
   op(`${TCK} POST /`, CREAR),
   op(`${TCK} POST / [asignar]`, OPERAR), // en línea: `asignableId` en el cuerpo
@@ -55,6 +56,7 @@ export const OPERACIONES_DECLARADAS_TICKETS: OperacionDeclarada[] = [
   op(`${TCK} POST /:id/asignar`, OPERAR),
   op(`${TCK} POST /:id/notas`, OPERAR),
   op(`${TCK} POST /:id/respuestas`, OPERAR),
+  op(`${TCK} POST /:id/respuestas/vista`, OPERAR),
   op(`${TCK} POST /:id/resolver`, RESOLVER),
   op(`${TCK} POST /:id/reabrir`, RESOLVER),
   op(`${TCK} POST /:id/enlace/reenviar`, OPERAR),

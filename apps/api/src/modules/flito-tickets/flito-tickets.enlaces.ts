@@ -20,6 +20,9 @@ export const nuevoToken = (): string => randomBytes(32).toString('base64url');
 export const FORMATO_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 export const huellaCorreo = (correo: string): string => hashSecreto(correo.toLowerCase());
+/** Salió a la dirección que la persona tiene hoy (RN-TCK-66). */
+export const esSuCorreo = (f: { correoHash: string | null; correo: string | null }): boolean =>
+  f.correo !== null && f.correoHash === huellaCorreo(f.correo);
 
 async function revocar(tx: Tx, donde: SQL, motivo: MotivoRevocacion): Promise<{ ticketId: string; asignableId: string }[]> {
   return tx.update(e).set({ revocadoEn: sql`now()`, motivoRevocacion: motivo })

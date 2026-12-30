@@ -8,6 +8,7 @@ import type { GuardaLeida } from './inventario-guardas.js';
 export const GUARDAS_MEDIDAS_TICKETS: GuardaLeida[] = [
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/opciones", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/opciones/modulos", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/opciones/companias/buscar", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "GET", ruta: "/asignables", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/", condicion: "asignar", roles: [], heredada: false },
@@ -22,6 +23,7 @@ export const GUARDAS_MEDIDAS_TICKETS: GuardaLeida[] = [
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/asignar", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/notas", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/respuestas", roles: [], heredada: false },
+  { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/respuestas/vista", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/resolver", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/reabrir", roles: [], heredada: false },
   { modulo: "tickets", fichero: "flito-tickets/flito-tickets.routes.ts", metodo: "POST", ruta: "/:id/enlace/reenviar", roles: [], heredada: false },

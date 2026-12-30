@@ -44,7 +44,7 @@ async function personasConFuncion(funcion: string): Promise<Set<number>> {
 export const puedenVer = (): Promise<Set<number>> => personasConFuncion(FUNCION_TICKETS_VER);
 export const equipoDeSoporte = (): Promise<Set<number>> => personasConFuncion(FUNCION_TICKETS_OPERAR);
 
-async function accesos(): Promise<(usuarioId: number | null) => TicketAcceso> {
+export async function accesos(): Promise<(usuarioId: number | null) => TicketAcceso> {
   const con = await puedenVer();
   return (usuarioId) => (usuarioId === null ? 'sin_cuenta' : con.has(usuarioId) ? 'con_acceso' : 'sin_acceso');
 }

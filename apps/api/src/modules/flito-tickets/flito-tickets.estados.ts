@@ -21,6 +21,10 @@ export interface CambioDeEstado {
   estado: TicketEstado; motivoEspera: TicketMotivoEspera | null; resueltoEn: Date | null; ciclo: number;
 }
 
+export function exigirAbierto(t: { estado: TicketEstado }): void {
+  if (t.estado === 'resuelto') throw new TicketConflictoError('ticket_resuelto', 'El ticket ya está resuelto. Reábralo para seguir trabajando en él.');
+}
+
 /** Destino de la transición: el motivo viaja con «En espera» y solo con ella. */
 export type Destino = { estado: 'en_espera'; motivo: TicketMotivoEspera } | { estado: Exclude<TicketEstado, 'nuevo' | 'en_espera'> };
 

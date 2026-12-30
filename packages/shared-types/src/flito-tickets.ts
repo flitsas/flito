@@ -52,6 +52,16 @@ export type TicketBloque = (typeof TICKET_BLOQUE)[number];
 /** `sin_cuenta` y `sin_acceso` reciben enlace. `sin_acceso` = tiene cuenta pero no `tickets.consola.ver`. */
 export type TicketAcceso = 'con_acceso' | 'sin_acceso' | 'sin_cuenta';
 
+/** Por qué un correo no va a salir, aunque se pida: no hay dirección, el ambiente no escribe a ese dominio, o falta configurar el envío. */
+export type TicketCorreoImpedimento = 'sin_correo' | 'dominio_no_permitido' | 'envio_apagado';
+/**
+ * Por qué no salió, o por qué sigue esperando. `ya_no_aplica`: el ticket cambió antes de que saliera. `sin_enlace`: lo revocaron.
+ * `tope_direccion`: ya se le enviaron muchos «Recibimos su ticket» en una hora. `sin_confirmar`: pudo salir, pero no quedó anotado.
+ */
+export type TicketCorreoCodigo =
+  | TicketCorreoImpedimento | 'tope_direccion' | 'ya_no_aplica' | 'otro_responsable' | 'responsable_inactivo' | 'sin_enlace' | 'sin_texto'
+  | 'error_envio' | 'error_interno' | 'sin_confirmar';
+
 export type TicketErrorCodigo =
   | 'no_encontrado' | 'ticket_cambio' | 'transicion_no_permitida' | 'ticket_resuelto' | 'clave_reutilizada'
   | 'asignable_inactivo' | 'referencia_invalida' | 'duplicado' | 'cuenta_ya_vinculada' | 'fusion_no_permitida' | 'en_uso'
@@ -143,6 +153,10 @@ export interface TicketsPaginaDto {
   filas: TicketFilaDto[]; total: number; pagina: number; tamano: number;
   /** Con los mismos filtros, sin el de estado. */
   conteos: Record<TicketEstado, number>;
+  /** Con todos los filtros: suman `total`. */
+  bloques: Record<TicketBloque, number>;
+  /** Cuándo se creó el más antiguo de `sin_tomar`; NULL si no hay. */
+  sinTomarDesde: string | null;
 }
 
 /** `origen` dice quién lo envió: `api` y `flito`, quien reporta; `consola`, el equipo. Se descarga por su propia ruta. */
@@ -152,7 +166,28 @@ export interface TicketAdjuntoDto {
 /** `repetido`: el ticket ya tenía ese mismo archivo. */
 export interface TicketAdjuntoCreadoDto { id: string; repetido: boolean }
 
+/** `esperando`: está en la cola, también entre un intento y otro. `no_salio`: ya no se va a intentar. Sin la dirección. */
+export interface TicketCorreoDto {
+  plantilla: 'creado' | 'avance' | 'resuelto' | 'asignado' | 'cambio' | 'renovacion';
+  estado: 'esperando' | 'enviado' | 'no_salio';
+  /** NULL si salió, o si espera su turno sin problemas. */
+  codigo: TicketCorreoCodigo | null;
+  /** Cuándo salió; si no salió, el último intento; si espera, desde cuándo. */
+  fecha: string;
+}
+/** `revocado` es también el que dejó de servir porque la persona cambió de correo: en los dos casos hay que reenviarlo. */
+export interface TicketEnlaceEstadoDto {
+  estado: 'sin_enviar' | 'vigente' | 'vencido' | 'revocado';
+  /** Solo con `vigente` y `vencido`. */
+  venceEn: string | null;
+}
+
 export interface TicketDetalleDto extends TicketFilaDto {
+  responsable: (TicketResponsableDto & { acceso: TicketAcceso }) | null;
+  /** El último a quien reportó y el último al responsable actual. NULL si no se le ha escrito. */
+  correos: { cliente: TicketCorreoDto | null; responsable: TicketCorreoDto | null };
+  /** NULL si no hace falta: sin responsable o inactivo, entra con su cuenta, o el ticket está resuelto. */
+  enlace: TicketEnlaceEstadoDto | null;
   estadoPublico: TicketEstadoPublico;
   detalle: string | null;
   reportante: { nombre: string | null; correo: string | null; telefono: string | null };
@@ -188,6 +223,17 @@ export type AsignarTicketBody =
 export interface NotaTicketBody { nota: string }
 /** `avisarCliente`: enviarle también el mensaje por correo. Ausente = no se envía. */
 export interface ResponderTicketBody { version: number; mensajePublico: string; avisarCliente?: boolean }
+/** Cómo le llegaría ese mensaje a quien reportó: `avance` con `/respuestas` y `avisarCliente`, `resuelto` con `/resolver`. No envía nada. */
+export interface VistaCorreoTicketBody { plantilla: 'avance' | 'resuelto'; mensajePublico: string }
+export interface TicketCorreoVistaDto {
+  /** NULL si el ticket no tiene correo. */
+  para: string | null;
+  asunto: string;
+  /** El mismo texto que se envía, sin formato. */
+  texto: string;
+  /** NULL si el correo saldría. Con `envio_apagado` queda esperando; con los otros dos no sale nunca. */
+  impedimento: TicketCorreoImpedimento | null;
+}
 /** Dos campos y dos textos: nunca se copia uno en el otro. */
 export interface ResolverTicketBody { version: number; mensajePublico: string; notaInterna?: string }
 /** El motivo es interno: reabrir no avisa al cliente. */
@@ -200,6 +246,8 @@ export interface TicketMutadoDto {
 export interface TicketOpcionesDto {
   sistemas: TicketSistemaDto[]; tipos: TicketCatalogoDto[]; areas: TicketCatalogoDto[]; prioridades: TicketPrioridadDto[];
 }
+export interface BuscarCompaniasTicketBody { texto: string }
+export interface TicketCompaniaOpcionDto { id: number; nombre: string }
 export interface TicketModuloOpcionDto { id: string; padreId: string | null; nombre: string }
 export interface TicketAsignableOpcionDto {
   id: string; nombre: string | null; sector: string | null; acceso: TicketAcceso; abiertos: number;

@@ -359,6 +359,7 @@ describe.skipIf(!URL_BASE)('bandeja y configuración', () => {
     ]);
     expect(p.total).toBe(4);
     expect(p.conteos).toEqual({ nuevo: 2, en_gestion: 1, en_espera: 1, resuelto: 1 });
+    expect(p.bloques).toEqual({ sin_tomar: 2, en_curso: 1, en_espera: 1, resuelto: 0 });
     expect(JSON.stringify(p)).not.toMatch(/Persona Cliente|persona@cliente/);
 
     const titulos = async (f: object) => (await buscar(f, ana)).filas.map((x) => x.titulo);
@@ -372,6 +373,37 @@ describe.skipIf(!URL_BASE)('bandeja y configuración', () => {
     expect(await titulos({ texto: '%' })).toEqual([]);
     expect((await buscar({ tamano: 3, pagina: 2 }, ana)).filas.map((x) => x.titulo)).toEqual(['Caso espera']);
     expect((await tx`SELECT count(*)::int AS n FROM flito_ticket_asignables`)[0]!.n).toBe(2);
+  }));
+
+  it('las cuentas de los bloques son de todo lo filtrado, no de la página; un responsable inactivo cuenta como «sin tomar», desde el más antiguo', () => conMundo(async ({ tx, ana, beto, crear }) => {
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push((await crear({ titulo: `Caso ${i}` })).id);
+    const [viejo, inactivo, suyo, resuelto] = ids as [string, string, string, string];
+    const creado = async (id: string, dia: string) => { await tx`UPDATE flito_tickets SET creado_en = ${dia}::timestamptz WHERE id = ${id}`; };
+    await tx`SET LOCAL session_replication_role = replica`; // Sin el trigger que impide cambiar la fecha de creación.
+    await creado(viejo, '2026-12-03T10:00:00Z');
+    await creado(inactivo, '2026-12-02T10:00:00Z');
+    await creado(suyo, '2026-12-01T10:00:00Z');
+    await tx`SET LOCAL session_replication_role = origin`;
+    await G.asignarTicket(inactivo, { version: 1, aMi: true }, beto);
+    await G.asignarTicket(suyo, { version: 1, aMi: true }, ana);
+    await G.resolverTicket(resuelto, { version: 1, mensajePublico: 'Listo' }, ana);
+    await tx`UPDATE users SET active = false WHERE id = ${beto}`;
+
+    const p = await buscar({ tamano: 1 }, ana);
+    expect(p).toMatchObject({ total: 3, bloques: { sin_tomar: 2, en_curso: 1, en_espera: 0, resuelto: 0 }, sinTomarDesde: '2026-12-02T10:00:00.000Z' });
+    // Con un estado elegido, los bloques siguen al filtro; `conteos` no.
+    expect(await buscar({ estados: ['nuevo'] }, ana)).toMatchObject({
+      total: 1, conteos: { nuevo: 1, en_gestion: 2, resuelto: 1 }, bloques: { sin_tomar: 1, en_curso: 0 }, sinTomarDesde: '2026-12-03T10:00:00.000Z',
+    });
+    expect(await buscar({ responsable: 'mios' }, ana)).toMatchObject({ total: 1, bloques: { sin_tomar: 0, en_curso: 1 }, sinTomarDesde: null });
+  }));
+
+  it('compañías para elegir: por nombre, solo las vigentes, con id y nombre', () => conMundo(async ({ tx }) => {
+    await tx`INSERT INTO clients (name, deleted_at) VALUES ('Zeta Ficticia Uno', NULL), ('Zeta Ficticia Borrada', now()), ('Zeta Ficticia Dos', NULL)`;
+    const filas = await S.buscarCompanias('zeta ficticia');
+    expect(filas).toEqual([{ id: expect.any(Number), nombre: 'Zeta Ficticia Dos' }, { id: expect.any(Number), nombre: 'Zeta Ficticia Uno' }]);
+    expect(await S.buscarCompanias('%%')).toEqual([]);
   }));
 
   it('la bitácora se pagina por orden', () => conMundo(async ({ ana, crear }) => {

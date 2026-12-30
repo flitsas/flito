@@ -113,6 +113,7 @@ export const buscarTicketsSchema = z.strictObject({
   pagina,
   tamano,
 });
+export const buscarCompaniasSchema = z.strictObject({ texto: linea(2, 100) });
 export type BusquedaTickets = z.output<typeof buscarTicketsSchema>;
 
 // ── Gestión ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -139,6 +140,8 @@ export const asignarSchema = z.union([
 ], { error: 'Indique a quién se asigna.' });
 export const notaSchema = z.strictObject({ nota: texto(1, TICKET_TEXTO_MAX) });
 export const responderSchema = z.strictObject({ version, mensajePublico: texto(1, TICKET_TEXTO_MAX), avisarCliente: z.boolean().optional() });
+/** Los mismos límites que `responderSchema` y `resolverSchema`. */
+export const vistaCorreoSchema = z.strictObject({ plantilla: z.enum(['avance', 'resuelto']), mensajePublico: texto(1, TICKET_TEXTO_MAX) });
 export const resolverSchema = z.strictObject({
   version, mensajePublico: texto(1, TICKET_TEXTO_MAX), notaInterna: texto(1, TICKET_TEXTO_MAX).optional(),
 });

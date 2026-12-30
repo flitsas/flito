@@ -53,6 +53,10 @@ async function remitente(): Promise<string | null> {
   return fila?.remitente ?? null;
 }
 
+/** La dirección desde la que salen; NULL si falta configurar algo y no sale ninguno (RN-TCK-51). */
+export const remitenteListo = async (): Promise<string | null> =>
+  (env.TICKETS_CORREO_DOMINIOS_PRUEBA.length === 0 || !isSmtpConfigured() ? null : remitente());
+
 export async function leerAjustesCorreo(): Promise<TicketCorreoAjustesDto> {
   const dominios = env.TICKETS_CORREO_DOMINIOS_PRUEBA;
   return {
@@ -146,8 +150,7 @@ export interface Drenaje { enviado: number; omitido: number; fallido: number }
 
 /** Envía lo que esté vencido, hasta el tope del minuto. NULL si falta configurar algo (RN-TCK-51). */
 export async function drenarCorreos(quien: string): Promise<Drenaje | null> {
-  if (env.TICKETS_CORREO_DOMINIOS_PRUEBA.length === 0 || !isSmtpConfigured()) return null;
-  const desde = await remitente();
+  const desde = await remitenteListo();
   if (!desde) return null;
   await cerrarAbandonados();
   const total: Drenaje = { enviado: 0, omitido: 0, fallido: 0 };

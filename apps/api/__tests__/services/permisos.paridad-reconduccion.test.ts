@@ -395,6 +395,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // Épica #15202 (ADR-0069): las de los tickets nacen en el árbol (0398, a `admin`); no se siembran.
       'flito-tickets/flito-tickets.routes.ts GET /opciones',
       'flito-tickets/flito-tickets.routes.ts GET /opciones/modulos',
+      'flito-tickets/flito-tickets.routes.ts POST /opciones/companias/buscar',
       'flito-tickets/flito-tickets.routes.ts GET /asignables',
       'flito-tickets/flito-tickets.routes.ts POST /',
       'flito-tickets/flito-tickets.routes.ts POST / [asignar]',
@@ -409,6 +410,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-tickets/flito-tickets.routes.ts POST /:id/asignar',
       'flito-tickets/flito-tickets.routes.ts POST /:id/notas',
       'flito-tickets/flito-tickets.routes.ts POST /:id/respuestas',
+      'flito-tickets/flito-tickets.routes.ts POST /:id/respuestas/vista',
       'flito-tickets/flito-tickets.routes.ts POST /:id/resolver',
       'flito-tickets/flito-tickets.routes.ts POST /:id/reabrir',
       'flito-tickets/flito-tickets.routes.ts POST /:id/enlace/reenviar',
