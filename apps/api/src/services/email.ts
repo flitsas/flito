@@ -59,6 +59,8 @@ interface SendArgs {
    * y, si no hay, no envían (nunca caen a `SMTP_USER`). Sin él: `SMTP_USER`, comportamiento legacy.
    */
   from?: string;
+  /** Nombre visible del remitente. Sin él, `SMTP_FROM_NAME`. Los tickets firman «Soporte de FLIT» (Épica #15202). */
+  fromName?: string;
 }
 
 /**
@@ -106,7 +108,7 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
 
   try {
     const info = await tp.sendMail({
-      from: { name: env.SMTP_FROM_NAME, address: from },
+      from: { name: args.fromName ?? env.SMTP_FROM_NAME, address: from },
       to: valid.join(', '),
       ...(cc.length > 0 ? { cc: cc.join(', ') } : {}),
       subject: args.subject,

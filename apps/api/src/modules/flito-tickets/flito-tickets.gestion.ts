@@ -5,16 +5,22 @@
 // RN-TCK-20 · Sobre un ticket resuelto solo se puede anotar y reabrir.
 // RN-TCK-21 · Resolver exige un mensaje público. La nota interna va aparte, como su propio evento.
 // RN-TCK-22 · Asignar un ticket nuevo lo pasa a En gestión; uno En espera sigue esperando.
+// RN-TCK-61 · Los avisos salen de los eventos de la acción, en su misma transacción (`flito-tickets.avisos.ts`). El mensaje al cliente solo
+//   va por correo si quien responde lo pide.
+import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type {
   AsignarTicketBody, CambiarEstadoTicketBody, ClasificarTicketBody, NotaTicketBody, ReabrirTicketBody, ResolverTicketBody,
   ResponderTicketBody, TicketMutadoDto, TicketReferenciaDto,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoTicketModulos, flitoTicketReferencias, flitoTickets } from '../../db/schema.js';
+import { flitoTicketAsignables, flitoTicketCorreos, flitoTicketModulos, flitoTicketReferencias, flitoTickets } from '../../db/schema.js';
+import { avisar } from './flito-tickets.avisos.js';
 import { registrarEventos, type CampoTicket, type NuevoEvento, type Tx } from './flito-tickets.bitacora.js';
 import { exigirActivo, resolverPrioridad } from './flito-tickets.catalogos.js';
-import { asignableDeUsuario, exigirAsignableActivo } from './flito-tickets.directorio.js';
+import { encolarCorreo } from './flito-tickets.correos.js';
+import { asignableDeUsuario, exigirAsignableActivo, puedenVer } from './flito-tickets.directorio.js';
+import { emitirEnlace, enlaceVivo, revocarEnlaceDelTicket } from './flito-tickets.enlaces.js';
 import { TicketCambioError, TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 import { transitar, type CambioDeEstado, type Destino } from './flito-tickets.estados.js';
 import { exigirCompania } from './flito-tickets.service.js';
@@ -22,7 +28,7 @@ import { exigirCompania } from './flito-tickets.service.js';
 type Ticket = typeof flitoTickets.$inferSelect;
 type Cambios = Partial<Pick<Ticket, 'estado' | 'motivoEspera' | 'resueltoEn' | 'ciclo' | 'asignableId' | 'moduloId' | 'submoduloId'
   | 'tipoId' | 'areaId' | 'prioridad' | 'companiaId'>>;
-interface Accion { cambios?: Cambios; eventos: NuevoEvento[] }
+interface Accion { cambios?: Cambios; eventos: NuevoEvento[]; avisarCliente?: boolean }
 
 const MUTADO = {
   id: flitoTickets.id, numero: flitoTickets.numero, estado: flitoTickets.estado, motivoEspera: flitoTickets.motivoEspera,
@@ -39,10 +45,11 @@ async function leer(tx: Tx, id: string): Promise<Ticket> {
 async function mutar(
   id: string, version: number, usuarioId: number, accion: (tx: Tx, t: Ticket) => Accion | Promise<Accion>,
 ): Promise<TicketMutadoDto> {
+  const conAcceso = await puedenVer();
   return db.transaction(async (tx) => {
     const t = await leer(tx, id);
     if (t.version !== version) throw new TicketCambioError(t.estado, t.version);
-    const { cambios, eventos } = await accion(tx, t);
+    const { cambios, eventos, avisarCliente } = await accion(tx, t);
     if (eventos.length === 0) {
       return { id: t.id, numero: t.numero, estado: t.estado, motivoEspera: t.motivoEspera, asignableId: t.asignableId, version: t.version };
     }
@@ -53,7 +60,9 @@ async function mutar(
       const actual = await leer(tx, id);
       throw new TicketCambioError(actual.estado, actual.version);
     }
-    await registrarEventos(tx, id, { tipo: 'usuario', usuarioId }, eventos);
+    const actor = { tipo: 'usuario' as const, usuarioId };
+    const guardados = await registrarEventos(tx, id, actor, eventos);
+    await avisar(tx, { ticketId: id, asignableId: mutado.asignableId, actor, eventos: guardados, conAcceso, avisarCliente });
     return mutado;
   });
 }
@@ -92,7 +101,7 @@ export const asignarTicket = (id: string, b: AsignarTicketBody, usuarioId: numbe
 export const responderTicket = (id: string, b: ResponderTicketBody, usuarioId: number): Promise<TicketMutadoDto> =>
   mutar(id, b.version, usuarioId, (_tx, t) => {
     exigirAbierto(t);
-    return { eventos: [{ tipo: 'respuesta_publica', texto: b.mensajePublico }] };
+    return { eventos: [{ tipo: 'respuesta_publica', texto: b.mensajePublico }], avisarCliente: b.avisarCliente };
   });
 
 /** El evento público lleva solo el mensaje; de qué estado venía queda en el evento interno de estado. */
@@ -115,10 +124,56 @@ export const reabrirTicket = (id: string, b: ReabrirTicketBody, usuarioId: numbe
 
 /** Solo agrega: dos personas pueden anotar a la vez, también en un ticket resuelto. */
 export async function anotarTicket(id: string, b: NotaTicketBody, usuarioId: number): Promise<TicketMutadoDto> {
+  const conAcceso = await puedenVer();
   return db.transaction(async (tx) => {
     const [t] = await tx.select(MUTADO).from(flitoTickets).where(eq(flitoTickets.id, id));
     if (!t) throw new TicketNoEncontradoError();
-    await registrarEventos(tx, id, { tipo: 'usuario', usuarioId }, [{ tipo: 'nota_interna', texto: b.nota }]);
+    const actor = { tipo: 'usuario' as const, usuarioId };
+    const eventos = await registrarEventos(tx, id, actor, [{ tipo: 'nota_interna', texto: b.nota }]);
+    await avisar(tx, { ticketId: id, asignableId: t.asignableId, actor, eventos, conAcceso });
+    return t;
+  });
+}
+
+// ── El enlace del responsable que no entra a la consola ──────────────────────────────────────────────────────────────
+
+async function bloquear(tx: Tx, id: string): Promise<TicketMutadoDto> {
+  const [t] = await tx.select(MUTADO).from(flitoTickets).where(eq(flitoTickets.id, id)).for('no key update');
+  if (!t) throw new TicketNoEncontradoError();
+  return t;
+}
+
+/** El enlace anterior deja de servir ya; el nuevo llega por correo. Repetirlo antes de que salga el correo no encola otro. */
+export async function reenviarEnlace(id: string): Promise<TicketMutadoDto> {
+  const conAcceso = await puedenVer();
+  return db.transaction(async (tx) => {
+    const t = await bloquear(tx, id);
+    if (t.estado === 'resuelto') throw new TicketConflictoError('ticket_resuelto', 'El ticket ya está resuelto: no necesita enlace.');
+    if (!t.asignableId) throw new TicketConflictoError('sin_responsable', 'El ticket no tiene responsable. Asígnelo primero.');
+    await exigirAsignableActivo(tx, t.asignableId);
+    const [persona] = await tx.select({ usuarioId: flitoTicketAsignables.usuarioId }).from(flitoTicketAsignables)
+      .where(eq(flitoTicketAsignables.id, t.asignableId));
+    if (persona!.usuarioId !== null && conAcceso.has(persona!.usuarioId)) {
+      throw new TicketConflictoError('responsable_con_acceso', 'Esa persona entra con su cuenta de FLITO: no necesita enlace.');
+    }
+    const vivo = await enlaceVivo(tx, id);
+    const c = flitoTicketCorreos;
+    const [enCola] = vivo
+      ? await tx.select({ id: c.id }).from(c).where(and(eq(c.enlaceId, vivo), eq(c.estado, 'pendiente'), eq(c.plantilla, 'asignado'))) : [];
+    if (enCola) return t;
+    const enlaceId = await emitirEnlace(tx, id, t.asignableId, 'reemplazado');
+    await encolarCorreo(tx, {
+      clave: `reenvio:${randomUUID()}`, plantilla: 'asignado', destinatario: 'asignado', ticketId: id, asignableId: t.asignableId, enlaceId,
+    });
+    return t;
+  });
+}
+
+/** Deja de servir en el momento, y el correo que estuviera en cola ya no sale. Repetirlo no cambia nada. */
+export async function revocarEnlace(id: string): Promise<TicketMutadoDto> {
+  return db.transaction(async (tx) => {
+    const t = await bloquear(tx, id);
+    await revocarEnlaceDelTicket(tx, id, 'manual');
     return t;
   });
 }

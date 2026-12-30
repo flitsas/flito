@@ -13,7 +13,7 @@ export const TRANSICIONES: Readonly<Record<TicketEstado, readonly TicketEstado[]
   resuelto: ['en_gestion'],
 };
 
-const NOMBRE: Readonly<Record<TicketEstado, string>> = {
+export const NOMBRE_ESTADO: Readonly<Record<TicketEstado, string>> = {
   nuevo: 'Nuevo', en_gestion: 'En gestión', en_espera: 'En espera', resuelto: 'Resuelto',
 };
 
@@ -28,7 +28,7 @@ export type Destino = { estado: 'en_espera'; motivo: TicketMotivoEspera } | { es
 export function transitar(actual: { estado: TicketEstado; ciclo: number }, destino: Destino, ahora: Date): CambioDeEstado {
   if (!TRANSICIONES[actual.estado].includes(destino.estado)) {
     throw new TicketConflictoError('transicion_no_permitida',
-      `El ticket está en «${NOMBRE[actual.estado]}» y no puede pasar a «${NOMBRE[destino.estado]}».`);
+      `El ticket está en «${NOMBRE_ESTADO[actual.estado]}» y no puede pasar a «${NOMBRE_ESTADO[destino.estado]}».`);
   }
   return {
     estado: destino.estado,

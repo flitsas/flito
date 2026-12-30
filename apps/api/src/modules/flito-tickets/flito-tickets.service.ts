@@ -18,9 +18,10 @@ import {
   clients, flitoTicketAdjuntos, flitoTicketAreas, flitoTicketAsignables, flitoTicketModulos, flitoTicketReferencias, flitoTickets,
   flitoTicketSistemas, flitoTicketTipos, users,
 } from '../../db/schema.js';
+import { avisar } from './flito-tickets.avisos.js';
 import { leerEventos, registrarEventos, type ActorTicket, type NuevoEvento, type Tx } from './flito-tickets.bitacora.js';
 import { areaPorRegla, exigirActivo, resolverPrioridad, SISTEMA_FLITO } from './flito-tickets.catalogos.js';
-import { asignableActivo, exigirAsignableActivo, nombreAsignable, patron } from './flito-tickets.directorio.js';
+import { asignableActivo, exigirAsignableActivo, nombreAsignable, patron, puedenVer } from './flito-tickets.directorio.js';
 import { TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 import { transitar } from './flito-tickets.estados.js';
 import type { BusquedaTickets } from './flito-tickets.esquemas.js';
@@ -83,6 +84,7 @@ export async function crearTicket(e: EntradaTicket, comprobar: (tx: Tx) => Promi
   const { datos, actor } = e;
   const { avisos = [], areaId, ...clasificacion } = await db.transaction(comprobar);
   const { descartado, moduloId, submoduloId, ...recibido } = await registrarModulos(e.sistemaId, datos.modulo, datos.submodulo);
+  const conAcceso = clasificacion.asignableId ? await puedenVer() : new Set<number>();
   return db.transaction(async (tx) => {
     const modulo = await seguirFusion(tx, { moduloId, submoduloId });
     const { asignableId } = clasificacion;
@@ -117,7 +119,8 @@ export async function crearTicket(e: EntradaTicket, comprobar: (tx: Tx) => Promi
       eventos.push({ tipo: 'asignacion', campo: 'responsable', nuevo: asignableId },
         { tipo: 'estado', campo: 'estado', anterior: 'nuevo', nuevo: ticket.estado });
     }
-    await registrarEventos(tx, ticket.id, actor, eventos);
+    const guardados = await registrarEventos(tx, ticket.id, actor, eventos);
+    await avisar(tx, { ticketId: ticket.id, asignableId: asignableId ?? null, actor, eventos: guardados, conAcceso });
     return {
       ...ticket, creadoEn: ticket.creadoEn.toISOString(), repetido: false, avisos: descartado ? [...avisos, 'modulo_no_valido'] : avisos,
     };

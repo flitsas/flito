@@ -1,5 +1,5 @@
 // Errores de dominio de los tickets de soporte (Épica #15202). La ruta los traduce a HTTP; ningún mensaje repite lo recibido.
-import type { TicketErrorCodigo, TicketEstado } from '@operaciones/shared-types';
+import type { TicketEnlaceErrorCodigo, TicketErrorCodigo, TicketEstado } from '@operaciones/shared-types';
 
 export class TicketError extends Error {
   constructor(public readonly codigo: TicketErrorCodigo, mensaje: string) {
@@ -39,3 +39,9 @@ export class TicketCambioError extends TicketConflictoError {
     super('ticket_cambio', 'Alguien cambió este ticket mientras lo tenía abierto. Revise cómo quedó y vuelva a intentarlo.');
   }
 }
+
+/** Los del enlace del asignado. `enlaceNoValido`: el mismo 404 para inexistente, revocado y ajeno. */
+export class EnlaceError extends Error {
+  constructor(readonly status: 404 | 409 | 410 | 429, readonly codigo: TicketEnlaceErrorCodigo, mensaje: string) { super(mensaje); }
+}
+export const enlaceNoValido = () => new EnlaceError(404, 'enlace_no_valido', 'Este enlace no sirve.');

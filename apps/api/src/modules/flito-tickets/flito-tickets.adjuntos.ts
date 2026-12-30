@@ -1,11 +1,11 @@
-// Los archivos de un ticket (Épica #15202, §6.3 y §9.4), por los tres canales: consola, «Pedir soporte» y API de sistemas.
+// Los archivos de un ticket (Épica #15202, §6.3 y §9.4), por todos los canales: consola, «Pedir soporte», API de sistemas y enlace del asignado.
 //
 // RN-TCK-27 · PNG, JPG o PDF comprobados por sus bytes, y el tipo declarado tiene que ser el real. Hasta 10 MB y cinco por ticket, y
 //   solo en un ticket sin resolver. El tope se cuenta con el ticket bloqueado: dos cargas a la vez no pasan de cinco.
 // RN-TCK-28 · Repetir un archivo devuelve el que ya estaba, también con el ticket lleno.
 // RN-TCK-29 · Se sube antes de abrir la transacción, para no tener el ticket bloqueado mientras sube. Si no queda enlazado, el
 //   objeto pasa a `flito_storage_borrados_pendientes`.
-// RN-TCK-30 · Todos nacen con visibilidad `interna`; `asignado` es para lo que envíe un asignado con su enlace (PR 3). Quién lo envió
+// RN-TCK-30 · Nacen con visibilidad `interna`, menos los que envía un asignado con su enlace: `asignado`, y solo los ve él. Quién lo envió
 //   lo dice `origen`: de ahí sale qué ve el asignado (§9.2).
 // RN-TCK-31 · Hasta dos subidas a la vez por quien envía. El cupo se toma antes de leer el archivo y, lleno, no hace esperar: 429.
 //   Es por proceso de la api.
@@ -30,7 +30,7 @@ import { cerrarPendienteTrasBorrado } from '../flito-soat/flito-soat-borrados-pe
 import { detectMime } from '../pesv/magic-number.js';
 import { registrarEventos, type ActorTicket, type Tx } from './flito-tickets.bitacora.js';
 import {
-  TicketArchivoError, TicketConflictoError, TicketError, TicketNoEncontradoError, TicketSubidasError,
+  EnlaceError, TicketArchivoError, TicketConflictoError, TicketError, TicketNoEncontradoError, TicketSubidasError,
 } from './flito-tickets.errors.js';
 
 const log = loggerFor('flito-tickets-adjuntos');
@@ -140,8 +140,17 @@ async function buscarOContar(en: Tx | typeof db, ticketId: string, sha256: strin
   return null;
 }
 
+export interface OrigenAdjunto {
+  origen: TicketCanal | 'asignado';
+  actor: ActorTicket;
+  /** Lo que lleva de más la fila de un archivo enviado con enlace. */
+  fila?: { visibilidad: 'asignado'; asignableId: string; eventoId: string };
+  /** Lo que debe seguir siendo cierto, con el ticket ya bloqueado. */
+  comprobar?: (tx: Tx, sha256: string) => Promise<void>;
+}
+
 export async function guardarAdjunto(
-  ticket: TicketParaAdjuntar, archivo: Express.Multer.File, { origen, actor }: { origen: TicketCanal; actor: ActorTicket },
+  ticket: TicketParaAdjuntar, archivo: Express.Multer.File, { origen, actor, fila, comprobar }: OrigenAdjunto,
 ): Promise<TicketAdjuntoCreadoDto> {
   const mime = await comprobarArchivo(archivo);
   const sha256 = createHash('sha256').update(archivo.buffer).digest('hex');
@@ -154,18 +163,19 @@ export async function guardarAdjunto(
   try {
     enlazado = await db.transaction(async (tx) => {
       const [t] = await tx.select({ estado: flitoTickets.estado }).from(flitoTickets).where(eq(flitoTickets.id, ticket.id)).for('no key update');
+      await comprobar?.(tx, sha256);
       if (t!.estado === 'resuelto') throw new TicketConflictoError('ticket_resuelto', RESUELTO);
       const otro = await buscarOContar(tx, ticket.id, sha256);
       if (otro) return { id: otro, repetido: true };
       const id = randomUUID();
       await registrarEventos(tx, ticket.id, actor, [{ tipo: 'adjunto', nuevo: id }]);
-      await tx.insert(a).values({ id, ticketId: ticket.id, origen, nombre, storageKey, mime, bytes: archivo.buffer.length, sha256 });
+      await tx.insert(a).values({ id, ticketId: ticket.id, origen, nombre, storageKey, mime, bytes: archivo.buffer.length, sha256, ...fila });
       return { id, repetido: false };
     });
   } catch (e) {
     // Un error de dominio deshizo la transacción. Con otro no se sabe si alcanzó a confirmar: lo decide el cron, que no borra un
     // objeto que una fila todavía nombra.
-    await descartarSubido(storageKey, e instanceof TicketError);
+    await descartarSubido(storageKey, e instanceof TicketError || e instanceof EnlaceError);
     throw e;
   }
   if (enlazado.repetido) await descartarSubido(storageKey, true);
@@ -206,11 +216,12 @@ async function descartarSubido(storageKey: string, borrarYa: boolean): Promise<v
 
 export interface AdjuntoAbierto { numero: number; nombre: string; mime: string; bytes: number; stream: Readable }
 
-/** Por el ticket y el adjunto: uno de otro ticket, retirado o que ya no está en el almacenamiento es el mismo 404. */
-export async function abrirAdjunto(ticketId: string, adjuntoId: string): Promise<AdjuntoAbierto> {
+/** Por el ticket y el adjunto: uno de otro ticket, retirado o que ya no está en el almacenamiento es el mismo 404. `visible`: qué puede
+ *  ver quien lo pide, si no es el equipo. */
+export async function abrirAdjunto(ticketId: string, adjuntoId: string, visible?: SQL): Promise<AdjuntoAbierto> {
   const [f] = await db.select({ numero: flitoTickets.numero, nombre: a.nombre, mime: a.mime, bytes: a.bytes, storageKey: a.storageKey })
     .from(a).innerJoin(flitoTickets, eq(flitoTickets.id, a.ticketId))
-    .where(and(eq(a.id, adjuntoId), eq(a.ticketId, ticketId), isNull(a.retiradoEn)));
+    .where(and(eq(a.id, adjuntoId), eq(a.ticketId, ticketId), isNull(a.retiradoEn), visible));
   if (!f) throw new TicketNoEncontradoError('El archivo no existe.');
   try {
     return { numero: f.numero, nombre: f.nombre!, mime: f.mime, bytes: f.bytes, stream: await getEntityDocumentStream(f.storageKey!) };

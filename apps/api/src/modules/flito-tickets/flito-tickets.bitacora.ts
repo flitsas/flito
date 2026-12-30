@@ -42,17 +42,24 @@ export interface NuevoEvento {
   texto?: string;
 }
 
-/** Quién actúa. Los demás actores (asignado con enlace, cliente) llegan con sus canales. */
-export type ActorTicket = { tipo: 'usuario'; usuarioId: number } | { tipo: 'sistema'; credencialId: string };
+/** Quién actúa. `asignable`: el asignado, con su enlace. El cliente llega con su pregunta (PR 6). */
+export type ActorTicket =
+  | { tipo: 'usuario'; usuarioId: number } | { tipo: 'sistema'; credencialId: string } | { tipo: 'asignable'; asignableId: string };
 
-/** Escribe los eventos de UNA acción, en orden, con el mismo `operacion_id`. */
-export async function registrarEventos(tx: Tx, ticketId: string, actor: ActorTicket, eventos: readonly NuevoEvento[]): Promise<void> {
-  if (eventos.length === 0) return;
+export type EventoGuardado = NuevoEvento & { id: string };
+
+/** Escribe los eventos de UNA acción, en orden, con el mismo `operacion_id`. Los devuelve con su id: de ahí salen los avisos. */
+export async function registrarEventos(
+  tx: Tx, ticketId: string, actor: ActorTicket, nuevos: readonly NuevoEvento[],
+): Promise<EventoGuardado[]> {
+  if (nuevos.length === 0) return [];
+  const eventos = nuevos.map((e) => ({ ...e, id: randomUUID() }));
   const operacionId = randomUUID();
   const textos = eventos.flatMap((e, i) => (e.texto === undefined ? [] : [{ i, id: randomUUID(), ticketId, cuerpo: e.texto }]));
   if (textos.length) await tx.insert(flitoTicketTextos).values(textos.map(({ id, cuerpo }) => ({ id, ticketId, cuerpo })));
   const textoDe = new Map(textos.map((t) => [t.i, t.id]));
   await tx.insert(flitoTicketEventos).values(eventos.map((e, i) => ({
+    id: e.id,
     ticketId,
     operacionId,
     tipo: e.tipo,
@@ -60,11 +67,13 @@ export async function registrarEventos(tx: Tx, ticketId: string, actor: ActorTic
     actorTipo: actor.tipo,
     actorUsuarioId: actor.tipo === 'usuario' ? actor.usuarioId : null,
     actorCredencialId: actor.tipo === 'sistema' ? actor.credencialId : null,
+    actorAsignableId: actor.tipo === 'asignable' ? actor.asignableId : null,
     campo: e.campo ?? null,
     valorAnterior: e.anterior ?? null,
     valorNuevo: e.nuevo ?? null,
     textoId: textoDe.get(i) ?? null,
   })));
+  return eventos;
 }
 
 // ── Lectura ──────────────────────────────────────────────────────────────────────────────────────────────────────────

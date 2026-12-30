@@ -1,4 +1,4 @@
-// Configuración de los tickets: catálogos, módulos, reglas de área y directorio (Épica #15202, §8). La monta
+// Configuración de los tickets: catálogos, módulos, reglas de área, directorio y correo (Épica #15202, §8). La monta
 // `flito-tickets.routes.ts` antes de `/:id`. Todo exige `tickets.configuracion.administrar` y toda mutación deja `audit()`.
 //
 // Errores: 400 · 403 · 404 `no_encontrado` · 409 `duplicado`, `en_uso`, `fusion_no_permitida`, `cuenta_ya_vinculada`,
@@ -11,9 +11,10 @@ import { logPiiAccess } from '../../shared/pii-audit.js';
 import {
   crearEnCatalogo, editarCatalogo, editarPrioridad, fijarReglaArea, leerCatalogos, listarReglasArea, quitarReglaArea,
 } from './flito-tickets.catalogos.js';
+import { editarAjustesCorreo, leerAjustesCorreo } from './flito-tickets.correos.js';
 import { buscarAsignables, buscarCuentas, crearAsignable, editarAsignable, vincularAsignable } from './flito-tickets.directorio.js';
 import {
-  buscarAsignablesSchema, buscarCuentasSchema, crearAsignableSchema, crearCatalogoSchema, editarAsignableSchema, editarCatalogoSchema,
+  buscarAsignablesSchema, buscarCuentasSchema, correoAjustesSchema, crearAsignableSchema, crearCatalogoSchema, editarAsignableSchema, editarCatalogoSchema,
   editarModuloSchema, editarPrioridadSchema, fusionarModuloSchema, paramsId, paramsPrioridad, queryModulos, reglaAreaSchema,
   vincularAsignableSchema,
 } from './flito-tickets.esquemas.js';
@@ -110,6 +111,18 @@ router.delete('/reglas/areas/:id', exigirFuncion('tickets.configuracion.administ
   await quitarReglaArea(id);
   await auditar(req, 'delete', 'regla_area', id);
   res.status(204).end();
+}));
+
+// ── Correo ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Desde qué buzón salen los correos y qué le falta al ambiente para enviarlos. */
+router.get('/correo', exigirFuncion('tickets.configuracion.administrar'), ruta(async (_req, res) => {
+  res.json(await leerAjustesCorreo());
+}));
+
+router.put('/correo', exigirFuncion('tickets.configuracion.administrar'), ruta(async (req, res) => {
+  const ajustes = await editarAjustesCorreo(validar(correoAjustesSchema, req.body));
+  await auditar(req, 'update', 'ajustes', 'correo', { remitente: true });
+  res.json(ajustes);
 }));
 
 // ── Directorio de asignables ─────────────────────────────────────────────────────────────────────────────────────────

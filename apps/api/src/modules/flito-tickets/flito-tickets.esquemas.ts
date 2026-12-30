@@ -138,7 +138,7 @@ export const asignarSchema = z.union([
   z.strictObject({ version, aMi: z.literal(true), mensaje }),
 ], { error: 'Indique a quién se asigna.' });
 export const notaSchema = z.strictObject({ nota: texto(1, TICKET_TEXTO_MAX) });
-export const responderSchema = z.strictObject({ version, mensajePublico: texto(1, TICKET_TEXTO_MAX) });
+export const responderSchema = z.strictObject({ version, mensajePublico: texto(1, TICKET_TEXTO_MAX), avisarCliente: z.boolean().optional() });
 export const resolverSchema = z.strictObject({
   version, mensajePublico: texto(1, TICKET_TEXTO_MAX), notaInterna: texto(1, TICKET_TEXTO_MAX).optional(),
 });
@@ -175,6 +175,16 @@ export const editarAsignableSchema = z.strictObject({
 }).refine(conAlgo, SIN_CAMBIOS);
 export const vincularAsignableSchema = z.strictObject({ usuarioId: entero });
 export const buscarCuentasSchema = z.strictObject({ texto: linea(3, 100) });
+
+export const correoAjustesSchema = z.strictObject({ remitente: correo.nullable() });
+
+// ── Enlace del asignado ──────────────────────────────────────────────────────────────────────────────────────────────
+/** El formato del token no se valida aquí: uno mal escrito es el mismo 404 que uno que no existe. */
+const token = z.string().max(200, 'No es válido.');
+export const enlaceSchema = z.strictObject({ token });
+export const responderEnlaceSchema = z.strictObject({ token, mensaje: texto(1, TICKET_TEXTO_MAX) });
+export const adjuntoEnlaceSchema = z.strictObject({ token, adjuntoId: id });
+export const queryRespuesta = z.object({ respuestaId: id });
 
 // ── Sistemas y credenciales ──────────────────────────────────────────────────────────────────────────────────────────
 const limitePorMinuto = z.number().int().positive('Debe ser mayor que cero.').max(1000, 'Admite hasta 1000 por minuto.').optional();

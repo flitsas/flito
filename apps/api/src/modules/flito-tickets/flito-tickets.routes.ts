@@ -2,13 +2,15 @@
 // Montado SIN `conAlcance`: cerrado a todo usuario con enlace.
 //
 // RN-TCK-A · Toda ruta exige sesión y su función (`exigirFuncion`), salvo «Pedir soporte» (`/solicitudes`), que solo escribe datos de
-//   quien la usa. La API de los sistemas va en otro montaje (`flito-tickets.sistemas.routes.ts`), como los enlaces (PR 3).
+//   quien la usa. La API de los sistemas (`flito-tickets.sistemas.routes.ts`) y el enlace del asignado (`…public.routes.ts`) van en
+//   otros montajes.
 // RN-TCK-B · Las lecturas con datos personales quedan en `pii_access_log`; el motivo nunca lleva lo buscado. Las mutaciones van
 //   por la bitácora del ticket y por `audit()`, sin textos.
 // RN-TCK-C · Los filtros de búsqueda van en el cuerpo: pueden llevar un nombre o una placa.
 //
 // Errores: 400 `datos_invalidos` / `referencia_invalida` (con `campos`) · 403 · 404 `no_encontrado` · 409 `ticket_cambio` (con
-// `estado` y `version` actuales), `transicion_no_permitida`, `ticket_resuelto`, `clave_reutilizada`, `asignable_inactivo`.
+// `estado` y `version` actuales), `transicion_no_permitida`, `ticket_resuelto`, `clave_reutilizada`, `asignable_inactivo`,
+// `sin_responsable`, `responsable_con_acceso`.
 import { Router, type Request } from 'express';
 import { audit } from '../../shared/middleware/audit.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -25,7 +27,8 @@ import {
   queryEventos, querySistema, reabrirSchema, resolverSchema, responderSchema,
 } from './flito-tickets.esquemas.js';
 import {
-  anotarTicket, asignarTicket, cambiarEstadoTicket, clasificarTicket, reabrirTicket, resolverTicket, responderTicket,
+  anotarTicket, asignarTicket, cambiarEstadoTicket, clasificarTicket, reabrirTicket, reenviarEnlace, resolverTicket, responderTicket,
+  revocarEnlace,
 } from './flito-tickets.gestion.js';
 import { ruta, usuarioDe, validar } from './flito-tickets.http.js';
 import { opcionesDeModulo } from './flito-tickets.modulos.js';
@@ -182,11 +185,25 @@ router.post('/:id/notas', exigirFuncion('tickets.gestion.operar'), ruta(async (r
   res.status(201).json(t);
 }));
 
-/** Queda como evento público. El correo a quien reportó llega en el PR 3. */
+/** Queda como evento público. Con `avisarCliente`, también le llega por correo a quien reportó. */
 router.post('/:id/respuestas', exigirFuncion('tickets.gestion.operar'), ruta(async (req, res) => {
   const t = await responderTicket(validar(paramsId, req.params).id, validar(responderSchema, req.body), usuarioDe(req));
   await auditar(req, 'responder', t);
   res.status(201).json(t);
+}));
+
+/** Un enlace nuevo por correo para el responsable que no entra a la consola; el anterior deja de servir. 202: sale con la cola. */
+router.post('/:id/enlace/reenviar', exigirFuncion('tickets.gestion.operar'), ruta(async (req, res) => {
+  const t = await reenviarEnlace(validar(paramsId, req.params).id);
+  await auditar(req, 'reenviar enlace', t);
+  res.status(202).json(t);
+}));
+
+/** El enlace vigente deja de servir en el momento. */
+router.post('/:id/enlace/revocar', exigirFuncion('tickets.gestion.operar'), ruta(async (req, res) => {
+  const t = await revocarEnlace(validar(paramsId, req.params).id);
+  await auditar(req, 'revocar enlace', t);
+  res.json(t);
 }));
 
 router.post('/:id/resolver', exigirFuncion('tickets.gestion.resolver'), ruta(async (req, res) => {

@@ -3,18 +3,20 @@
 // RN-TCK-11 · Una fila por persona. Con cuenta, nombre y correo se leen de `users` y no se editan aquí.
 // RN-TCK-12 · Vincular una cuenta es siempre manual: `users.email` no es único ni verificado. La coincidencia solo se sugiere.
 // RN-TCK-13 · «Con acceso» mira la función `tickets.consola.ver`, no si existe usuario.
-// RN-TCK-14 · Desactivar es siempre posible: sus tickets quedan con responsable inactivo y vuelven a «sin tomar».
+// RN-TCK-14 · Desactivar es siempre posible: sus tickets quedan con responsable inactivo y vuelven a «sin tomar». Sus enlaces dejan
+//   de servir en el momento. Vincular una cuenta también los cambia: el que tenía deja de servir.
 import { and, asc, count, eq, ilike, inArray, isNotNull, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import {
-  FUNCION_TICKETS_VER,
+  FUNCION_TICKETS_OPERAR, FUNCION_TICKETS_VER,
   type CrearAsignableBody, type EditarAsignableBody, type TicketAcceso, type TicketAsignableDto, type TicketAsignableOpcionDto,
   type TicketAsignablesPaginaDto, type TicketCuentaDto,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoTicketAsignables, flitoTickets, users } from '../../db/schema.js';
+import { flitoTicketAsignables, flitoTickets, permisosRoles, users } from '../../db/schema.js';
 import { usuariosConFuncion } from '../../shared/permisos-efectivos.js';
 import { esCodigoPg } from '../../shared/utils/pg-error.js';
 import type { Tx } from './flito-tickets.bitacora.js';
+import { reemplazarEnlacesDe, revocarEnlacesDe } from './flito-tickets.enlaces.js';
 import { TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
 
 /** Un selector no pagina: si el directorio crece por encima de esto, el selector necesita búsqueda. */
@@ -26,12 +28,24 @@ const cuentaViva = and(eq(users.active, true), isNull(users.deletedAt))!;
 /** Puede recibir trabajo. Exige `LEFT JOIN users` por `usuario_id`. */
 export const asignableActivo = sql<boolean>`(${flitoTicketAsignables.activo} AND (${flitoTicketAsignables.usuarioId} IS NULL OR (${users.active} AND ${users.deletedAt} IS NULL)))`;
 export const nombreAsignable = sql<string | null>`coalesce(${users.name}, ${flitoTicketAsignables.nombre})`;
-const correoAsignable = sql<string | null>`CASE WHEN ${flitoTicketAsignables.usuarioId} IS NULL THEN ${flitoTicketAsignables.correo} ELSE ${users.email} END`;
+export const correoAsignable = sql<string | null>`CASE WHEN ${flitoTicketAsignables.usuarioId} IS NULL THEN ${flitoTicketAsignables.correo} ELSE ${users.email} END`;
 
 export const patron = (texto: string): string => `%${texto.replace(/[\\%_]/g, '\\$&')}%`;
 
+/** Quién puede usar la consola con esa función: cuentas activas y sin enlace (el montaje no admite otras). Lee fuera de la transacción. */
+async function personasConFuncion(funcion: string): Promise<Set<number>> {
+  const ids = await usuariosConFuncion(funcion);
+  if (ids.length === 0) return new Set();
+  const filas = await db.select({ id: users.id }).from(users).innerJoin(permisosRoles, eq(permisosRoles.codigo, users.role))
+    .where(and(inArray(users.id, ids), cuentaViva, eq(permisosRoles.tipoEnlace, 'ninguno')));
+  return new Set(filas.map((f) => f.id));
+}
+
+export const puedenVer = (): Promise<Set<number>> => personasConFuncion(FUNCION_TICKETS_VER);
+export const equipoDeSoporte = (): Promise<Set<number>> => personasConFuncion(FUNCION_TICKETS_OPERAR);
+
 async function accesos(): Promise<(usuarioId: number | null) => TicketAcceso> {
-  const con = new Set(await usuariosConFuncion(FUNCION_TICKETS_VER));
+  const con = await puedenVer();
   return (usuarioId) => (usuarioId === null ? 'sin_cuenta' : con.has(usuarioId) ? 'con_acceso' : 'sin_acceso');
 }
 
@@ -130,9 +144,13 @@ export async function crearAsignable(body: CrearAsignableBody, actorId: number):
 export async function editarAsignable(id: string, cambios: EditarAsignableBody): Promise<TicketAsignableDto> {
   const deLaCuenta = cambios.nombre !== undefined || cambios.correo !== undefined;
   try {
-    const [fila] = await db.update(flitoTicketAsignables).set(cambios)
-      .where(and(eq(flitoTicketAsignables.id, id), deLaCuenta ? isNull(flitoTicketAsignables.usuarioId) : undefined))
-      .returning({ id: flitoTicketAsignables.id });
+    const fila = await db.transaction(async (tx) => {
+      const [f] = await tx.update(flitoTicketAsignables).set(cambios)
+        .where(and(eq(flitoTicketAsignables.id, id), deLaCuenta ? isNull(flitoTicketAsignables.usuarioId) : undefined))
+        .returning({ id: flitoTicketAsignables.id });
+      if (f && cambios.activo === false) await revocarEnlacesDe(tx, id, 'desactivado');
+      return f;
+    });
     const actual = await leerUno(id);
     if (!fila) throw new TicketConflictoError('datos_de_la_cuenta', 'El nombre y el correo de esta persona se cambian en su cuenta de FLITO.');
     return actual;
@@ -145,9 +163,13 @@ export async function editarAsignable(id: string, cambios: EditarAsignableBody):
 export async function vincularAsignable(id: string, usuarioId: number, actorId: number): Promise<TicketAsignableDto> {
   await exigirCuenta(usuarioId);
   try {
-    const [fila] = await db.update(flitoTicketAsignables)
-      .set({ usuarioId, vinculadoEn: new Date(), vinculadoPorId: actorId })
-      .where(and(eq(flitoTicketAsignables.id, id), isNull(flitoTicketAsignables.usuarioId))).returning({ id: flitoTicketAsignables.id });
+    const fila = await db.transaction(async (tx) => {
+      const [f] = await tx.update(flitoTicketAsignables)
+        .set({ usuarioId, vinculadoEn: new Date(), vinculadoPorId: actorId })
+        .where(and(eq(flitoTicketAsignables.id, id), isNull(flitoTicketAsignables.usuarioId))).returning({ id: flitoTicketAsignables.id });
+      if (f) await reemplazarEnlacesDe(tx, id, 'cuenta_vinculada');
+      return f;
+    });
     const actual = await leerUno(id);
     if (!fila) throw new TicketConflictoError('cuenta_ya_vinculada', 'Esta persona ya tiene una cuenta vinculada.');
     return actual;
@@ -158,9 +180,11 @@ export async function vincularAsignable(id: string, usuarioId: number, actorId: 
 
 // ── Para asignar ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Bloqueo compartido: quien la está desactivando espera, y revoca también el enlace de esta asignación. */
 export async function exigirAsignableActivo(tx: Tx, id: string): Promise<void> {
   const [fila] = await tx.select({ activo: asignableActivo }).from(flitoTicketAsignables)
-    .leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId)).where(eq(flitoTicketAsignables.id, id));
+    .leftJoin(users, eq(users.id, flitoTicketAsignables.usuarioId)).where(eq(flitoTicketAsignables.id, id))
+    .for('share', { of: flitoTicketAsignables });
   if (!fila) throw new TicketReferenciaError('asignableId', 'La persona no está en el directorio.');
   if (!fila.activo) throw new TicketConflictoError('asignable_inactivo', 'Esa persona está inactiva. Elija a otra.');
 }
