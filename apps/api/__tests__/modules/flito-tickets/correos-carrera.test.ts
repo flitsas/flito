@@ -23,7 +23,7 @@ const Q = await import('../../../src/modules/flito-tickets/flito-tickets.correos
 const E = await import('../../../src/modules/flito-tickets/flito-tickets.asignado.js');
 const G = await import('../../../src/modules/flito-tickets/flito-tickets.gestion.js');
 const V = await import('../../../src/modules/flito-tickets/flito-tickets.avisos.js');
-const { revocarEnlaceDelTicket, revocarEnlacesDe } = await import('../../../src/modules/flito-tickets/flito-tickets.enlaces.js');
+const { reenviarEnlacesDe, revocarEnlaceDelTicket, revocarEnlacesDe } = await import('../../../src/modules/flito-tickets/flito-tickets.enlaces.js');
 const { editarAsignable, vincularAsignable } = await import('../../../src/modules/flito-tickets/flito-tickets.directorio.js');
 const { crearDesdeConsola } = await import('../../../src/modules/flito-tickets/flito-tickets.service.js');
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -31,6 +31,12 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 let e: ReturnType<typeof escena>;
 const cola = () => mundo.filas(t.flitoTicketCorreos);
 const enviados = () => h.enviar.mock.calls.map((c) => c[0] as { to: string; text: string });
+const tokenDe = (x: { text: string } | undefined) => /#([\w-]{43})/.exec(x!.text)![1]!;
+const enlace = (id: string) => mundo.filas(t.flitoTicketEnlaces).find((f) => f.id === id)!;
+/** Un correo «asignado» en la cola de ese ticket. */
+const pendiente = (x: { id: string; enlaceId: string | null }, asignableId: string, plantilla = 'asignado') =>
+  e.correo(x.id, { plantilla, destinatario: 'asignado', asignableId, enlaceId: x.enlaceId });
+const yaToca = () => { for (const c of cola()) c.proximoIntentoEn = new Date(Date.now() - 1000); };
 const codigo = (p: Promise<unknown>) => p.then(() => 'bien', (x: { codigo?: string; message: string }) => x.codigo ?? x.message);
 const pdf = (texto: string) => ({ buffer: Buffer.from(`%PDF-1.4\n${texto}`), mimetype: 'application/pdf', originalname: `${texto}.pdf` }) as Express.Multer.File;
 /** Hace `cambio` en una transacción que sigue abierta mientras corre `otra`, y la confirma después. */
@@ -132,12 +138,12 @@ describe('cola', () => {
   });
   it('con dominios de prueba, solo a ellos: un subdominio o uno parecido no pasan', async () => {
     env.TICKETS_CORREO_DOMINIOS_PRUEBA = ['flit.test'];
-    for (const correo of ['a@flit.test', 'A@FLIT.TEST', 'a@otro.flit.test', 'a@noflit.test', 'flit.test@cliente.test', null]) {
+    for (const correo of ['a@flit.test', 'A@FLIT.TEST', 'a@otro.flit.test', 'a@noflit.test', 'flit.test@cliente.test', 'a@cliente.test@flit.test', null]) {
       e.correo(e.ticket({ reportanteCorreo: correo }).id);
     }
     await Q.drenarCorreos('uno');
     expect(enviados().map((x) => x.to)).toEqual(['a@flit.test', 'A@FLIT.TEST']);
-    expect(cola().map((c) => c.ultimoCodigo)).toEqual([null, null, 'dominio_no_permitido', 'dominio_no_permitido', 'dominio_no_permitido', 'sin_correo']);
+    expect(cola().map((c) => c.ultimoCodigo)).toEqual([null, null, 'dominio_no_permitido', 'dominio_no_permitido', 'dominio_no_permitido', 'dominio_no_permitido', 'sin_correo']);
   });
 });
 
@@ -153,9 +159,6 @@ it('«Creado»: diez por hora a la misma dirección, aunque cambie las mayúscul
 });
 
 describe('el correo del responsable se decide con el ticket bloqueado', () => {
-  const pendiente = (x: { id: string; enlaceId: string | null }, asignableId: string) =>
-    e.correo(x.id, { plantilla: 'asignado', destinatario: 'asignado', asignableId, enlaceId: x.enlaceId });
-
   it('si lo están reasignando, espera y no le escribe a la persona anterior, tenga enlace o cuenta', async () => {
     const conCuenta = e.persona('Beto', { usuarioId: BETO, correo: null });
     for (const quien of [e.oscar, conCuenta]) {
@@ -178,7 +181,7 @@ describe('el correo del responsable se decide con el ticket bloqueado', () => {
     const x = e.asignado();
     pendiente(x, e.oscar);
     await Q.drenarCorreos('uno');
-    const token = /#([\w-]{43})/.exec(enviados()[0]!.text)![1]!;
+    const token = tokenDe(enviados()[0]);
     expect((await E.abrirEnlace(token)).ticketId).toBe(x.id);
     expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
     expect(JSON.stringify([mundo.filas(t.flitoTicketEnlaces), cola()])).not.toContain(token);
@@ -231,7 +234,7 @@ describe('enlace', () => {
     expect(r).toBe('asignable_inactivo');
     expect(mundo.filas(t.flitoTicketEnlaces)).toEqual([]);
   });
-  it('resolver, reasignar, desactivar y vincular la cuenta lo revocan; reabrir o reactivar no lo reviven', async () => {
+  it('resolver, reasignar y desactivar lo revocan y vincular la cuenta le quita el token; reabrir o reactivar no lo reviven', async () => {
     h.equipo = [ANA];
     const conCuenta = e.persona('Caro', { usuarioId: BETO, correo: null });
     const [resuelto, reasignado, inactivo, vinculado] = [e.asignado(), e.asignado(), e.asignado(conCuenta), e.asignado(e.pia)];
@@ -244,8 +247,8 @@ describe('enlace', () => {
     mundo.filas(t.flitoTicketAsignables).find((f) => f.id === conCuenta)!.usuarioId = null; // Libera la cuenta para vincularla.
     await vincularAsignable(e.pia, BETO, ANA);
     for (const x of [resuelto, reasignado, inactivo, vinculado]) expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
-    const motivos = [resuelto, reasignado, inactivo, vinculado].map((x) => mundo.filas(t.flitoTicketEnlaces).find((f) => f.id === x.enlaceId)!.motivoRevocacion);
-    expect(motivos).toEqual(['resuelto', 'reasignado', 'desactivado', 'cuenta_vinculada']);
+    expect([resuelto, reasignado, inactivo, vinculado].map((x) => enlace(x.enlaceId).motivoRevocacion)).toEqual(['resuelto', 'reasignado', 'desactivado', null]);
+    expect(enlace(vinculado.enlaceId)).toMatchObject({ tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null, revocadoEn: null });
   });
   it('el día que recibe el permiso el enlace deja de servir, y no revive si se lo quitan', async () => {
     const externo = e.persona('Caro', { usuarioId: BETO, correo: null });
@@ -256,6 +259,213 @@ describe('enlace', () => {
     expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
     h.equipo = [ANA];
     expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+  });
+});
+
+describe('si el correo no sale, el enlace queda como estaba', () => {
+  const FALLOS: [string, () => Promise<unknown>][] = [
+    ['lo rechazan', async () => ({ ok: false, code: 'error_smtp' })],
+    ['se queda sin configurar', async () => ({ ok: false, code: 'smtp_no_config' })],
+    ['lanza', async () => { throw new Error('caído'); }],
+  ];
+  it.each(FALLOS)('%s: el que ya tenía sigue sirviendo, y si nunca tuvo sigue sin token', async (_nombre, fallo) => {
+    h.enviar.mockImplementation(fallo);
+    const x = e.asignado();
+    const antes = { ...enlace(x.enlaceId) };
+    pendiente(x, e.oscar, 'cambio').eventoId = mundo.sembrar(t.flitoTicketEventos, {
+      ticketId: x.id, tipo: 'cambio', campo: 'prioridad', valorNuevo: 'alta', visibilidad: 'interna', actorTipo: 'usuario', actorUsuarioId: ANA,
+    })[0]!.id;
+    await Q.drenarCorreos('uno');
+    expect(h.enviar).toHaveBeenCalledTimes(1);
+    expect(enlace(x.enlaceId)).toEqual(antes);
+    expect((await E.abrirEnlace(x.token)).ticketId).toBe(x.id);
+
+    const sinToken = { tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null };
+    const y = e.asignado(e.pia, sinToken);
+    for (const c of cola()) c.estado = 'error';
+    pendiente(y, e.pia);
+    await Q.drenarCorreos('uno');
+    expect(h.enviar).toHaveBeenCalledTimes(2);
+    expect(enlace(y.enlaceId)).toMatchObject(sinToken);
+  });
+  it('ni tras el quinto fallo; el reintento que sí sale lo reemplaza', async () => {
+    h.enviar.mockResolvedValue({ ok: false, code: 'error_smtp' });
+    const x = e.asignado();
+    const [agotado, otro] = [pendiente(x, e.oscar), pendiente(x, e.oscar)];
+    otro.estado = 'omitido';
+    for (let i = 0; i < 5; i++) { yaToca(); await Q.drenarCorreos('uno'); }
+    expect(agotado).toMatchObject({ estado: 'error', intentos: 5 });
+    expect((await E.abrirEnlace(x.token)).ticketId).toBe(x.id);
+
+    otro.estado = 'pendiente';
+    await Q.drenarCorreos('uno');
+    h.enviar.mockResolvedValue({ ok: true, messageId: '<2@flit.test>' });
+    yaToca();
+    await Q.drenarCorreos('uno');
+    expect(otro).toMatchObject({ estado: 'enviado', intentos: 2 });
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+    expect((await E.abrirEnlace(tokenDe(enviados().at(-1)))).ticketId).toBe(x.id);
+  });
+  it('una renovación que falla lo deja vencido, y se puede renovar otra vez', async () => {
+    h.enviar.mockResolvedValue({ ok: false, code: 'error_smtp' });
+    const x = e.asignado(e.oscar, { venceEn: new Date(Date.now() - 1000) });
+    await E.renovarEnlace(x.token);
+    await Q.drenarCorreos('uno');
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_vencido');
+    expect(await codigo(E.renovarEnlace(x.token))).toBe('bien');
+  });
+  it('lo que pasó mientras se enviaba manda: revocado, reenviado o vinculado a una cuenta, el anterior no revive', async () => {
+    h.equipo = [ANA];
+    mundo.filas(t.users).find((u) => u.id === BETO)!.email = 'oscar@taller.test'; // El mismo correo: solo lo mata vincular.
+    const cambios: ((id: string) => Promise<unknown>)[] = [G.revocarEnlace, G.reenviarEnlace, () => vincularAsignable(e.oscar, BETO, ANA)];
+    for (const [i, cambio] of cambios.entries()) {
+      const x = e.asignado();
+      pendiente(x, e.oscar, 'renovacion');
+      let despues = {};
+      h.enviar.mockImplementationOnce(async () => {
+        await cambio(x.id);
+        despues = { ...enlace(x.enlaceId) };
+        for (const c of cola()) if (c.tomadoPor === null) c.estado = 'omitido';
+        return { ok: false, code: 'error_smtp' };
+      });
+      await Q.drenarCorreos('uno');
+      expect(enlace(x.enlaceId), `caso ${i}`).toEqual(despues);
+      expect(await codigo(E.abrirEnlace(x.token)), `caso ${i}`).toBe('enlace_no_valido');
+      for (const c of cola()) c.estado = 'omitido';
+    }
+    expect(h.enviar).toHaveBeenCalledTimes(3);
+  });
+  it('si salió pero no se pudo anotar, vale el que lleva el correo', async () => {
+    h.enviar.mockResolvedValue({ ok: true, messageId: 1 }); // Un identificador imposible hace fallar la anotación.
+    const x = e.asignado();
+    expect(pendiente(x, e.oscar)).toMatchObject({ estado: 'pendiente' });
+    await Q.drenarCorreos('uno');
+    expect(cola()).toMatchObject([{ estado: 'pendiente', ultimoCodigo: 'error_interno' }]);
+    expect((await E.abrirEnlace(tokenDe(enviados()[0]))).ticketId).toBe(x.id);
+  });
+  it('dos procesos no envían a la vez dos correos del mismo enlace: si fallan los dos, sigue sirviendo el que tenía', async () => {
+    const x = e.asignado();
+    pendiente(x, e.oscar);
+    pendiente(x, e.oscar);
+    const deOtro = e.asignado(e.pia);
+    pendiente(deOtro, e.pia);
+    let fallar!: (r: object) => void;
+    h.enviar.mockReturnValueOnce(new Promise((r) => { fallar = r; })).mockResolvedValue({ ok: false, code: 'error_smtp' });
+    const lento = Q.drenarCorreos('uno');
+    await vi.waitFor(() => { expect(h.enviar).toHaveBeenCalledTimes(1); });
+    await Q.drenarCorreos('dos');
+    expect(enviados().map((c) => c.to)).toEqual(['oscar@taller.test', 'pia@taller.test']);
+    fallar({ ok: false, code: 'error_smtp' });
+    await lento;
+    expect(enviados()).toHaveLength(3); // El segundo de Oscar, cuando terminó el primero.
+    expect((await E.abrirEnlace(x.token)).ticketId).toBe(x.id);
+  });
+});
+
+describe('el enlace vale solo para la dirección a la que salió', () => {
+  const corregir = (correo: string) => editarAsignable(e.oscar, { correo });
+
+  it('corregir el correo mata los que ya salieron y encola uno nuevo por ticket abierto', async () => {
+    const [x, y, cerrado] = [e.asignado(), e.asignado(), e.asignado()];
+    mundo.filas(t.flitoTickets).find((f) => f.id === cerrado.id)!.estado = 'resuelto';
+    const abierto = await E.abrirEnlace(x.token);
+    await corregir('oscar.bien@taller.test');
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+    expect(await codigo(E.responderConEnlace(abierto, 'Tarde'))).toBe('enlace_no_valido'); // Lo había abierto antes.
+    expect(cola().map((c) => [c.plantilla, c.ticketId, c.enlaceId])).toEqual([['asignado', x.id, x.enlaceId], ['asignado', y.id, y.enlaceId]]);
+    await corregir('oscar.mejor@taller.test'); // Ya hay uno esperando por ticket.
+    expect(cola()).toHaveLength(2);
+    await Q.drenarCorreos('uno');
+    expect(enviados().map((c) => c.to)).toEqual(['oscar.mejor@taller.test', 'oscar.mejor@taller.test']);
+    expect((await E.abrirEnlace(tokenDe(enviados()[0]))).ticketId).toBe(x.id);
+  });
+  it('sin un cambio real, o si queda inactivo, no se envía nada', async () => {
+    const x = e.asignado();
+    await editarAsignable(e.oscar, { correo: 'OSCAR@taller.test', sector: 'Taller' });
+    expect(cola()).toEqual([]);
+    expect((await E.abrirEnlace(x.token)).ticketId).toBe(x.id);
+    await editarAsignable(e.oscar, { correo: 'otro@taller.test', activo: false });
+    expect(cola()).toEqual([]);
+  });
+  it('si la dirección mala agotó los intentos, corregirla también le envía el enlace', async () => {
+    const x = e.asignado(e.oscar, { tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null });
+    pendiente(x, e.oscar).estado = 'error';
+    await corregir('oscar.bien@taller.test');
+    await Q.drenarCorreos('uno');
+    expect(enviados().map((c) => c.to)).toEqual(['oscar.bien@taller.test']);
+  });
+  it('corregido mientras sale el correo: el que salió no sirve y llega otro a la dirección nueva', async () => {
+    const x = e.asignado(e.oscar, { tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null });
+    pendiente(x, e.oscar);
+    h.enviar.mockImplementationOnce(async () => { await corregir('oscar.bien@taller.test'); return { ok: true, messageId: '<1@flit.test>' }; });
+    await Q.drenarCorreos('uno');
+    const [viejo, nuevo] = enviados();
+    expect(cola().map((c) => c.estado)).toEqual(['enviado', 'enviado']);
+    expect([viejo!.to, nuevo!.to]).toEqual(['oscar@taller.test', 'oscar.bien@taller.test']);
+    expect(await codigo(E.abrirEnlace(tokenDe(viejo)))).toBe('enlace_no_valido');
+    expect((await E.abrirEnlace(tokenDe(nuevo))).ticketId).toBe(x.id);
+  });
+  it('si lo están corrigiendo, el envío espera y va a la dirección nueva', async () => {
+    const x = e.asignado(e.oscar, { tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null });
+    pendiente(x, e.oscar);
+    await mientras(async (tx) => {
+      await tx.update(t.flitoTicketAsignables).set({ correo: 'oscar.bien@taller.test' }).where(eq(t.flitoTicketAsignables.id, e.oscar));
+      await reenviarEnlacesDe(tx, e.oscar);
+    }, () => Q.drenarCorreos('uno'));
+    expect(enviados().map((c) => c.to)).toEqual(['oscar.bien@taller.test']);
+    expect((await E.abrirEnlace(tokenDe(enviados()[0]))).ticketId).toBe(x.id);
+  });
+});
+
+describe('vincular una cuenta', () => {
+  const vincular = () => vincularAsignable(e.oscar, BETO, ANA);
+
+  it('sin permiso de consola: el enlace anterior muere y le llega otro a su cuenta, también si el correo estaba en cola', async () => {
+    h.equipo = [ANA];
+    const x = e.asignado();
+    const y = e.asignado(e.oscar, { tokenHash: null, correoHash: null, emitidoEn: null, venceEn: null });
+    pendiente(y, e.oscar);
+    await vincular();
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+    expect(cola().map((c) => c.ticketId)).toEqual([y.id, x.id]); // Uno por ticket: el de `y` ya esperaba.
+    await Q.drenarCorreos('uno');
+    expect(cola().map((c) => c.estado)).toEqual(['enviado', 'enviado']);
+    expect(enviados().map((c) => c.to)).toEqual(['beto@flit.test', 'beto@flit.test']);
+    expect((await Promise.all(enviados().map((c) => E.abrirEnlace(tokenDe(c))))).map((a) => a.id)).toEqual([y.enlaceId, x.enlaceId]);
+  });
+  it('el enlace anterior muere aunque la cuenta tenga el mismo correo', async () => {
+    h.equipo = [ANA];
+    mundo.filas(t.users).find((u) => u.id === BETO)!.email = 'oscar@taller.test';
+    const x = e.asignado();
+    await vincular();
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+  });
+  it('con permiso no se encola nada, y el que esperaba sale con la consola', async () => {
+    const x = e.asignado();
+    const y = e.asignado();
+    pendiente(y, e.oscar);
+    await vincular();
+    expect(await codigo(E.abrirEnlace(x.token))).toBe('enlace_no_valido');
+    await Q.drenarCorreos('uno');
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]!.text).toContain(`/flito/soporte/tickets/${y.numero}`);
+  });
+  it('a la vez que lo reasignan, en cualquier orden: las dos terminan y queda un enlace vivo, el del nuevo responsable', async () => {
+    h.equipo = [ANA];
+    for (const primero of ['vincular', 'asignar']) {
+      e = escena(mundo);
+      const x = e.asignado();
+      const pasos = { vincular, asignar: () => G.asignarTicket(x.id, { version: 1, asignableId: e.pia }, ANA) };
+      const orden = primero === 'vincular' ? [pasos.vincular, pasos.asignar] : [pasos.asignar, pasos.vincular];
+      // Con el enlace tomado, las dos llegan hasta él antes de seguir.
+      const r = await mientras((tx) => tx.select().from(t.flitoTicketEnlaces).where(eq(t.flitoTicketEnlaces.id, x.enlaceId)).for('update'), async () => {
+        const una = codigo(orden[0]!());
+        for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+        return Promise.all([una, codigo(orden[1]!())]);
+      });
+      expect(r, primero).toEqual(['bien', 'bien']);
+      expect(mundo.filas(t.flitoTicketEnlaces).filter((f) => f.revocadoEn === null)).toMatchObject([{ ticketId: x.id, asignableId: e.pia }]);
+    }
   });
 });
 

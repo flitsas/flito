@@ -68,13 +68,22 @@ beforeEach(() => {
 });
 
 describe('token', () => {
-  it('inexistente, mal escrito, reasignado, resuelto, de alguien inactivo y revocado: el mismo 404 en todas las rutas', async () => {
+  it('inexistente, mal escrito, reasignado, resuelto, de alguien inactivo, revocado o enviado a un correo que ya no es el suyo: el mismo 404 en todas las rutas', async () => {
     const respuestaId = await responder();
     const reasignado = e.asignado();
     Object.assign(mundo.filas(t.flitoTickets).find((f) => f.id === reasignado.id)!, { asignableId: e.pia });
     const resuelto = e.asignado();
     Object.assign(mundo.filas(t.flitoTickets).find((f) => f.id === resuelto.id)!, { estado: 'resuelto' });
+    const corregida = e.persona('Corregida');
+    const aLaAnterior = e.asignado(corregida);
+    const aLaAnteriorVencido = e.asignado(corregida, { venceEn: new Date(0) });
+    Object.assign(mundo.filas(t.flitoTicketAsignables).find((f) => f.id === corregida)!, { correo: 'nueva@taller.test' });
+    // Tiene cuenta, sin permiso: su correo se cambia en Usuarios.
+    const [cuenta] = mundo.sembrar(t.users, { id: 3, name: 'Caro', email: 'caro@flit.test', role: 'admin', active: true, deletedAt: null });
+    const deLaCuenta = e.asignado(e.persona('Caro', { usuarioId: 3, correo: null }));
+    cuenta!.email = 'caro.nueva@flit.test';
     const malos = [
+      aLaAnterior.token, aLaAnteriorVencido.token, deLaCuenta.token,
       randomBytes(32).toString('base64url'), 'corto', '', reasignado.token, resuelto.token, e.asignado(e.persona('Inactiva', { activo: false })).token,
       e.asignado(e.oscar, { revocadoEn: new Date(), motivoRevocacion: 'manual' }).token,
       // Vencido Y revocado: no dice que existió.

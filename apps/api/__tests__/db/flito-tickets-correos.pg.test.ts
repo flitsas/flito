@@ -90,6 +90,8 @@ describe.skipIf(!URL_BASE)('0400 y 0401', () => {
     expect(await codigo(`INSERT INTO flito_ticket_enlaces (ticket_id, asignable_id) VALUES ('${t.id}', '${pia}')`)).toBe('23505');
     expect(await codigo(`INSERT INTO flito_ticket_correos (clave, plantilla, destinatario, ticket_id) SELECT clave, 'creado', 'cliente', ticket_id FROM flito_ticket_correos LIMIT 1`)).toBe('23505');
     expect(await codigo(`UPDATE flito_ticket_enlaces SET token_hash = repeat('a', 64)`)).toBe('23514');
+    expect(await codigo(`UPDATE flito_ticket_enlaces SET token_hash = repeat('a', 64), emitido_en = now(), vence_en = now()`)).toBe('23514'); // Sin la dirección.
+    expect(await codigo(`UPDATE flito_ticket_enlaces SET token_hash = repeat('a', 64), correo_hash = 'x', emitido_en = now(), vence_en = now()`)).toBe('23514');
     expect(await codigo(`UPDATE flito_ticket_enlaces SET revocado_en = now()`)).toBe('23514');
     for (const [tipo, ref] of [['ticket_vencido', 'ticket'], ['incidente_detectado', 'incidente']]) {
       expect(await codigo(`INSERT INTO flito_avisos_usuario (usuario_id, tipo, ref_tipo) SELECT id, '${tipo}', '${ref}' FROM users LIMIT 1`)).toBeNull();
@@ -295,6 +297,7 @@ describe.skipIf(!URL_BASE)('enlace del asignado', () => {
     const cuenta = await usuario(tx, 'Óscar Externo', 'oscar@taller.test', 'auditor');
     await D.vincularAsignable(oscar, cuenta, ana);
     expect(await falla(E.abrirEnlace(vinc.token))).toEqual(nada);
+    await drenar(); // Los que le llegan a su cuenta.
     expect(JSON.stringify(await S.leerBitacora(vinc.t.id, 0, 200))).toBe(eventos);
 
     // Con cuenta y sin permiso sigue recibiendo enlace; el día que le dan el permiso, deja de servir y no revive.
@@ -316,7 +319,7 @@ describe.skipIf(!URL_BASE)('enlace del asignado', () => {
     const t = await crear();
     await asignar(t, oscar);
     await asignar(t, pia);
-    expect((await drenar()).map((e) => e.to)).toEqual(['persona@cliente.co', 'pia@taller.test']);
+    expect((await drenar()).map((e) => e.to).sort()).toEqual(['persona@cliente.co', 'pia@taller.test']);
     expect((await cola(tx)).filter((c) => c.estado === 'omitido')).toMatchObject([{ plantilla: 'asignado', ultimo_codigo: 'otro_responsable' }]);
     // De vuelta al primero: solo sale el de la asignación vigente.
     await asignar(t, oscar);
@@ -325,7 +328,7 @@ describe.skipIf(!URL_BASE)('enlace del asignado', () => {
     expect((await drenar()).map((e) => e.to)).toEqual(['oscar@taller.test']);
   }));
 
-  it('ve el caso, lo público y lo suyo; nunca notas, archivos del equipo o de otro asignado, ni quién reportó', () => conMundo(async ({ crear, asignar, oscar, pia, ana, version }) => {
+  it('ve el caso, lo público y lo suyo; nunca notas, archivos del equipo o de otro asignado, ni quién reportó', () => conMundo(async ({ tx, crear, asignar, oscar, pia, ana, version }) => {
     const t = await crear({ reportante: { nombre: 'NO-nombre', correo: 'no-correo@cliente.co', telefono: '3000000000' } });
     await asignar(t, pia, 'NO-instruccion-de-pia');
     const dePia = await E.abrirEnlace(await enlaceDe());
@@ -340,6 +343,8 @@ describe.skipIf(!URL_BASE)('enlace del asignado', () => {
     const x = await E.abrirEnlace(await enlaceDe());
     const r = await E.responderConEnlace(x, 'Ya lo reinicié');
     expect(await E.adjuntarConEnlace(x, r.respuestaId, pdf('mio'))).toEqual({ repetido: false });
+    // Aquí `now()` no avanza: sin esto los dos empatan en `creado_en` y el orden lo decide el uuid.
+    await tx`UPDATE flito_ticket_adjuntos SET creado_en = creado_en - interval '1 minute' WHERE id = ${delCliente.id}`;
 
     const visto = await E.consultarEnlace(x);
     expect(visto).toMatchObject({
@@ -356,6 +361,43 @@ describe.skipIf(!URL_BASE)('enlace del asignado', () => {
       if (a.id === delCliente.id || a.nombre === 'mio.pdf') expect((await abre).nombre).toBe(a.nombre);
       else expect((await falla(abre)).codigo, a.nombre!).toBe('no_encontrado');
     }
+  }));
+
+  it('corregir el correo, cambiarlo en Usuarios o vincular la cuenta: el anterior deja de servir y llega otro, salvo desde Usuarios', () => conMundo(async ({ tx, crear, asignar, oscar, ana }) => {
+    const t = await crear();
+    await asignar(t, oscar);
+    const primero = await enlaceDe();
+    await D.editarAsignable(oscar, { correo: 'oscar.bien@taller.test' });
+    expect(await falla(E.abrirEnlace(primero))).toEqual(NO_VALIDO);
+    const [corregido] = await drenar();
+    expect(corregido!.to).toBe('oscar.bien@taller.test');
+    expect((await E.abrirEnlace(tokenDe(corregido!))).numero).toBe(t.numero);
+
+    const cuenta = await usuario(tx, 'Óscar Externo', 'oscar.cuenta@taller.test', 'auditor');
+    await D.vincularAsignable(oscar, cuenta, ana);
+    expect(await falla(E.abrirEnlace(tokenDe(corregido!)))).toEqual(NO_VALIDO);
+    const [aSuCuenta] = await drenar();
+    expect(aSuCuenta!.to).toBe('oscar.cuenta@taller.test');
+    expect((await E.abrirEnlace(tokenDe(aSuCuenta!))).usuarioId).toBe(cuenta);
+    expect((await tx`SELECT count(*)::int AS n FROM flito_ticket_enlaces`)[0]!.n).toBe(1);
+
+    await tx`UPDATE users SET email = 'oscar.otra@taller.test' WHERE id = ${cuenta}`;
+    expect(await falla(E.abrirEnlace(tokenDe(aSuCuenta!)))).toEqual(NO_VALIDO);
+    expect(await drenar()).toEqual([]);
+  }));
+
+  it('un correo que no sale no mata el enlace: vigente sigue sirviendo, vencido sigue vencido', () => conMundo(async ({ tx, crear, asignar, oscar, ana, version }) => {
+    const t = await crear();
+    await asignar(t, oscar);
+    const token = await enlaceDe();
+    correo.enviar.mockResolvedValue({ ok: false, code: 'error_smtp' });
+    await G.clasificarTicket(t.id, { version: await version(t), prioridad: 'alta' }, ana);
+    expect(await drenar()).toHaveLength(1);
+    expect((await E.abrirEnlace(token)).numero).toBe(t.numero);
+    await tx`UPDATE flito_ticket_enlaces SET vence_en = now() - interval '1 minute'`;
+    await E.renovarEnlace(token);
+    expect(await drenar()).toHaveLength(1);
+    expect(await falla(E.abrirEnlace(token))).toMatchObject({ status: 410, codigo: 'enlace_vencido' });
   }));
 
   it('responder es interno, no cambia el estado y avisa a quien lo asignó; un archivo por respuesta', () => conMundo(async ({ tx, crear, asignar, oscar, ana, beto }) => {

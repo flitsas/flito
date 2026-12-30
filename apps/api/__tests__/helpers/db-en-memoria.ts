@@ -4,7 +4,7 @@
 // Reproduce lo que esas pruebas necesitan: READ COMMITTED (lo de otra transacción, insertado o cambiado, no se ve hasta confirmar), bloqueo
 // de fila hasta el final de la transacción (también el del UPDATE) con `SKIP LOCKED`, candados `pg_advisory_xact_lock`, deshacer al lanzar,
 // y los únicos de `UNICAS` con ON CONFLICT, esperando a quien insertó primero. Cada consulta cede el turno. No
-// comprueba tipos, FKs ni CHECK, y no interpreta subconsultas: eso es de los `.pg.test.ts`.
+// comprueba tipos, FKs ni CHECK, y de las subconsultas solo interpreta `not exists`: lo demás es de los `.pg.test.ts`.
 import { randomUUID } from 'node:crypto';
 import { getTableColumns, getTableName, is, Column, type SQL, type Table } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -20,6 +20,8 @@ const CHOCA: Record<Modo, Modo[]> = {
   update: ['key share', 'share', 'no key update', 'update'],
 };
 type Union = Record<string, Fila>;
+/** Una consulta usada dentro de otra: si alguna de sus filas cumple junto con la de afuera. */
+interface Subconsulta { hay: (u: Union) => boolean }
 interface Encontrada { union: Union; g: Guardada }
 
 const UNICAS: Record<string, { claves: string[]; donde?: (f: Fila) => boolean }[]> = {
@@ -42,16 +44,18 @@ function compilar(sql: string, params: unknown[]): (u: Union) => unknown {
   const js = sql
     .replace(/interval '1 hour'/g, '3600000')
     .replace(/"(\w+)"\."(\w+)"/g, 'v("$1","$2")')
-    .replace(/(v\("\w+","\w+"\)) in \(([^)]*)\)/g, '[$2].includes($1)')
+    .replace(/(v\("\w+","\w+"\)) not in \(([^)]*)\)/g, '![$2].includes($1)')
+    .replace(/(lower\(v\("\w+","\w+"\)\)|v\("\w+","\w+"\)) in \(([^)]*)\)/g, '[$2].includes($1)')
+    .replace(/not exists (\$\d+)/g, '!hay($1)')
     .replace(/\$(\d+)/g, (_m, n: string) => `p[${Number(n) - 1}]`)
     .replace(/\bcase when (.+?) then (.+?) else (.+?) end\b/gi, '($1 ? $2 : $3)')
-    .replace(/ is null/gi, ' == null').replace(/ <> /g, ' !== ').replace(/ = /g, ' === ').replace(/ and /gi, ' && ').replace(/ or /gi, ' || ')
+    .replace(/ is not null/gi, ' != null').replace(/ is null/gi, ' == null').replace(/ <> /g, ' !== ').replace(/ = /g, ' === ').replace(/ and /gi, ' && ').replace(/ or /gi, ' || ')
     .replace(/now\(\)/g, 'Date.now()');
   if (/\b(select|exists|like|not|count)\b/i.test(js)) throw new Error(`db-en-memoria no interpreta: ${sql}`);
-  const f = new Function('v', 'p', 'lower', 'coalesce', `return ${js};`) as (v: (t: string, c: string) => unknown, p: unknown[], ...f: unknown[]) => unknown;
+  const f = new Function('v', 'p', 'lower', 'coalesce', 'hay', `return ${js};`) as (v: (t: string, c: string) => unknown, p: unknown[], ...f: unknown[]) => unknown;
   const ps = params.map(comparable);
   return (u) => f((t, c) => comparable(u[t]?.[c]), ps, (x: string | null) => x?.toLowerCase() ?? null,
-    (...xs: unknown[]) => xs.find((x) => x != null) ?? null);
+    (...xs: unknown[]) => xs.find((x) => x != null) ?? null, (c: Subconsulta) => c.hay(u));
 }
 const expresion = (e: SQL): (u: Union) => unknown => {
   const { sql, params } = dialecto.sqlToQuery(e);
@@ -111,7 +115,7 @@ export function dbEnMemoria() {
 
   function consulta(ejecutar: (q: Fila) => Promise<unknown>) {
     const q: Fila = { uniones: [], orden: [] };
-    const c: Record<string, unknown> = {};
+    const c: Record<string, unknown> = { q };
     for (const m of ['from', 'where', 'values', 'set', 'limit', 'groupBy', 'offset']) c[m] = (x: unknown) => { q[m] = x; return c; };
     c.orderBy = (...x: unknown[]) => { q.orden = x; return c; };
     c.for = (modo: Modo, x?: { skipLocked?: boolean }) => { q.for = { modo, saltar: x?.skipLocked === true }; return c; };
@@ -166,7 +170,13 @@ export function dbEnMemoria() {
       return listas;
     };
 
-    const select = (cols?: Record<string, unknown>) => consulta(async (q) => {
+    const comoSubconsulta = (c: Record<string, unknown>) => Object.assign(c, { hay: (u: Union) => {
+      const q = c.q as Fila;
+      const t = q.from as Table;
+      const cumple = predicado(q.where as SQL | undefined);
+      return visibles(t).some((g) => cumple({ ...u, [getTableName(t)]: porColumna(t, version(g)) }));
+    } });
+    const select = (cols?: Record<string, unknown>) => comoSubconsulta(consulta(async (q) => {
       await turno();
       const limite = (q.limit as number | undefined) ?? Infinity;
       const filas = q.for ? await bloqueadas(q, q.for as { modo: Modo; saltar: boolean }, limite) : buscar(q);
@@ -178,7 +188,7 @@ export function dbEnMemoria() {
         return [...grupos.values()].map((g) => Object.fromEntries(Object.entries(cols).map(([n, c]) => [n, is(c, Column) ? valorDe(c, g[0]!.union) : g.length])));
       }
       return filas.slice(0, limite).map((f) => Object.fromEntries(Object.entries(cols).map(([n, c]) => [n, valorDe(c, f.union)])));
-    });
+    }));
 
     const insert = (t: Table) => consulta(async (q) => {
       await turno();
