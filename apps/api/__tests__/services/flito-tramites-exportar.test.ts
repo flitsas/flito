@@ -151,7 +151,8 @@ describe('Bug #15272 · POST /exportar — archivo', () => {
 
   it.each([
     ['solo la clase sincronizada de FLIT', null, 'MOTOCICLETA', 'MOTOCICLETA'],
-    ['los dos: manda el tipo de flota', 'camioneta', 'CAMPERO', 'camioneta'],
+    ['los dos: manda la clase de FLIT', 'camioneta', 'CAMPERO', 'CAMPERO'],
+    ['solo el tipo de flota: es el respaldo', 'camioneta', null, 'camioneta'],
     ['ninguno: celda vacía', null, null, null],
     ['clase en blanco: celda vacía', null, '  ', null],
   ])('«Tipo de vehículo» con %s', async (_n, tipoVehiculo, claseFlit, esperado) => {

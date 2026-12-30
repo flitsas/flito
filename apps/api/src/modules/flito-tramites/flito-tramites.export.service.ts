@@ -81,8 +81,8 @@ function celdaCompradores(compradores: readonly CompradorFila[], dato: DatoCompr
 }
 
 /**
- * `claseFlit` = `vehicles.vehicle_class`, la clase que escribe la sincronización de FLIT. `tipo_vehiculo` (enum de
- * flota) la sincronización no lo llena: manda si está, y si no, va la clase de FLIT.
+ * `claseFlit` = `vehicles.vehicle_class`, la clase que escribe la sincronización de FLIT: es la que manda, como en el
+ * export de SOAT. `tipo_vehiculo` (enum de flota) la sincronización no lo llena y queda de respaldo.
  */
 function filaExport(t: TramiteFila, claseFlit: string | null): Record<string, string | null> {
   return {
@@ -102,7 +102,7 @@ function filaExport(t: TramiteFila, claseFlit: string | null): Record<string, st
     vin: celdaTexto(t.vehiculo.vin),
     marca: celdaTexto(t.vehiculo.marca),
     linea: celdaTexto(t.vehiculo.linea),
-    tipoVehiculo: celdaTexto(t.vehiculo.tipoVehiculo) ?? celdaTexto(claseFlit),
+    tipoVehiculo: celdaTexto(claseFlit) ?? celdaTexto(t.vehiculo.tipoVehiculo),
     servicio: celdaTexto(t.vehiculo.tipoServicio),
     compradorNombre: celdaCompradores(t.compradores, 'nombreCompleto'),
     compradorDocumento: celdaCompradores(t.compradores, 'numeroDocumento'),
