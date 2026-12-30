@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   conteo: [] as unknown[],
   refSoportes: [] as unknown[],
   refIncompletas: [] as unknown[],
+  refTickets: [] as unknown[],
   updateDevuelve: 1,
 }));
 const removeMock = vi.hoisted(() => vi.fn());
@@ -44,6 +45,7 @@ function cliente(quien: 'tx' | 'db') {
       const filas = () => {
         if (o.tabla === 'flito_soportes') return h.refSoportes;
         if (o.tabla === 'flito_soat_incompletas') return h.refIncompletas;
+        if (o.tabla === 'flito_ticket_adjuntos') return h.refTickets;
         return o.campos!.includes('n') ? h.conteo : h.pendientes;
       };
       const c: Record<string, unknown> = {
@@ -109,6 +111,7 @@ beforeEach(() => {
   h.conteo = [];
   h.refSoportes = [];
   h.refIncompletas = [];
+  h.refTickets = [];
   h.updateDevuelve = 1;
   removeMock.mockReset().mockResolvedValue(undefined);
   (db as { transaction: ReturnType<typeof vi.fn> }).transaction.mockClear();
@@ -226,6 +229,15 @@ describe('AC6 — clave aún referenciada: no se borra el objeto', () => {
     const [sel] = opsEn('select', 'flito_soat_incompletas');
     expect(ligadosA(renderizar(sel.cond!), '"flito_soat_incompletas"."factura_storage_key"')).toEqual([KEY]);
     expect(removeMock).not.toHaveBeenCalled();
+    expect(opsEn('update', T)[0].datos).toMatchObject({ motivoCierre: 'referenciada' });
+  });
+
+  it('referenciada por el adjunto de un ticket (Épica #15202): igual, sin remove', async () => {
+    h.refTickets = [{ clave: KEY }];
+    await svc.ejecutarBorradosPendientes({ ahora: AHORA });
+    expect(removeMock).not.toHaveBeenCalled();
+    const [sel] = opsEn('select', 'flito_ticket_adjuntos');
+    expect(ligadosA(renderizar(sel.cond!), '"flito_ticket_adjuntos"."storage_key"')).toEqual([KEY]);
     expect(opsEn('update', T)[0].datos).toMatchObject({ motivoCierre: 'referenciada' });
   });
 

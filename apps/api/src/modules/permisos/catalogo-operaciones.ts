@@ -19,6 +19,7 @@
 // operaciones fuera del enunciado original de la #12081.
 
 import { OPERACIONES_DECLARADAS_LEGADO } from './catalogo-operaciones.legado.js';
+import { OPERACIONES_DECLARADAS_TICKETS } from './catalogo-operaciones.tickets.js';
 
 export interface OperacionDeclarada {
   /** `<fichero> <MÉTODO> <ruta>` — la guarda real. */
@@ -898,7 +899,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
 ];
 
 // HU #13421 (ADR-0023): los módulos legacy reconducidos se declaran aparte (regla de 800 líneas).
-export const OPERACIONES_DECLARADAS: OperacionDeclarada[] = [...OPERACIONES_FLITO, ...OPERACIONES_DECLARADAS_LEGADO];
+export const OPERACIONES_DECLARADAS: OperacionDeclarada[] = [...OPERACIONES_FLITO, ...OPERACIONES_DECLARADAS_TICKETS, ...OPERACIONES_DECLARADAS_LEGADO];
 
 /**
  * Las CUATRO operaciones del canal Cliente que el Feature #12074 retiró (AC3).
@@ -942,4 +943,6 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   'accion.procesos_automaticos.descarte_masivo',
   // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
   'accion.envios_config.ajustes',
+  // Épica #15202 (ADR-0069): sistemas y claves de la API de tickets; la operación `tickets.credenciales.administrar` nace absorbida (0399).
+  'accion.tickets_config.accesos',
 ];

@@ -52,6 +52,7 @@ import { startDespachoPush, stopDespachoPush } from './modules/flito-avisos/flit
 import {
   startEnvioSoportesCron, stopEnvioSoportesCron,
 } from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
+import { startTicketsCron, stopTicketsCron } from './modules/flito-tickets/flito-tickets.cron.js';
 import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
 import { startOutlookIngestaCron, stopOutlookIngestaCron } from './modules/flito-outlook-ingesta/flito-outlook-ingesta.cron.js';
 import { startDrivesSecretariasCron, stopDrivesSecretariasCron } from './modules/flito-drives-secretarias/flito-drives-secretarias.cron.js';
@@ -190,6 +191,7 @@ const server = app.listen(env.PORT, () => {
     // Apagado no encola (ni drena automáticos) pero sí drena lo manual/reenvíos en cola. Candado
     // `flito-envio-soportes-encolado` solo en la fase de encolado.
     startEnvioSoportesCron();
+    startTicketsCron(); // Épica #15202: correos y aviso agrupado de los tickets de soporte.
     // Épica #14911 (ADR-0061, PR c1): cron de Informes — cortes programados (nacen por revisar, nada sale solo),
     // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.
     startInformesCron();
@@ -268,6 +270,7 @@ function shutdown(signal: string) {
   stopDespachoPush();
   stopLogisticaAlertasCron();
   stopEnvioSoportesCron();
+  stopTicketsCron();
   stopInformesCron();
   stopOutlookIngestaCron();
   stopSoatMasivoCron();

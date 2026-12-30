@@ -29,6 +29,7 @@ import { ACCIONES_CLIENTES_360, OPERACIONES_CLIENTES_360 } from './acciones-clie
 import { ACCIONES_INFORMES, OPERACIONES_INFORMES } from './acciones-informes.js';
 import { ACCIONES_COMPROBANTES_OUTLOOK, OPERACIONES_COMPROBANTES_OUTLOOK } from './acciones-comprobantes-outlook.js';
 import { ACCIONES_DRIVES_SECRETARIAS, OPERACIONES_DRIVES_SECRETARIAS } from './acciones-drives-secretarias.js';
+import { ACCIONES_TICKETS, OPERACIONES_TICKETS } from './acciones-tickets.js';
 import { ACCIONES_PROCESOS_AUTOMATICOS, OPERACIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
 
 const REPORTE = 'finanzas.reporte_costos.ver';
@@ -196,6 +197,7 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL: ReadonlySet<string> = new Set([
   ...OPERACIONES_INFORMES, // Épica #14911 (ADR-0061, PR b): nacen con sus ítems (0354); no se siembran.
   ...OPERACIONES_COMPROBANTES_OUTLOOK, // Épica #15147 (ADR-0066): nacen con su ítem (0379); no se siembran.
   ...OPERACIONES_DRIVES_SECRETARIAS, // Épica #15149 (ADR-0067): nacen con su ítem (0385); no se siembran.
+  ...OPERACIONES_TICKETS, // Épica #15202 (ADR-0069): nacen con sus ítems (0398); no se siembran.
   // Certificación de impuesto sin trámite: la absorbe `accion.impuestos.certificar_sin_tramite` (0274); no se siembra.
   'impuestos.certificacion_directa.gestionar',
   // Épica #14560 (ADR-0045): la absorbe `accion.tramites.administrar_vistas_columnas` (0305); no se siembra.
@@ -222,6 +224,7 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   ...Object.keys(ACCIONES_INFORMES), // Épica #14911 (0354): después de la siembra.
   ...Object.keys(ACCIONES_COMPROBANTES_OUTLOOK), // Épica #15147 (0379): después de la siembra.
   ...Object.keys(ACCIONES_DRIVES_SECRETARIAS), // Épica #15149 (0385): después de la siembra.
+  ...Object.keys(ACCIONES_TICKETS), // Épica #15202 (0398): después de la siembra.
   'accion.impuestos.certificar_sin_tramite',
   'accion.tramites.administrar_vistas_columnas', // Épica #14560 (0305)
   'accion.tramites.cambiar_soportes', // Épica #14783 (0324 provisional)

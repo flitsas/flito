@@ -137,6 +137,16 @@ export const RUTAS_TRANSVERSALES: readonly RutaTransversal[] = congelar([
       + '/autorizacion, más `drflitChatLimiter`, autorización `ia` vigente (428) y cupo diario.',
   },
   {
+    metodo: 'POST', patron: '/api/flito/tickets/solicitudes',
+    porque: '«Pedir soporte» (Épica #15202): el PROPIO usuario reporta un problema, con el enlace que tenga. Quién es y de qué '
+      + 'compañía salen de la sesión, nunca del cuerpo; responde solo su id y su número. `ticketsSolicitudesLimiter`: 5 por hora.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/tickets/solicitudes/:id/adjuntos',
+    porque: '«Pedir soporte» (Épica #15202): adjunta un archivo a una solicitud creada por el PROPIO usuario (`creado_por_id` = '
+      + 'sub del token). La de otra persona da el mismo 404 que una que no existe.',
+  },
+  {
     metodo: 'GET', patron: '/api/flito/avisos',
     porque: 'Avisos personales (Épica #14707, ADR-0049 §7; decisión del humano 2026-11-26): quien ENVIÓ una solicitud '
       + 'de SOAT/impuesto que se retiró por un trámite muerto la ve, tenga el enlace que tenga (compañía, proveedor, '

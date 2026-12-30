@@ -169,6 +169,10 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'outlook_ingesta', fichero: 'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts' },
   // Épica #15149 (ADR-0067): catálogo de Drives de secretarías (`exigirFuncion` por ruta, prefijo `drives_secretarias.`).
   { modulo: 'drives_secretarias', fichero: 'flito-drives-secretarias/flito-drives-secretarias.routes.ts' },
+  // Épica #15202 (ADR-0069): tickets de soporte (`exigirFuncion` por ruta, prefijo `tickets.`).
+  { modulo: 'tickets', fichero: 'flito-tickets/flito-tickets.routes.ts' },
+  { modulo: 'tickets', fichero: 'flito-tickets/flito-tickets.config.routes.ts' },
+  { modulo: 'tickets', fichero: 'flito-tickets/flito-tickets.credenciales.routes.ts' },
 ];
 
 /**

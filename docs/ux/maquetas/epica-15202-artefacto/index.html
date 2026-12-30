@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Soporte en FLITO</title>
+    <meta name="claude:search" content="Maqueta navegable del módulo de tickets de soporte de FLITO: bandeja, detalle con bitácora, incidentes, personas, tablero, configuración, correos y páginas externas. Se recorre vista por vista con un índice y botones anterior y siguiente. Incluye la guía de reglas, la API, los permisos y lo que falta decidir. También: mesa de ayuda, help desk, prototipo de consola de tickets. Datos ficticios." />
+    <script>
+      (function () {
+        var d = document.documentElement, t = d.getAttribute('data-theme');
+        try { window.localStorage.getItem('flit-tema'); } catch (e) {
+          var m = {}; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; } } });
+        }
+        if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        try { localStorage.setItem('flit-tema', t); } catch (e) {}
+        d.setAttribute('data-theme', t);
+      })();
+    </script>
+  </head>
+  <body class="kit-cuerpo">
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
