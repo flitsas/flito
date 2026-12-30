@@ -59,6 +59,9 @@ export const queryHistorialSchema = z.object({
   desde: z.coerce.number().int().min(0).default(0),
 });
 
+/** `POST /oauth/arrancar` (formulario): solo el boleto. */
+export const cuerpoArrancarSchema = z.object({ boleto: z.string().max(200) }).strict();
+
 /** `GET /oauth/callback`: `code` y `state` en el query, o el `error` de Entra. Nada se loguea. */
 export const queryCallbackSchema = z.object({
   state: z.string().max(200).optional(),

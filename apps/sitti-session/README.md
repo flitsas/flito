@@ -63,6 +63,9 @@ Manifests solo en `flit-gitops` → `services/flito-dev/` (no QA/PDN en este inc
 
 ## Seguridad
 
+- El operador maneja el Chromium por noVNC, así que la imagen trae una política administrada (`docker/policies/flito-sitti.json`, en `/etc/chromium/policies/managed/`, la ruta del Chromium de Playwright): navegación solo a Microsoft y `*.sharepoint.com` por https; sin `file://`, `chrome://`, DevTools, descargas ni selector de archivos. **Si el inicio de sesión pasa por otro dominio (IdP federado), sale «bloqueado por tu organización»: se añade a `URLAllowlist`.**
+- Sin gestor de ventanas (el menú de fluxbox ejecutaba comandos), navegador con entorno explícito (sin el token interno), VNC y websockify solo en loopback.
+- Al cambiar de versión de Playwright, repetir la prueba en el contenedor: otras compilaciones (Chrome for Testing) leen las políticas de otra ruta. La versión va igual en `package.json`, `package-lock.json` y la imagen base.
 - No loguear cookies, FedAuth/rtFa ni el JSON de `storage_state`.
 - Token solo en env / SealedSecret — nunca en repo.
 - Paths de escritura acotados a `SITTI_SESSION_ALLOWED_PATHS` (default `/data`).

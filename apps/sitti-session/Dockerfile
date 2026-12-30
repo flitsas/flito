@@ -5,7 +5,7 @@
 # Incluye Chromium (Playwright) + Xvfb + noVNC/websockify.
 # El pod API FLITO NO instala Chromium: solo habla HTTP con este servicio (ClusterIP).
 
-FROM mcr.microsoft.com/playwright:v1.49.1-jammy
+FROM mcr.microsoft.com/playwright:v1.55.1-jammy
 
 USER root
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -13,12 +13,15 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     websockify \
     x11vnc \
     xvfb \
-    fluxbox \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev && npx playwright install chromium
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npx playwright install chromium
+
+# Política administrada del Chromium de Playwright (NO la de Chrome de marca, /etc/opt/chrome):
+# navegación solo a Microsoft/SharePoint, sin file://, descargas, selector de archivos ni DevTools.
+COPY docker/policies/flito-sitti.json /etc/chromium/policies/managed/flito-sitti.json
 
 COPY src ./src
 COPY docker/entrypoint.sh /entrypoint.sh

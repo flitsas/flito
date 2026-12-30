@@ -97,6 +97,8 @@ const LISTA_BLANCA = new Set([
   'flito-soportes-cambio/flito-soportes-cambio.routes.ts GET /:id/soportes/evidencia/:evidenciaId/anterior',
   // Épica #15147 (ADR-0066): el callback OAuth lo abre el navegador desde Entra, sin JWT; autentica por `state` (Redis, un solo uso).
   'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts GET /oauth/callback',
+  // Salto previo del navegador (cookie del nonce): formulario desde la SPA, sin JWT; exige `Origin` y el boleto.
+  'flito-outlook-ingesta/flito-outlook-ingesta.routes.ts POST /oauth/arrancar',
 ]);
 
 /** En identidad no hay `router.use(authMiddleware)`: lo llevan estas 7 rutas, una a una. */
@@ -203,8 +205,8 @@ describe('AC1/AC2 — cada router.<método>( de los 24 ficheros lleva exigirFunc
     });
   }
 
-  it('la lista blanca son exactamente 8 rutas, y todas existen sin guarda de función', () => {
-    expect(LISTA_BLANCA.size).toBe(17); // + el callback OAuth de Outlook (Épica #15147, público por `state`); + 3 lecturas de flito-soportes-cambio (Épica #14783, la «Ver soportes» del contexto); + 5 de vistas de columnas (Épica #14560, `guardaTabla`)
+  it('la lista blanca son exactamente las rutas declaradas, y todas existen sin guarda de función', () => {
+    expect(LISTA_BLANCA.size).toBe(18); // + el salto y el callback OAuth de Outlook (Épica #15147, públicos); + 3 lecturas de flito-soportes-cambio (Épica #14783, la «Ver soportes» del contexto); + 5 de vistas de columnas (Épica #14560, `guardaTabla`)
     for (const llave of LISTA_BLANCA) {
       const [fichero, metodo, ruta] = llave.split(' ');
       const fuente = sinComentarios(leer(fichero!));

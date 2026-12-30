@@ -5,7 +5,13 @@
  *
  * `state`: 32 bytes aleatorios en base64url, guardados en Redis con TTL de 10 min bajo el SHA-256 del `state` y ATADOS
  * al usuario que inició el flujo (más el verificador PKCE). Se consume una sola vez (GET+DEL atómico): reutilizarlo,
- * adivinarlo o llegar tarde da {@link OutlookStateInvalidoError}. El callback no lleva JWT; este `state` es su autenticación.
+ * adivinarlo o llegar tarde da {@link OutlookStateInvalidoError}. El callback no lleva JWT.
+ *
+ * RN-OUT-S · El `state` además está ATADO AL NAVEGADOR: la URL de Entra no la entrega `iniciar`, sino el salto
+ * `POST /oauth/arrancar`, que el navegador hace contra el host del `redirect_uri` (el mismo del callback, no el de la web)
+ * con el `Origin` de la SPA. Ese salto pone un nonce en una cookie HttpOnly/Secure/SameSite=Lax y el callback la exige:
+ * enviar a otra persona el enlace de Microsoft no le conecta su buzón, porque su navegador no tiene la cookie. El salto
+ * no sirve como enlace (es POST) ni desde una página ajena (el `Origin` no es el de la SPA).
  *
  * Ley 1581 y credenciales: ni los tokens, ni el `code`, ni el cuerpo de las respuestas de Entra/Graph se registran ni
  * viajan en un error; de Entra solo se conserva, como mucho, su código corto de error (`invalid_grant`).
@@ -27,6 +33,7 @@ export const STATE_TTL_SEGUNDOS = 600;
 const TIMEOUT_MS = 10_000;
 const RE_STATE = /^[A-Za-z0-9_-]{43}$/;
 const RE_CODIGO_ENTRA = /^[a-z_]{1,40}$/;
+const sha256Hex = (v: string): string => crypto.createHash('sha256').update(v).digest('hex');
 
 export interface ConfigOutlook {
   clientId: string;
@@ -47,11 +54,32 @@ export async function configOutlook(): Promise<ConfigOutlook> {
   return { clientId, clientSecret, tenantId, redirectUri };
 }
 
-const claveState = (state: string): string => `flito:outlook:oauth:state:${crypto.createHash('sha256').update(state).digest('hex')}`;
+const claveState = (state: string): string => `flito:outlook:oauth:state:${sha256Hex(state)}`;
 const base64url = (b: Buffer): string => b.toString('base64url');
 
-/** Guarda un `state` nuevo atado a `userId` y devuelve la URL de autorización de Entra a la que ir. */
-export async function crearUrlAutorizacion(userId: number): Promise<string> {
+interface DatoState {
+  userId: number;
+  verificador: string;
+  /** SHA-256 del nonce de la cookie; `null` hasta que el navegador pasa por `arrancar`. */
+  nonceHash: string | null;
+}
+
+function leerDato(crudo: string | null): DatoState {
+  if (!crudo) throw new OutlookStateInvalidoError();
+  try {
+    const dato = JSON.parse(crudo) as { u?: unknown; v?: unknown; n?: unknown };
+    if (typeof dato.u !== 'number' || !Number.isInteger(dato.u) || typeof dato.v !== 'string') throw new Error('forma');
+    return { userId: dato.u, verificador: dato.v, nonceHash: typeof dato.n === 'string' ? dato.n : null };
+  } catch {
+    throw new OutlookStateInvalidoError();
+  }
+}
+
+/**
+ * Guarda un `state` nuevo atado a `userId`. Devuelve la URL del salto (`…/oauth/arrancar`, hermana del `redirect_uri`
+ * para que la cookie quede en el host que recibe el callback) y el `boleto` que el navegador le envía en el cuerpo.
+ */
+export async function crearBoleto(userId: number): Promise<{ url: string; boleto: string }> {
   const cfg = await configOutlook();
   const redis = getRedis();
   if (!redis) throw new OutlookNoDisponibleError();
@@ -63,6 +91,38 @@ export async function crearUrlAutorizacion(userId: number): Promise<string> {
   } catch {
     throw new OutlookNoDisponibleError();
   }
+  const salto = new URL('arrancar', cfg.redirectUri);
+  return { url: salto.toString(), boleto: state };
+}
+
+/**
+ * El salto del navegador (una sola vez por `state`): genera el nonce, guarda su hash junto al `state` (sin alargar su
+ * TTL) y devuelve el nonce para la cookie y la URL de autorización de Entra.
+ */
+export async function atarNavegador(boleto: string | undefined): Promise<{ urlEntra: string; nonce: string }> {
+  if (!boleto || !RE_STATE.test(boleto)) throw new OutlookStateInvalidoError();
+  const cfg = await configOutlook();
+  const redis = getRedis();
+  if (!redis) throw new OutlookNoDisponibleError();
+
+  const clave = claveState(boleto);
+  let crudo: string | null;
+  try {
+    crudo = await redis.get(clave);
+  } catch {
+    throw new OutlookNoDisponibleError();
+  }
+  const dato = leerDato(crudo);
+  if (dato.nonceHash) throw new OutlookStateInvalidoError();
+
+  const nonce = base64url(crypto.randomBytes(32));
+  let guardado: unknown;
+  try {
+    guardado = await redis.set(clave, JSON.stringify({ u: dato.userId, v: dato.verificador, n: sha256Hex(nonce) }), 'KEEPTTL', 'XX');
+  } catch {
+    throw new OutlookNoDisponibleError();
+  }
+  if (!guardado) throw new OutlookStateInvalidoError();
 
   const q = new URLSearchParams({
     client_id: cfg.clientId,
@@ -70,16 +130,40 @@ export async function crearUrlAutorizacion(userId: number): Promise<string> {
     redirect_uri: cfg.redirectUri,
     response_mode: 'query',
     scope: SCOPES_OUTLOOK.join(' '),
-    state,
-    code_challenge: base64url(crypto.createHash('sha256').update(verificador).digest()),
+    state: boleto,
+    code_challenge: base64url(crypto.createHash('sha256').update(dato.verificador).digest()),
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
-  return `${HOST_LOGIN}/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/authorize?${q.toString()}`;
+  return { urlEntra: `${HOST_LOGIN}/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/authorize?${q.toString()}`, nonce };
 }
 
-/** Consume el `state` (una sola vez) y devuelve a quién pertenece y su verificador PKCE. */
-export async function consumirState(state: string | undefined): Promise<{ userId: number; verificador: string }> {
+// ── Cookie del nonce ────────────────────────────────────────────────────────────────────────────────────────────────
+/** `__Host-` (solo https): un subdominio hermano no puede plantar la cookie. En local (http) el prefijo no aplica. */
+function nombreCookie(): string {
+  return env.OUTLOOK_REDIRECT_URI?.startsWith('https:') ? '__Host-flito_outlook_oauth' : 'flito_outlook_oauth';
+}
+
+const atributosCookie = (maxAge: number): string => `Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+export const cabeceraCookieNonce = (nonce: string): string => `${nombreCookie()}=${nonce}; ${atributosCookie(STATE_TTL_SEGUNDOS)}`;
+export const cabeceraBorrarCookieNonce = (): string => `${nombreCookie()}=; ${atributosCookie(0)}`;
+
+/** El nonce de la cabecera `Cookie`, si viene. */
+export function leerCookieNonce(cabecera: string | undefined): string | undefined {
+  const prefijo = `${nombreCookie()}=`;
+  return cabecera?.split(';').map((c) => c.trim()).find((c) => c.startsWith(prefijo))?.slice(prefijo.length) || undefined;
+}
+
+/** ¿El `Origin` del salto es el de la SPA (`PUBLIC_URL`)? Sin cabecera o `null`, no. */
+export function origenDeLaWeb(origin: string | undefined): boolean {
+  return Boolean(origin) && origin === new URL(env.PUBLIC_URL).origin;
+}
+
+/**
+ * Consume el `state` (una sola vez) y devuelve a quién pertenece y su verificador PKCE, solo si `nonce` (la cookie) es
+ * el del navegador que hizo el salto. Sin cookie, con otra o sin salto, el `state` se quema igual y es inválido.
+ */
+export async function consumirState(state: string | undefined, nonce: string | undefined): Promise<{ userId: number; verificador: string }> {
   if (!state || !RE_STATE.test(state)) throw new OutlookStateInvalidoError();
   const redis = getRedis();
   if (!redis) throw new OutlookNoDisponibleError();
@@ -94,14 +178,13 @@ export async function consumirState(state: string | undefined): Promise<{ userId
   } catch {
     throw new OutlookNoDisponibleError();
   }
-  if (!crudo) throw new OutlookStateInvalidoError();
-  try {
-    const dato = JSON.parse(crudo) as { u?: unknown; v?: unknown };
-    if (typeof dato.u !== 'number' || !Number.isInteger(dato.u) || typeof dato.v !== 'string') throw new Error('forma');
-    return { userId: dato.u, verificador: dato.v };
-  } catch {
+  const dato = leerDato(crudo);
+  // Ambos lados son SHA-256 en hex: misma longitud, comparación en tiempo constante.
+  if (!nonce || !dato.nonceHash || dato.nonceHash.length !== 64
+    || !crypto.timingSafeEqual(Buffer.from(sha256Hex(nonce)), Buffer.from(dato.nonceHash))) {
     throw new OutlookStateInvalidoError();
   }
+  return { userId: dato.userId, verificador: dato.verificador };
 }
 
 export interface TokensOutlook {
