@@ -1,8 +1,8 @@
 // `/api/flito/tickets` — consola de soporte (Épica #15202, ADR-0069). Diseño: docs/diseno/epica-15202-soporte-tickets.md §6.4.
 // Montado SIN `conAlcance`: cerrado a todo usuario con enlace.
 //
-// RN-TCK-A · Toda ruta exige sesión y su función (`exigirFuncion`). No hay endpoints públicos: la API de los sistemas y los
-//   enlaces van en otros montajes (PR 2 y 3).
+// RN-TCK-A · Toda ruta exige sesión y su función (`exigirFuncion`), salvo «Pedir soporte» (`/solicitudes`), que solo escribe datos de
+//   quien la usa. La API de los sistemas va en otro montaje (`flito-tickets.sistemas.routes.ts`), como los enlaces (PR 3).
 // RN-TCK-B · Las lecturas con datos personales quedan en `pii_access_log`; el motivo nunca lleva lo buscado. Las mutaciones van
 //   por la bitácora del ticket y por `audit()`, sin textos.
 // RN-TCK-C · Los filtros de búsqueda van en el cuerpo: pueden llevar un nombre o una placa.
@@ -10,16 +10,21 @@
 // Errores: 400 `datos_invalidos` / `referencia_invalida` (con `campos`) · 403 · 404 `no_encontrado` · 409 `ticket_cambio` (con
 // `estado` y `version` actuales), `transicion_no_permitida`, `ticket_resuelto`, `clave_reutilizada`, `asignable_inactivo`.
 import { Router, type Request } from 'express';
+import { eq } from 'drizzle-orm';
+import { flitoTickets } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
+import { contentDispositionArchivo } from '../../shared/utils/content-disposition.js';
+import { abrirAdjunto, conArchivo, guardarAdjunto, ticketParaAdjuntar } from './flito-tickets.adjuntos.js';
 import configRoutes from './flito-tickets.config.routes.js';
+import credencialesRoutes from './flito-tickets.credenciales.routes.js';
 import { leerOpciones } from './flito-tickets.catalogos.js';
 import { opcionesAsignables } from './flito-tickets.directorio.js';
 import {
-  asignarSchema, buscarTicketsSchema, clasificarSchema, crearTicketSchema, estadoSchema, notaSchema, paramsId, paramsNumero, queryEventos,
-  querySistema, reabrirSchema, resolverSchema, responderSchema,
+  asignarSchema, buscarTicketsSchema, clasificarSchema, crearTicketSchema, estadoSchema, notaSchema, paramsAdjunto, paramsId, paramsNumero,
+  queryEventos, querySistema, reabrirSchema, resolverSchema, responderSchema,
 } from './flito-tickets.esquemas.js';
 import {
   anotarTicket, asignarTicket, cambiarEstadoTicket, clasificarTicket, reabrirTicket, resolverTicket, responderTicket,
@@ -27,6 +32,7 @@ import {
 import { ruta, usuarioDe, validar } from './flito-tickets.http.js';
 import { opcionesDeModulo } from './flito-tickets.modulos.js';
 import { buscarTickets, crearDesdeConsola, leerBitacora, leerTicket } from './flito-tickets.service.js';
+import solicitudesRoutes from './flito-tickets.solicitudes.routes.js';
 import type { TicketDetalleDto, TicketMutadoDto } from '@operaciones/shared-types';
 
 const router = Router();
@@ -36,7 +42,9 @@ router.use((_req, res, next) => {
   next();
 });
 router.use(authMiddleware);
-// Rutas literales de configuración: antes que `/:id`.
+// Rutas literales: antes que `/:id`.
+router.use('/solicitudes', solicitudesRoutes);
+router.use(credencialesRoutes);
 router.use(configRoutes);
 
 const auditar = (req: Request, accion: string, t: TicketMutadoDto) =>
@@ -117,6 +125,35 @@ router.get('/:id/eventos', exigirFuncion('tickets.consola.ver'), ruta(async (req
     camposAccedidos: ['textos', 'actor'],
   });
   res.json(bitacora);
+}));
+
+// ── Archivos ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** `multipart/form-data` con un archivo en la parte `archivo`. 201 `TicketAdjuntoCreadoDto`; 200 si el ticket ya lo tenía. */
+router.post('/:id/adjuntos', exigirFuncion('tickets.consola.crear'), ruta(async (req, res) => {
+  const ticket = await ticketParaAdjuntar(eq(flitoTickets.id, validar(paramsId, req.params).id));
+  const usuarioId = usuarioDe(req);
+  const adjunto = await conArchivo(req, res, `usuario:${usuarioId}`, (archivo) =>
+    guardarAdjunto(ticket, archivo, { origen: 'consola', actor: { tipo: 'usuario', usuarioId } }));
+  if (!adjunto.repetido) {
+    await audit(req, { action: 'upload', resource: 'flito_ticket_adjunto', resourceId: adjunto.id, detail: `adjuntar · ticket ${ticket.numero}` });
+  }
+  res.status(adjunto.repetido ? 200 : 201).json(adjunto);
+}));
+
+/** Siempre como descarga y con el tipo que dijeron los bytes al recibirlo. El nombre del archivo no va al registro de acceso. */
+router.get('/:id/adjuntos/:adjuntoId', exigirFuncion('tickets.consola.ver'), ruta(async (req, res) => {
+  const { id, adjuntoId } = validar(paramsAdjunto, req.params);
+  const a = await abrirAdjunto(id, adjuntoId);
+  await logPiiAccess(req, {
+    resourceTipo: 'flito_ticket', resourceId: a.numero, accion: 'export', motivo: `Descarga del adjunto ${adjuntoId}`, camposAccedidos: ['adjunto'],
+  });
+  res.set({
+    'Content-Type': a.mime, 'Content-Length': String(a.bytes), 'Content-Disposition': contentDispositionArchivo(a.nombre),
+    'X-Content-Type-Options': 'nosniff',
+  });
+  a.stream.once('error', () => { res.destroy(); });
+  res.once('close', () => { a.stream.destroy(); });
+  a.stream.pipe(res);
 }));
 
 // ── Gestionar: todas devuelven `TicketMutadoDto` ─────────────────────────────────────────────────────────────────────

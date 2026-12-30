@@ -33,7 +33,7 @@
 import { and, asc, count, eq, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
-  auditLogs, flitoSoatIncompletas, flitoSoportes, flitoStorageBorradosPendientes,
+  auditLogs, flitoSoatIncompletas, flitoSoportes, flitoStorageBorradosPendientes, flitoTicketAdjuntos,
 } from '../../db/schema.js';
 import type { MotivoCierreBorrado } from '../../db/schema/flito-storage-borrados-pendientes.js';
 import { removeEntityDocument } from '../../services/storage.js';
@@ -113,17 +113,19 @@ export function debeAlertar(p: { creadoEn: Date; ultimaAlertaEn: Date | null }, 
   return p.ultimaAlertaEn === null || p.ultimaAlertaEn.getTime() <= ms - HORAS_ENTRE_ALERTAS * MS_HORA;
 }
 
-/** Claves del lote que aún nombra una fila viva (RN-BP2). Dos consultas parametrizadas por lote. */
+/** Claves del lote que aún nombra una fila viva (RN-BP2). Tres consultas parametrizadas por lote. */
 export async function clavesReferenciadas(claves: string[]): Promise<Set<string>> {
   if (claves.length === 0) return new Set();
-  const [soportes, incompletas] = await Promise.all([
+  const [soportes, incompletas, tickets] = await Promise.all([
     db.select({ clave: flitoSoportes.storageKey }).from(flitoSoportes)
       .where(inArray(flitoSoportes.storageKey, claves)),
     db.select({ clave: flitoSoatIncompletas.facturaStorageKey }).from(flitoSoatIncompletas)
       .where(inArray(flitoSoatIncompletas.facturaStorageKey, claves)),
+    db.select({ clave: flitoTicketAdjuntos.storageKey }).from(flitoTicketAdjuntos)
+      .where(inArray(flitoTicketAdjuntos.storageKey, claves)),
   ]);
   // Una incompleta de renovación sin factura tiene la clave en NULL (0269): no es un objeto a conservar.
-  return new Set([...soportes, ...incompletas].map((f) => f.clave).filter((c): c is string => c !== null));
+  return new Set([...soportes, ...incompletas, ...tickets].map((f) => f.clave).filter((c): c is string => c !== null));
 }
 
 export interface ResultadoBorrados {

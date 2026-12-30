@@ -42,8 +42,8 @@ export interface NuevoEvento {
   texto?: string;
 }
 
-/** Quién actúa. Los demás actores (credencial, asignado con enlace, cliente) llegan con sus canales. */
-export interface ActorTicket { tipo: 'usuario'; usuarioId: number }
+/** Quién actúa. Los demás actores (asignado con enlace, cliente) llegan con sus canales. */
+export type ActorTicket = { tipo: 'usuario'; usuarioId: number } | { tipo: 'sistema'; credencialId: string };
 
 /** Escribe los eventos de UNA acción, en orden, con el mismo `operacion_id`. */
 export async function registrarEventos(tx: Tx, ticketId: string, actor: ActorTicket, eventos: readonly NuevoEvento[]): Promise<void> {
@@ -58,7 +58,8 @@ export async function registrarEventos(tx: Tx, ticketId: string, actor: ActorTic
     tipo: e.tipo,
     visibilidad: VISIBILIDAD[e.tipo],
     actorTipo: actor.tipo,
-    actorUsuarioId: actor.usuarioId,
+    actorUsuarioId: actor.tipo === 'usuario' ? actor.usuarioId : null,
+    actorCredencialId: actor.tipo === 'sistema' ? actor.credencialId : null,
     campo: e.campo ?? null,
     valorAnterior: e.anterior ?? null,
     valorNuevo: e.nuevo ?? null,

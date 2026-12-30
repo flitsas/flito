@@ -51,6 +51,7 @@ import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-
 import flitoOutlookIngestaRoutes from './modules/flito-outlook-ingesta/flito-outlook-ingesta.routes.js';
 import flitoDrivesSecretariasRoutes from './modules/flito-drives-secretarias/flito-drives-secretarias.routes.js';
 import flitoTicketsRoutes from './modules/flito-tickets/flito-tickets.routes.js';
+import flitoTicketsSistemasRoutes, { RUTA_TICKETS_SISTEMAS } from './modules/flito-tickets/flito-tickets.sistemas.routes.js';
 import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
@@ -236,6 +237,9 @@ export function createApp() {
   // confianza es el HMAC del cuerpo crudo. Va antes del json global y del apiLimiter: trae su propio
   // `express.raw`, su limitador por IP y su 404; nunca llama next() hacia `flit2Routes`.
   app.use(RUTA_AVISOS_FLIT2, flit2AvisosRoutes);
+  // Épica #15202: los productos de FLIT crean tickets con su credencial de sistema. Va antes del json global y del apiLimiter: autentica
+  // antes de leer el cuerpo y trae sus propios límites por sistema. Nunca llama next() hacia fuera.
+  app.use(RUTA_TICKETS_SISTEMAS, flitoTicketsSistemasRoutes);
   app.use(express.json({ limit: '5mb' }));
 
   // Request ID for traceability (ISO 27001 A.8.15)

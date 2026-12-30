@@ -316,6 +316,54 @@ export const drflitCasosLimiter = rateLimit({
   store: makeStore('rl:drflit-casos:'),
 });
 
+/** Épica #15202 (§6.4): «Pedir soporte», 5 por hora y usuario. Como {@link drflitCasosLimiter}, un 4xx no gasta cupo. */
+export const ticketsSolicitudesLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('tickets-solicitudes:'),
+  handler: frenoConRastro('tickets-solicitudes'),
+  skipFailedRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode >= 500,
+  message: { error: 'Ya envió varias solicitudes en la última hora. Espere un rato e intente de nuevo.', codigo: 'limite_superado' },
+  store: makeStore('rl:tickets-solicitudes:'),
+});
+
+/**
+ * Épica #15202 (§6.3): autenticaciones fallidas de la API de tickets, 20 por minuto e IP. `autenticarSistema` lo llama SOLO cuando la
+ * credencial no sirve: así una válida nunca se frena por los fallos de otro que salga por la misma IP, ni un pico de creaciones
+ * válidas consume este cupo mientras está en curso (con `skipSuccessfulRequests` sí lo haría: suma al entrar y resta al responder).
+ */
+export const ticketsFallidosLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `tickets-fallidos-${ipKeyGenerator(req.ip ?? '')}`,
+  handler: frenoConRastro('tickets-fallidos'),
+  message: { error: 'Demasiadas solicitudes. Espere un momento e intente de nuevo.', codigo: 'limite_superado' },
+  store: makeStore('rl:tickets-fallidos:'),
+});
+
+/**
+ * Épica #15202 (§6.3): tope por minuto de una operación de la API de tickets, por SISTEMA. Con dos credenciales vigentes no se
+ * duplica. Va después de `autenticarSistema` y antes de leer el cuerpo.
+ */
+export function limitePorSistema(operacion: string, tope: (s: { limitePorMinuto: number }) => number) {
+  const nombre = `tickets-${operacion}`;
+  return rateLimit({
+    windowMs: 60 * 1000,
+    max: (req) => tope(req.sistemaTickets!),
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `${nombre}-${req.sistemaTickets!.sistemaId}`,
+    handler: frenoConRastro(nombre),
+    message: { error: 'Demasiadas solicitudes. Espere un momento e intente de nuevo.', codigo: 'limite_superado' },
+    store: makeStore(`rl:${nombre}:`),
+  });
+}
+
 /**
  * Épica #14596, bloque 5 (D7) — reintento manual del detector de adquirido
  * (`POST /api/flito/sync/detector-adquirido/reintento`). 4 por hora y usuario: cada uno dispara

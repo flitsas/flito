@@ -9,16 +9,16 @@ import { createHash } from 'node:crypto';
 import { and, asc, count, eq, exists, ilike, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
   TICKET_BLOQUE, TICKET_ESTADO,
-  type CrearTicketConsolaBody, type TicketCreadoDto, type TicketDetalleDto, type TicketEstado, type TicketEventosDto,
-  type TicketFilaDto, type TicketsPaginaDto,
+  type CrearTicketConsolaBody, type TicketAdjuntoMime, type TicketAviso, type TicketCanal, type TicketCreadoDto, type TicketDetalleDto,
+  type TicketEstado, type TicketEventosDto, type TicketFilaDto, type TicketsPaginaDto,
 } from '@operaciones/shared-types';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
-  clients, flitoTicketAreas, flitoTicketAsignables, flitoTicketModulos, flitoTicketReferencias, flitoTickets, flitoTicketSistemas,
-  flitoTicketTipos, users,
+  clients, flitoTicketAdjuntos, flitoTicketAreas, flitoTicketAsignables, flitoTicketModulos, flitoTicketReferencias, flitoTickets,
+  flitoTicketSistemas, flitoTicketTipos, users,
 } from '../../db/schema.js';
-import { leerEventos, registrarEventos, type NuevoEvento, type Tx } from './flito-tickets.bitacora.js';
+import { leerEventos, registrarEventos, type ActorTicket, type NuevoEvento, type Tx } from './flito-tickets.bitacora.js';
 import { areaPorRegla, exigirActivo, resolverPrioridad, SISTEMA_FLITO } from './flito-tickets.catalogos.js';
 import { asignableActivo, exigirAsignableActivo, nombreAsignable, patron } from './flito-tickets.directorio.js';
 import { TicketConflictoError, TicketNoEncontradoError, TicketReferenciaError } from './flito-tickets.errors.js';
@@ -31,32 +31,48 @@ const INT_MAX = 2_147_483_647;
 
 // ── Crear ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Lista fija de campos: el orden en que lleguen no cambia la huella. */
-function huella(b: CrearTicketConsolaBody): string {
-  return createHash('sha256').update(JSON.stringify([
-    b.sistemaId, b.titulo, b.detalle, b.reportante.nombre, b.reportante.correo, b.reportante.telefono, b.modulo, b.submodulo,
-    b.tipoId, b.areaId, b.prioridad, b.asignableId, b.companiaId, (b.referencias ?? []).map((r) => [r.tipo, r.valor]),
-  ])).digest('hex');
-}
+/** SHA-256 de una lista fija de campos: el orden en que lleguen no cambia la huella. */
+export const huellaDe = (campos: readonly unknown[]): string => createHash('sha256').update(JSON.stringify(campos)).digest('hex');
+
+/** Los campos que comparten todos los canales. */
+export const huellaDatos = (d: EntradaTicket['datos']): unknown[] => [
+  d.titulo, d.detalle, d.reportante.nombre, d.reportante.correo, d.reportante.telefono, d.modulo, d.submodulo,
+  (d.referencias ?? []).map((r) => [r.tipo, r.valor]),
+];
 
 export async function exigirCompania(tx: Tx, id: number): Promise<void> {
   const [fila] = await tx.select({ id: clients.id }).from(clients).where(and(eq(clients.id, id), isNull(clients.deletedAt)));
   if (!fila) throw new TicketReferenciaError('companiaId', 'La compañía no existe.');
 }
 
-export async function crearDesdeConsola(b: CrearTicketConsolaBody, usuarioId: number): Promise<TicketCreadoDto> {
-  const [origen] = await db.select({ id: flitoTicketSistemas.id }).from(flitoTicketSistemas).where(eq(flitoTicketSistemas.codigo, SISTEMA_FLITO));
-  if (!origen) throw new Error(`falta el sistema «${SISTEMA_FLITO}» de la migración 0397`);
-  const clave = `consola:${usuarioId}:${b.claveIdempotencia}`;
-  const huellaSolicitud = huella(b);
+/** De dónde viene el ticket. Lo decide cada canal a partir de la sesión o de la credencial, nunca del cuerpo. */
+export interface EntradaTicket {
+  origenId: string;
+  sistemaId: string;
+  actor: ActorTicket;
+  canal: TicketCanal;
+  /** Con el prefijo de su canal: la clave es única por origen. */
+  clave: string;
+  huella: string;
+  datos: Pick<CrearTicketConsolaBody, 'titulo' | 'detalle' | 'reportante' | 'modulo' | 'submodulo' | 'referencias'>;
+}
+/** Lo que cada canal resuelve de su cuerpo. `areaId` ausente = la de la regla. */
+export interface ClasificacionInicial {
+  prioridad: string; tipoId?: string; areaId?: string; companiaId?: number | null; asignableId?: string; avisos?: TicketAviso[];
+}
 
+/**
+ * Crear un ticket, venga de donde venga: repetición, módulos, área y bitácora se resuelven solo aquí. `comprobar` valida lo propio
+ * del canal ANTES de registrar un módulo: un cuerpo con datos inválidos no deja nada escrito.
+ */
+export async function crearTicket(e: EntradaTicket, comprobar: (tx: Tx) => Promise<ClasificacionInicial>): Promise<TicketCreadoDto> {
   const repetido = async (tx: Tx | typeof db): Promise<TicketCreadoDto | null> => {
     const [previo] = await tx.select({
       id: flitoTickets.id, numero: flitoTickets.numero, estado: flitoTickets.estado, creadoEn: flitoTickets.creadoEn,
       huella: flitoTickets.huellaSolicitud,
-    }).from(flitoTickets).where(and(eq(flitoTickets.origenId, origen.id), eq(flitoTickets.claveIdempotencia, clave)));
+    }).from(flitoTickets).where(and(eq(flitoTickets.origenId, e.origenId), eq(flitoTickets.claveIdempotencia, e.clave)));
     if (!previo) return null;
-    if (previo.huella !== huellaSolicitud) {
+    if (previo.huella !== e.huella) {
       throw new TicketConflictoError('clave_reutilizada', 'Esa clave ya se usó para crear otro ticket con datos distintos.');
     }
     return { id: previo.id, numero: previo.numero, estado: previo.estado, creadoEn: previo.creadoEn.toISOString(), repetido: true, avisos: [] };
@@ -64,8 +80,69 @@ export async function crearDesdeConsola(b: CrearTicketConsolaBody, usuarioId: nu
   const ya = await repetido(db);
   if (ya) return ya;
 
-  // Se comprueba todo antes de registrar un módulo: un cuerpo con ids inválidos no deja nada escrito.
-  const prioridad = await db.transaction(async (tx) => {
+  const { datos, actor } = e;
+  const { avisos = [], areaId, ...clasificacion } = await db.transaction(comprobar);
+  const { descartado, moduloId, submoduloId, ...recibido } = await registrarModulos(e.sistemaId, datos.modulo, datos.submodulo);
+  return db.transaction(async (tx) => {
+    const modulo = await seguirFusion(tx, { moduloId, submoduloId });
+    const { asignableId } = clasificacion;
+    const inicial = asignableId ? transitar({ estado: 'nuevo', ciclo: 1 }, { estado: 'en_gestion' }, new Date()) : {};
+    const [ticket] = await tx.insert(flitoTickets).values({
+      origenId: e.origenId,
+      sistemaId: e.sistemaId,
+      canal: e.canal,
+      creadoPorId: actor.tipo === 'usuario' ? actor.usuarioId : null,
+      credencialId: actor.tipo === 'sistema' ? actor.credencialId : null,
+      claveIdempotencia: e.clave,
+      huellaSolicitud: e.huella,
+      titulo: datos.titulo,
+      detalle: datos.detalle,
+      reportanteNombre: datos.reportante.nombre,
+      reportanteCorreo: datos.reportante.correo,
+      reportanteTelefono: datos.reportante.telefono,
+      ...clasificacion,
+      ...recibido,
+      ...modulo,
+      areaId: areaId ?? await areaPorRegla(tx, e.sistemaId, modulo.moduloId),
+      ...inicial,
+    }).onConflictDoNothing({ target: [flitoTickets.origenId, flitoTickets.claveIdempotencia] })
+      .returning({ id: flitoTickets.id, numero: flitoTickets.numero, estado: flitoTickets.estado, creadoEn: flitoTickets.creadoEn });
+    if (!ticket) return (await repetido(tx))!; // Ganó otra petición con la misma clave.
+
+    if (datos.referencias?.length) {
+      await tx.insert(flitoTicketReferencias).values(datos.referencias.map((r) => ({ ticketId: ticket.id, ...r })));
+    }
+    const eventos: NuevoEvento[] = [{ tipo: 'creado' }];
+    if (asignableId) {
+      eventos.push({ tipo: 'asignacion', campo: 'responsable', nuevo: asignableId },
+        { tipo: 'estado', campo: 'estado', anterior: 'nuevo', nuevo: ticket.estado });
+    }
+    await registrarEventos(tx, ticket.id, actor, eventos);
+    return {
+      ...ticket, creadoEn: ticket.creadoEn.toISOString(), repetido: false, avisos: descartado ? [...avisos, 'modulo_no_valido'] : avisos,
+    };
+  });
+}
+
+/** El sistema de lo que se crea con sesión, desde la consola o desde «Pedir soporte». */
+export async function sistemaFlito(): Promise<string> {
+  const [fila] = await db.select({ id: flitoTicketSistemas.id }).from(flitoTicketSistemas).where(eq(flitoTicketSistemas.codigo, SISTEMA_FLITO));
+  if (!fila) throw new Error(`falta el sistema «${SISTEMA_FLITO}» de la migración 0397`);
+  return fila.id;
+}
+
+export async function crearDesdeConsola(b: CrearTicketConsolaBody, usuarioId: number): Promise<TicketCreadoDto> {
+  return crearTicket({
+    origenId: await sistemaFlito(),
+    sistemaId: b.sistemaId,
+    actor: { tipo: 'usuario', usuarioId },
+    canal: 'consola',
+    clave: `consola:${usuarioId}:${b.claveIdempotencia}`,
+    huella: huellaDe([
+      b.sistemaId, ...huellaDatos(b), b.tipoId, b.areaId, b.prioridad, b.asignableId, b.companiaId,
+    ]),
+    datos: b,
+  }, async (tx) => {
     const [sistema] = await tx.select({ id: flitoTicketSistemas.id }).from(flitoTicketSistemas).where(and(
       eq(flitoTicketSistemas.id, b.sistemaId), eq(flitoTicketSistemas.activo, true), eq(flitoTicketSistemas.esCanal, false)));
     if (!sistema) throw new TicketReferenciaError('sistemaId', 'El sistema no existe o está inactivo.');
@@ -73,45 +150,9 @@ export async function crearDesdeConsola(b: CrearTicketConsolaBody, usuarioId: nu
     if (b.areaId) await exigirActivo(tx, 'areas', b.areaId);
     if (b.companiaId) await exigirCompania(tx, b.companiaId);
     if (b.asignableId) await exigirAsignableActivo(tx, b.asignableId);
-    return resolverPrioridad(tx, b.prioridad);
-  });
-
-  const { descartado, moduloId, submoduloId, ...recibido } = await registrarModulos(b.sistemaId, b.modulo, b.submodulo);
-  return db.transaction(async (tx) => {
-    const modulo = await seguirFusion(tx, { moduloId, submoduloId });
-    const inicial = b.asignableId ? transitar({ estado: 'nuevo', ciclo: 1 }, { estado: 'en_gestion' }, new Date()) : {};
-    const [ticket] = await tx.insert(flitoTickets).values({
-      origenId: origen.id,
-      sistemaId: b.sistemaId,
-      canal: 'consola',
-      creadoPorId: usuarioId,
-      claveIdempotencia: clave,
-      huellaSolicitud,
-      titulo: b.titulo,
-      detalle: b.detalle,
-      reportanteNombre: b.reportante.nombre,
-      reportanteCorreo: b.reportante.correo,
-      reportanteTelefono: b.reportante.telefono,
-      companiaId: b.companiaId,
-      ...recibido,
-      ...modulo,
-      tipoId: b.tipoId,
-      areaId: b.areaId ?? await areaPorRegla(tx, b.sistemaId, modulo.moduloId),
-      prioridad,
-      asignableId: b.asignableId,
-      ...inicial,
-    }).onConflictDoNothing({ target: [flitoTickets.origenId, flitoTickets.claveIdempotencia] })
-      .returning({ id: flitoTickets.id, numero: flitoTickets.numero, estado: flitoTickets.estado, creadoEn: flitoTickets.creadoEn });
-    if (!ticket) return (await repetido(tx))!; // Ganó otra petición con la misma clave.
-
-    if (b.referencias?.length) await tx.insert(flitoTicketReferencias).values(b.referencias.map((r) => ({ ticketId: ticket.id, ...r })));
-    const eventos: NuevoEvento[] = [{ tipo: 'creado' }];
-    if (b.asignableId) {
-      eventos.push({ tipo: 'asignacion', campo: 'responsable', nuevo: b.asignableId },
-        { tipo: 'estado', campo: 'estado', anterior: 'nuevo', nuevo: ticket.estado });
-    }
-    await registrarEventos(tx, ticket.id, { tipo: 'usuario', usuarioId }, eventos);
-    return { ...ticket, creadoEn: ticket.creadoEn.toISOString(), repetido: false, avisos: descartado ? ['modulo_no_valido'] : [] };
+    return {
+      prioridad: await resolverPrioridad(tx, b.prioridad), tipoId: b.tipoId, areaId: b.areaId, companiaId: b.companiaId, asignableId: b.asignableId,
+    };
   });
 }
 
@@ -251,6 +292,9 @@ export async function leerTicket(cual: { id: string } | { numero: number }): Pro
   if (!f) throw new TicketNoEncontradoError();
   const referencias = await db.select({ tipo: flitoTicketReferencias.tipo, valor: flitoTicketReferencias.valor })
     .from(flitoTicketReferencias).where(eq(flitoTicketReferencias.ticketId, f.id)).orderBy(asc(flitoTicketReferencias.tipo), asc(flitoTicketReferencias.valor));
+  const a = flitoTicketAdjuntos;
+  const adjuntos = await db.select({ id: a.id, nombre: a.nombre, mime: a.mime, bytes: a.bytes, origen: a.origen, creadoEn: a.creadoEn })
+    .from(a).where(and(eq(a.ticketId, f.id), isNull(a.retiradoEn))).orderBy(asc(a.creadoEn), asc(a.id));
   return {
     ...aFila(f),
     estadoPublico: estadoPublico(f.estado),
@@ -263,6 +307,7 @@ export async function leerTicket(cual: { id: string } | { numero: number }): Pro
     submoduloRecibido: f.submoduloRecibido,
     referencias,
     ciclo: f.ciclo,
+    adjuntos: adjuntos.map((x) => ({ ...x, mime: x.mime as TicketAdjuntoMime, creadoEn: x.creadoEn.toISOString() })),
     anonimizado: f.anonimizadoEn !== null,
   };
 }
