@@ -17,7 +17,7 @@ consultas:
   - quién puede leer una nota interna
   - cómo resuelvo o reabro un ticket
   - por qué no le llegó el correo al cliente
-version: 1.0
+version: 1.1
 fecha: 2026-12-30
 ---
 ## Qué es
@@ -68,6 +68,13 @@ En la barra de navegación, pulse **Operaciones** y el ítem **Soporte**. En tab
 > [!IMPORTANTE]
 > La nota interna solo la lee el equipo. Lo que usted escribe en **Escribir al cliente** sí le llega a la persona que reportó. Son dos lugares distintos y una nota nunca se copia al mensaje.
 
+### Agregar un archivo
+
+1. En **Bitácora**, pulse **Adjuntar**.
+2. Elija un PDF, JPG o PNG de hasta 10 MB. Cada ticket admite 5 archivos.
+
+El archivo solo lo ve el equipo: no le llega al cliente.
+
 ### Escribir al cliente
 
 1. En **Quién lo reportó**, pulse **Escribir al cliente**.
@@ -94,6 +101,13 @@ En la barra de navegación, pulse **Operaciones** y el ítem **Soporte**. En tab
 - **Lleno:** los tickets en bloques, primero los que nadie ha tomado.
 - **El ticket cambió:** si otra persona lo cambió mientras usted lo tenía abierto, FLITO le muestra los datos nuevos y conserva lo que escribió.
 - **El correo no salió:** la página del ticket lo dice junto a los datos de la persona, con el motivo.
+
+En la **Bitácora**, cada mensaje al cliente dice qué pasó con su correo:
+
+- **Lo recibió el cliente:** el correo salió.
+- **Está por salir:** el correo está en espera de envío.
+- **No le ha llegado al cliente:** hubo un problema con el envío.
+- **No salió por correo:** el mensaje quedó escrito en el ticket, pero no se envió.
 
 ## Qué no hace
 

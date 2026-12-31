@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom';
 import {
   FUNCION_TICKETS_CREAR, FUNCION_TICKETS_OPERAR, FUNCION_TICKETS_RESOLVER,
-  type TicketDetalleDto, type TicketEventoDto,
+  type TicketDetalleDto, type TicketEventoDto, type TicketMutadoDto,
 } from '@operaciones/shared-types';
 import GradientButton, { claseBoton } from '../components/flit/GradientButton';
 import InlineAlert from '../components/flit/InlineAlert';
@@ -23,7 +23,7 @@ import ModalAsignar from '../components/flito/tickets/ModalAsignar';
 import ModalCliente, { type Proposito } from '../components/flito/tickets/ModalCliente';
 import ModalEditarTicket from '../components/flito/tickets/ModalEditarTicket';
 import { ModalEstado, ModalReabrir } from '../components/flito/tickets/ModalEstado';
-import { AvisoCambio, ChipEstado, ErrorDeCarga, Esqueleto, Tarjeta, TextoPrioridad, tenue } from '../components/flito/tickets/piezas';
+import { ALaVista, AvisoCambio, ChipEstado, ErrorDeCarga, Esqueleto, Tarjeta, TextoPrioridad, tenue } from '../components/flito/tickets/piezas';
 import {
   MOTIVO_ESPERA, RUTA_SOPORTE, corto, dia, diaYHora, espera, motivoCorreo, nombrePersona, nombrePrioridad, problemaCorreo, quienCambio, quienReporta,
   respondePorCorreo, textoDeError,
@@ -33,6 +33,8 @@ import { useAuth } from '../lib/auth';
 import { codigoDeError, esCambioAjeno, soporteApi } from '../lib/soporteApi';
 
 type Modal = 'asignar' | 'estado' | 'editar' | 'reabrir' | Proposito;
+/** El mayor número que admite la API: uno más grande no es un ticket. */
+const NUMERO_MAX = 2_147_483_647;
 const MIGA = [{ etiqueta: 'Soporte', to: RUTA_SOPORTE }];
 
 const Dato = ({ d, children }: { d: string; children: ReactNode }) => <><dt>{d}</dt><dd className="break-words">{children}</dd></>;
@@ -87,6 +89,8 @@ function Ficha({ numero }: { numero: string }) {
   const [falloEventos, setFalloEventos] = useState(false);
   const [intento, setIntento] = useState(0);
   const [cambio, setCambio] = useState<string | null>(null);
+  /** Se guardó algo pero no se pudo traer cómo quedó: la ficha sigue ahí, con los datos de antes. */
+  const [desactualizada, setDesactualizada] = useState(false);
   const [modal, setModal] = useState<Modal | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const ultimoOrden = useRef(0);
@@ -101,7 +105,7 @@ function Ficha({ numero }: { numero: string }) {
   }, []);
 
   useEffect(() => {
-    if (!/^[1-9]\d{0,9}$/.test(numero)) { setFase('no_existe'); return undefined; }
+    if (!/^[1-9]\d{0,9}$/.test(numero) || Number(numero) > NUMERO_MAX) { setFase('no_existe'); return undefined; }
     let vivo = true;
     setFase('cargando');
     soporteApi.porNumero(numero)
@@ -146,7 +150,21 @@ function Ficha({ numero }: { numero: string }) {
     setTicket(detalle);
     sumarEventos(nuevos);
     setFalloEventos(false);
+    setDesactualizada(false);
     return { detalle, nuevos };
+  };
+  /** Tras guardar. Si no se puede ni al segundo intento, lo dice y no desmonta nada: puede haber una nota a medio escribir. */
+  const ponerAlDia = (): Promise<TicketDetalleDto | null> => recargar().catch(recargar).then((r) => r.detalle)
+    .catch(() => { setDesactualizada(true); return null; });
+  /** Tras un 409: trae los datos nuevos y dice quién fue. `true` si el cambio era el propio. */
+  const verCambioAjeno = async (siFalla: string, yaQuedo?: (nuevos: TicketEventoDto[]) => boolean): Promise<boolean> => {
+    setCambio(null);
+    try {
+      const { detalle, nuevos } = await recargar();
+      if (yaQuedo?.(nuevos)) return true;
+      setCambio(quienCambio(nuevos, detalle.reportante.nombre));
+    } catch { toastError(siFalla); }
+    return false;
   };
 
   /**
@@ -154,26 +172,24 @@ function Ficha({ numero }: { numero: string }) {
    * el segundo intento da 409, pero no hay que pedirle a nadie que lo envíe otra vez.
    */
   const guardar = async (
-    accion: () => Promise<unknown>, exito: (d: TicketDetalleDto | null) => string, yaQuedo?: (nuevos: TicketEventoDto[]) => boolean,
+    accion: () => Promise<TicketMutadoDto>, exito: (d: TicketDetalleDto | null) => string, yaQuedo?: (nuevos: TicketEventoDto[]) => boolean,
   ): Promise<boolean> => {
     setCambio(null);
     try {
-      await accion();
+      const { version } = await accion();
+      // Aunque la recarga falle, la siguiente acción no debe chocar con este mismo cambio.
+      setTicket((p) => p && { ...p, version });
     } catch (e) {
       if (!esCambioAjeno(e)) { toastError(textoDeError(e)); return false; }
-      try {
-        const { detalle, nuevos } = await recargar();
-        if (!yaQuedo?.(nuevos)) { setCambio(quienCambio(nuevos, detalle.reportante.nombre)); return false; }
-      } catch { toastError(textoDeError(null)); return false; }
+      if (!await verCambioAjeno(textoDeError(null), yaQuedo)) return false;
     }
-    const fresco = await recargar().then((r) => r.detalle).catch(() => null);
+    const fresco = await ponerAlDia();
     setCambio(null); setModal(null);
     toastOk(exito(fresco), { duracionMs: 6_000 });
-    if (!fresco) setIntento((n) => n + 1);
     return true;
   };
   /** Acciones de un botón de la página, sin modal: el foco no se pierde si el botón cambia. */
-  const directo = async (accion: () => Promise<unknown>, exito: () => string) => {
+  const directo = async (accion: () => Promise<TicketMutadoDto>, exito: () => string) => {
     setOcupado(true);
     try { await guardar(accion, exito); } finally { setOcupado(false); tituloRef.current?.focus(); }
   };
@@ -198,12 +214,17 @@ function Ficha({ numero }: { numero: string }) {
     setOcupado(true);
     try {
       await soporteApi.reenviarEnlace(t.id);
-      const d = await recargar().then((r) => r.detalle).catch(() => null);
+      const d = await ponerAlDia();
       const motivo = d && motivoCorreo(d.correos.responsable);
       if (motivo) toastError(`El enlace no sale por ahora: ${motivo}.`);
       else toastOk('Su enlace va en camino por correo.');
     } catch (e) { toastError(textoDeError(e, 'No pudimos reenviar el enlace. Inténtalo de nuevo.')); }
     finally { setOcupado(false); }
+  };
+
+  const actualizar = async () => {
+    setOcupado(true);
+    try { await recargar(); } catch { toastError('No pudimos actualizar el ticket. Inténtalo de nuevo.'); } finally { setOcupado(false); }
   };
 
   const problemaCliente = problemaCorreo(t.correos.cliente);
@@ -235,6 +256,14 @@ function Ficha({ numero }: { numero: string }) {
           </>
         )} />
 
+      {desactualizada && (
+        <ALaVista>
+          <InlineAlert tono="warn" titulo="Se guardó, pero no pudimos actualizar el ticket."
+            accion={<GradientButton variant="secondary" size="sm" ocupado={ocupado} onClick={() => { void actualizar(); }}>Actualizar</GradientButton>}>
+            <p className="m-0">Lo que ves puede no estar al día.</p>
+          </InlineAlert>
+        </ALaVista>
+      )}
       {cambio && !modal ? <AvisoCambio quien={cambio} enPagina />
         : !t.responsable && abierto ? <InlineAlert tono="warn" titulo={`Nadie ha tomado este ticket. Espera hace ${espera(t.creadoEn)}.`} />
           : libre && <InlineAlert tono="warn" titulo={`${nombrePersona(t.responsable?.nombre ?? null)} ya no atiende tickets.`}><p className="m-0">Este ticket necesita otro responsable.</p></InlineAlert>}
@@ -276,11 +305,11 @@ function Ficha({ numero }: { numero: string }) {
         </aside>
         <div className="min-w-0 lg:col-start-1">
           <BitacoraTicket ticket={t} eventos={eventos} fallo={falloEventos && !eventos} puedeNota={puedeOperar} puedeAdjuntar={abierto && hasFuncion(FUNCION_TICKETS_CREAR)}
-            onReintentar={() => setIntentoEventos((n) => n + 1)} onAdjuntado={async () => { await recargar().catch(() => setIntento((n) => n + 1)); }}
+            onReintentar={() => setIntentoEventos((n) => n + 1)} onAdjuntado={async () => { await ponerAlDia(); }}
             onNota={async (nota) => {
               try { await soporteApi.anotar(t.id, nota); } catch (e) { toastError(textoDeError(e)); return false; }
               toastOk('Guardaste la nota interna.');
-              await recargar().catch(() => setIntento((n) => n + 1));
+              await ponerAlDia();
               return true;
             }} />
         </div>
@@ -295,7 +324,8 @@ function Ficha({ numero }: { numero: string }) {
           onCambiar={(b) => guardar(() => soporteApi.cambiarEstado(t.id, { version: t.version, ...b }), () => 'Cambiaste el estado. Solo lo ve el equipo.')} />
       )}
       {(modal === 'avance' || modal === 'resuelto') && (
-        <ModalCliente ticket={t} inicial={modal} puedeAvance={puedeOperar} puedeResolver={puedeResolver} aviso={aviso} onEnviar={escribir} onCerrar={cerrar} />
+        <ModalCliente ticket={t} inicial={modal} puedeAvance={puedeOperar} puedeResolver={puedeResolver} aviso={aviso} onEnviar={escribir} onCerrar={cerrar}
+          onCambioAjeno={() => verCambioAjeno('No pudimos armar el correo. Inténtalo de nuevo.')} />
       )}
       {modal === 'editar' && (
         <ModalEditarTicket ticket={t} opciones={opciones} falloOpciones={falloOpciones} onReintentarOpciones={reintentarOpciones} aviso={aviso} onCerrar={cerrar}

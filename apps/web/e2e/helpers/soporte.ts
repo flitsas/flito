@@ -44,19 +44,19 @@ export const OSCAR: TicketAsignableOpcionDto = { id: uuid(43), nombre: 'Óscar M
 const PERSONAS = [YO, JULIAN, OSCAR];
 
 const resp = (p: TicketAsignableOpcionDto) => ({ id: p.id, nombre: p.nombre, activo: true, acceso: p.acceso });
-const bloqueDe = (t: TicketDetalleDto) => (t.estado === 'resuelto' ? 'resuelto' : !t.responsable?.activo ? 'sin_tomar' : t.estado === 'en_espera' ? 'en_espera' : 'en_curso');
+const bloqueDe = (t: Omit<TicketDetalleDto, 'bloque'>) => (t.estado === 'resuelto' ? 'resuelto' : !t.responsable?.activo ? 'sin_tomar' : t.estado === 'en_espera' ? 'en_espera' : 'en_curso');
 
 export function ticket(numero: number, extra: Partial<TicketDetalleDto> = {}): TicketDetalleDto {
-  const t = {
+  const t: Omit<TicketDetalleDto, 'bloque'> = {
     id: uuid(numero), numero, titulo: 'No puedo descargar el SOAT', estado: 'nuevo', motivoEspera: null, prioridad: 'media', sistema: { id: uuid(1), nombre: 'FLIT 2' },
     modulo: { id: uuid(31), nombre: 'Documentos' }, submodulo: null, tipo: { id: uuid(11), nombre: 'Error' }, area: { id: uuid(21), nombre: 'Tecnología' },
     responsable: null, version: 1, creadoEn: hace(25.1), actualizadoEn: hace(25.1), resueltoEn: null, enlace: null, estadoPublico: 'recibido',
     detalle: 'Entro al trámite, pulso «Descargar SOAT» y la página se queda cargando.\nYa probé con otro navegador.', ciclo: 1, anonimizado: false,
-    correos: { cliente: { plantilla: 'creado', estado: 'enviado', codigo: null, fecha: hace(25) }, responsable: null },
+    correos: { cliente: { plantilla: 'creado', estado: 'enviado', codigo: null, fecha: hace(25) }, responsable: null, mensajes: [] },
     reportante: { nombre: 'Laura Peña Ficticia', correo: 'laura.pena@correo.test', telefono: '3000000123' }, origen: { id: uuid(1), nombre: 'FLIT 2' }, canal: 'api',
     compania: { id: 5, nombre: 'Transportes de Prueba S.A.S.' }, moduloRecibido: 'Documentos', submoduloRecibido: null,
     referencias: [{ tipo: 'tramite', valor: 'ZZA101' }], adjuntos: [], ...extra,
-  } as TicketDetalleDto;
+  };
   return { ...t, bloque: bloqueDe(t) };
 }
 
@@ -80,12 +80,12 @@ export const TICKETS = (): TicketDetalleDto[] => [
   ticket(100046, {
     titulo: 'La firma digital no abre en el teléfono', estado: 'en_gestion', responsable: resp(OSCAR), version: 5, prioridad: 'baja',
     enlace: { estado: 'vigente', venceEn: new Date(Date.now() + 20 * 86_400_000).toISOString() },
-    correos: { cliente: { plantilla: 'avance', estado: 'no_salio', codigo: 'error_envio', fecha: hace(2) }, responsable: { plantilla: 'asignado', estado: 'enviado', codigo: null, fecha: hace(4) } },
+    correos: { cliente: { plantilla: 'avance', estado: 'no_salio', codigo: 'error_envio', fecha: hace(2) }, responsable: { plantilla: 'asignado', estado: 'enviado', codigo: null, fecha: hace(4) }, mensajes: [] },
   }),
   ticket(100047, { titulo: 'Falta un vehículo en el informe', estado: 'en_espera', motivoEspera: 'tercero', responsable: resp(JULIAN), version: 6 }),
   ticket(100040, {
     titulo: 'No podía entrar con mi usuario', estado: 'resuelto', responsable: resp(YO), version: 9, resueltoEn: hace(48), creadoEn: hace(90),
-    correos: { cliente: { plantilla: 'resuelto', estado: 'enviado', codigo: null, fecha: hace(48) }, responsable: null },
+    correos: { cliente: { plantilla: 'resuelto', estado: 'enviado', codigo: null, fecha: hace(48) }, responsable: null, mensajes: [] },
   }),
 ];
 
@@ -157,7 +157,7 @@ export async function mockSoporte(page: Page, tickets: TicketDetalleDto[] = TICK
       const p = PERSONAS.find((x) => x.id === b.asignableId);
       const t = ticket(100078, {
         titulo: b.titulo, detalle: b.detalle, reportante: { ...b.reportante, telefono: null }, canal: 'consola', creadoEn: hace(0), responsable: p ? resp(p) : null,
-        correos: { cliente: { plantilla: 'creado', estado: m.impedimento ? 'no_salio' : 'esperando', codigo: m.impedimento, fecha: hace(0) }, responsable: null },
+        correos: { cliente: { plantilla: 'creado', estado: m.impedimento ? 'no_salio' : 'esperando', codigo: m.impedimento, fecha: hace(0) }, responsable: null, mensajes: [] },
       });
       m.tickets.push(t); m.eventos[t.id] = [creado()];
       return route.fulfill(json({ id: t.id, numero: t.numero, estado: t.estado, creadoEn: t.creadoEn, repetido: false, avisos: [] }, 201));
@@ -184,7 +184,10 @@ export async function mockSoporte(page: Page, tickets: TicketDetalleDto[] = TICK
     if (accion !== 'notas' && b.version !== t.version) return route.fulfill(error('ticket_cambio'));
     const antes = { estado: t.estado, responsable: t.responsable };
     const anota = (tipo: TicketEventoDto['tipo'], extra: Partial<TicketEventoDto> = {}) => evs.push(evento(evs.length + 1, tipo, extra));
-    const correo = (plantilla: 'avance' | 'resuelto') => { t.correos.cliente = { plantilla, estado: m.impedimento ? 'no_salio' : 'esperando', codigo: m.impedimento, fecha: hace(0) }; };
+    const correo = (plantilla: 'avance' | 'resuelto') => {
+      const c = { plantilla, estado: m.impedimento ? 'no_salio' as const : 'esperando' as const, codigo: m.impedimento, fecha: hace(0) };
+      t.correos.cliente = c; t.correos.mensajes.unshift({ ...c, eventoId: evs.at(-1)!.id });
+    };
     const pasa = (e: TicketDetalleDto['estado']) => { t.estado = e; anota('estado', { campo: 'estado', anterior: { valor: antes.estado, etiqueta: null }, nuevo: { valor: e, etiqueta: null } }); };
     if (accion === 'notas') anota('nota_interna', { texto: b.nota });
     else if (accion === 'asignar') {

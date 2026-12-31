@@ -84,8 +84,11 @@ export default function ModalEditarTicket({ ticket, opciones, onReintentarOpcion
   const poner = (c: Cambios) => setCambios((p) => ({ ...p, ...c }));
   const valor = (nuevo: string | null | undefined, actual: { id: string } | null) => (nuevo === undefined ? actual?.id : nuevo) ?? '';
   const moduloId = valor(cambios.moduloId, ticket.modulo);
-  // Con otro módulo, el submódulo de antes ya no aplica.
-  const submoduloId = cambios.moduloId !== undefined ? cambios.submoduloId ?? '' : valor(cambios.submoduloId, ticket.submodulo);
+  // Con otro módulo, el submódulo de antes ya no aplica; con el mismo, la API lo conserva.
+  const submoduloId = valor(cambios.submoduloId, moduloId === (ticket.modulo?.id ?? '') ? ticket.submodulo : null);
+  /** Volver al módulo que tenía deja los dos campos como estaban, sin nada que enviar. */
+  const elegirModulo = (v: string) => setCambios(({ moduloId: _m, submoduloId: _s, ...resto }) => (
+    v === (ticket.modulo?.id ?? '') ? resto : { ...resto, moduloId: v || null }));
   const tramiteActual = ticket.referencias.filter((r) => r.tipo === 'tramite').map((r) => r.valor).join(', ');
   const hayCambios = Object.keys(cambios).length > 0 || (tramite !== null && tramite.trim() !== tramiteActual);
   const { cerrar, confirmacion } = useCierreConTexto(hayCambios, onCerrar);
@@ -124,7 +127,7 @@ export default function ModalEditarTicket({ ticket, opciones, onReintentarOpcion
             <CampoCliente actual={cambios.companiaId === undefined ? ticket.compania : cambios.companiaId === null ? null : compania}
               onElegir={(c) => { setCompania(c); poner({ companiaId: c?.id ?? null }); }} />
             <Selector rotulo="Módulo" vacia="Sin módulo" valor={moduloId}
-              onCambio={(v) => poner({ moduloId: v || null, submoduloId: undefined })}
+              onCambio={elegirModulo}
               opciones={conActual(modulos.filter((x) => !x.padreId), ticket.modulo)} />
             <Selector rotulo="Submódulo" vacia="Sin submódulo" valor={submoduloId} deshabilitado={!moduloId} onCambio={(v) => poner({ submoduloId: v || null })}
               opciones={conActual(modulos.filter((x) => x.padreId && x.padreId === moduloId), moduloId === ticket.modulo?.id ? ticket.submodulo : null)} />

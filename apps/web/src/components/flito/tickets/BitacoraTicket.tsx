@@ -53,13 +53,11 @@ function queHizo(e: TicketEventoDto, t: TicketDetalleDto, motivo: TicketEventoDt
   }
 }
 
-/** «Lo recibió el cliente» solo se dice si no consta lo contrario. El estado del correo se conoce para el último mensaje. */
-function chipCliente(e: TicketEventoDto, ultimo: boolean, t: TicketDetalleDto): { tono: ChipTone; texto: string } {
-  const recibido = { tono: 'active' as const, texto: 'Lo recibió el cliente' };
-  if (!ultimo) return recibido;
-  const correo = t.correos.cliente;
-  if (!correo || correo.plantilla !== (e.tipo === 'resuelto' ? 'resuelto' : 'avance')) return { tono: 'neutral', texto: 'No salió por correo' };
-  if (correo.estado === 'enviado') return recibido;
+/** Qué pasó con el correo de ese mensaje: cada uno tiene el suyo, y el que no está en `mensajes` no salió por correo. */
+function chipCliente(e: TicketEventoDto, t: TicketDetalleDto): { tono: ChipTone; texto: string } {
+  const correo = t.correos.mensajes.find((c) => c.eventoId === e.id);
+  if (!correo) return { tono: 'neutral', texto: 'No salió por correo' };
+  if (correo.estado === 'enviado') return { tono: 'active', texto: 'Lo recibió el cliente' };
   if (motivoCorreo(correo)) return { tono: 'warning', texto: 'No le ha llegado al cliente' };
   return { tono: 'neutral', texto: 'Está por salir' };
 }
@@ -81,18 +79,9 @@ export function BotonAdjunto({ ticketId, adjunto, enlace = false }: { ticketId: 
   );
 }
 
-function CajaNota({ ticket, puedeAdjuntar, onGuardar, onAdjuntado }: {
-  ticket: TicketDetalleDto; puedeAdjuntar: boolean; onGuardar: (nota: string) => Promise<boolean>; onAdjuntado: () => Promise<void>;
-}) {
-  const [nota, setNota] = useState('');
-  const [guardando, setGuardando] = useState(false);
+function BotonAdjuntar({ ticket, onAdjuntado }: { ticket: TicketDetalleDto; onAdjuntado: () => Promise<void> }) {
   const [subiendo, setSubiendo] = useState(false);
   const archivo = useRef<HTMLInputElement>(null);
-
-  const guardar = async () => {
-    setGuardando(true);
-    try { if (await onGuardar(nota.trim())) setNota(''); } finally { setGuardando(false); }
-  };
   const adjuntar = async (f: File) => {
     if (!archivoValido(f)) { toastError(ERROR_ARCHIVO); return; }
     setSubiendo(true);
@@ -103,6 +92,26 @@ function CajaNota({ ticket, puedeAdjuntar, onGuardar, onAdjuntado }: {
     } catch (e) { toastError(textoDeError(e, 'No pudimos subir el archivo. Inténtalo de nuevo.')); }
     finally { setSubiendo(false); }
   };
+  return (
+    <>
+      <input ref={archivo} type="file" hidden accept={TICKET_ADJUNTO_MIME.join(',')} data-testid="adjuntar-ticket"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void adjuntar(f); }} />
+      <button type="button" className={flitBtnSecondarySm} disabled={subiendo} aria-busy={subiendo}
+        onClick={() => { if (ticket.adjuntos.length >= TICKET_ADJUNTOS_MAX) toastError('Este ticket ya tiene 5 archivos, que es el máximo.'); else archivo.current?.click(); }}>
+        <Icono nombre="archivo-subir" size={14} />{subiendo ? 'Subiendo…' : 'Adjuntar'}
+      </button>
+    </>
+  );
+}
+
+function CajaNota({ ticket, adjuntar, onGuardar }: { ticket: TicketDetalleDto; adjuntar: ReactNode; onGuardar: (nota: string) => Promise<boolean> }) {
+  const [nota, setNota] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  const guardar = async () => {
+    setGuardando(true);
+    try { if (await onGuardar(nota.trim())) setNota(''); } finally { setGuardando(false); }
+  };
 
   return (
     <div className="mb-4 rounded-[9px] bg-[var(--kit-hover)] p-3.5">
@@ -112,16 +121,7 @@ function CajaNota({ ticket, puedeAdjuntar, onGuardar, onAdjuntado }: {
         {(p) => <textarea {...p} className={`${flitInp} min-h-20 resize-y`} maxLength={TICKET_TEXTO_MAX} placeholder="Qué encontraste, qué falta, a quién le preguntaste…" value={nota} onChange={(e) => setNota(e.target.value)} />}
       </Campo>
       <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
-        {puedeAdjuntar && (
-          <>
-            <input ref={archivo} type="file" hidden accept={TICKET_ADJUNTO_MIME.join(',')} data-testid="adjuntar-ticket"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void adjuntar(f); }} />
-            <button type="button" className={flitBtnSecondarySm} disabled={subiendo} aria-busy={subiendo}
-              onClick={() => { if (ticket.adjuntos.length >= TICKET_ADJUNTOS_MAX) toastError('Este ticket ya tiene 5 archivos, que es el máximo.'); else archivo.current?.click(); }}>
-              <Icono nombre="archivo-subir" size={14} />{subiendo ? 'Subiendo…' : 'Adjuntar'}
-            </button>
-          </>
-        )}
+        {adjuntar}
         <button type="button" className={flitBtnSecondarySm} disabled={!nota.trim() || guardando} aria-busy={guardando} onClick={() => { void guardar(); }}>
           <Icono nombre="candado" size={14} />Guardar nota interna
         </button>
@@ -130,11 +130,11 @@ function CajaNota({ ticket, puedeAdjuntar, onGuardar, onAdjuntado }: {
   );
 }
 
-function Fila({ e, ticket, ultimo, motivo }: { e: TicketEventoDto; ticket: TicketDetalleDto; ultimo: boolean; motivo?: TicketEventoDto }) {
+function Fila({ e, ticket, motivo }: { e: TicketEventoDto; ticket: TicketDetalleDto; motivo?: TicketEventoDto }) {
   const publico = esParaCliente(e);
   const nota = esNota(e);
   const quien = e.tipo === 'creado' && ticket.canal === 'api' ? ticket.reportante.nombre ?? 'El cliente' : nombreActor(e, ticket.reportante.nombre);
-  const chip = publico ? chipCliente(e, ultimo, ticket) : null;
+  const chip = publico ? chipCliente(e, ticket) : null;
   const adjunto = e.tipo === 'adjunto' ? ticket.adjuntos.find((a) => a.id === e.nuevo?.valor) : undefined;
   const texto = e.texto ?? (e.textoAnonimizado ? 'Este texto se borró por protección de datos.' : null);
   return (
@@ -170,7 +170,7 @@ export default function BitacoraTicket({ ticket, eventos, fallo, puedeNota, pued
   const conEstado = new Set((eventos ?? []).filter((e) => e.campo === 'estado').map((e) => e.operacionId));
   const motivos = new Map((eventos ?? []).filter((e) => e.campo === 'motivo_espera').map((e) => [e.operacionId, e]));
   const lista = (eventos ?? []).filter((e) => (ver === 'todo' ? !(e.campo === 'motivo_espera' && conEstado.has(e.operacionId)) : ver === 'notas' ? esNota(e) : esParaCliente(e)));
-  const ultimoMensaje = (eventos ?? []).filter(esParaCliente).at(-1)?.id;
+  const adjuntar = puedeAdjuntar && <BotonAdjuntar ticket={ticket} onAdjuntado={onAdjuntado} />;
 
   let contenido: ReactNode;
   if (fallo) contenido = <div className="mt-3"><ErrorDeCarga titulo="No pudimos cargar la bitácora." onReintentar={onReintentar} /></div>;
@@ -178,13 +178,14 @@ export default function BitacoraTicket({ ticket, eventos, fallo, puedeNota, pued
   else if (!lista.length) contenido = <p className={`m-0 mt-3 text-sm ${tenue}`}>Todavía no hay nada aquí.</p>;
   else contenido = (
     <ol className="m-0 mt-3 flex list-none flex-col gap-3 p-0" aria-label="Bitácora, de lo más reciente a lo más antiguo">
-      {[...lista].reverse().map((e) => <Fila key={e.id} e={e} ticket={ticket} ultimo={e.id === ultimoMensaje} motivo={motivos.get(e.operacionId)} />)}
+      {[...lista].reverse().map((e) => <Fila key={e.id} e={e} ticket={ticket} motivo={motivos.get(e.operacionId)} />)}
     </ol>
   );
 
   return (
-    <Tarjeta titulo="Bitácora" icono="log-mensajes">
-      {puedeNota && <CajaNota ticket={ticket} puedeAdjuntar={puedeAdjuntar} onGuardar={onNota} onAdjuntado={onAdjuntado} />}
+    // Adjuntar y escribir notas son permisos distintos: sin la caja de nota, el botón va en la cabecera.
+    <Tarjeta titulo="Bitácora" icono="log-mensajes" accion={!puedeNota && adjuntar}>
+      {puedeNota && <CajaNota ticket={ticket} adjuntar={adjuntar} onGuardar={onNota} />}
       <FiltroSegmentado<Ver> ariaLabel="Qué ver de la bitácora" valor={ver} onCambio={setVer} envolver
         opciones={[{ valor: 'todo', etiqueta: 'Todo' }, { valor: 'notas', etiqueta: 'Notas internas' }, { valor: 'cliente', etiqueta: 'Lo que recibió el cliente' }]} />
       {contenido}

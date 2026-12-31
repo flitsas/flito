@@ -9,7 +9,7 @@ import GradientButton from '../../flit/GradientButton';
 import InlineAlert from '../../flit/InlineAlert';
 import { flitBtnSecondarySm } from '../../flit/flitPageKit';
 import { Icono } from '../../flit/kit/Icono';
-import { soporteApi } from '../../../lib/soporteApi';
+import { esCambioAjeno, soporteApi } from '../../../lib/soporteApi';
 import CorreoVista from './CorreoVista';
 import OpcionRadio from './OpcionRadio';
 import { Campo, Pie, areaTexto, tenue, useCierreConTexto } from './piezas';
@@ -35,13 +35,15 @@ const esImpedimento = (c: string | null | undefined): c is TicketCorreoImpedimen
 
 type Vista = { de: string; correo: TicketCorreoVistaDto };
 
-export default function ModalCliente({ ticket, inicial, puedeAvance, puedeResolver, aviso, onEnviar, onCerrar }: {
+export default function ModalCliente({ ticket, inicial, puedeAvance, puedeResolver, aviso, onEnviar, onCambioAjeno, onCerrar }: {
   ticket: TicketDetalleDto; inicial: Proposito;
   /** Contar un avance y pedir la vista del correo exigen la misma función. */
   puedeAvance: boolean;
   puedeResolver: boolean;
   aviso?: ReactNode;
   onEnviar: (proposito: Proposito, mensaje: string) => Promise<unknown>;
+  /** Al pedir la vista, otra persona ya había cambiado el ticket. */
+  onCambioAjeno: () => Promise<unknown>;
   onCerrar: () => void;
 }) {
   const [proposito, setProposito] = useState<Proposito>(inicial);
@@ -69,7 +71,7 @@ export default function ModalCliente({ ticket, inicial, puedeAvance, puedeResolv
     if (!mensaje) { setError(c.falta); return; }
     setCargandoVista(true); setFalloVista(false);
     try { setVista({ de: clave, correo: await soporteApi.verCorreo(ticket.id, { plantilla: proposito, mensajePublico: mensaje }) }); }
-    catch { setFalloVista(true); }
+    catch (e) { if (esCambioAjeno(e)) await onCambioAjeno(); else setFalloVista(true); }
     finally { setCargandoVista(false); }
   };
   const enviar = async () => {

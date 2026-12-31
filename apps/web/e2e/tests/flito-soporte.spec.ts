@@ -432,6 +432,116 @@ test.describe('Soporte — ficha del ticket', () => {
     await toast(page, 'Agregaste el archivo. Solo lo ve el equipo.');
     await expect(page.getByRole('list', { name: 'Archivos que agregó el equipo' }).getByRole('button', { name: 'Descargar evidencia.pdf' })).toBeVisible();
   });
+
+  test('cada mensaje al cliente dice qué pasó con su propio correo', async ({ page }) => {
+    const m = await mockSoporte(page);
+    const t = m.tickets.find((x) => x.numero === 100045)!;
+    const mensaje = (orden: number, texto: string, correo?: { estado: 'enviado' | 'no_salio' | 'esperando'; codigo: string | null }) => {
+      const e = evento(orden, 'respuesta_publica', { texto });
+      m.eventos[t.id].push(e);
+      if (correo) t.correos.mensajes.unshift({ plantilla: 'avance', fecha: e.creadoEn, eventoId: e.id, ...correo });
+    };
+    mensaje(2, 'Falló.', { estado: 'no_salio', codigo: 'error_envio' });
+    mensaje(3, 'Llegó.', { estado: 'enviado', codigo: null });
+    mensaje(4, 'En cola.', { estado: 'esperando', codigo: null });
+    mensaje(5, 'Frenado.', { estado: 'esperando', codigo: 'envio_apagado' });
+    mensaje(6, 'Sin correo.');
+    await loginAs(page, agente());
+    await page.goto(`${FICHA}/100045`);
+    const linea = (texto: string) => bitacora(page).getByRole('listitem').filter({ hasText: texto });
+    await expect(linea('Falló.')).toContainText('No le ha llegado al cliente');
+    await expect(linea('Llegó.')).toContainText('Lo recibió el cliente');
+    await expect(linea('En cola.')).toContainText('Está por salir');
+    await expect(linea('Frenado.')).toContainText('No le ha llegado al cliente');
+    await expect(linea('Sin correo.')).toContainText('No salió por correo');
+    await expect(bitacora(page).getByText('Lo recibió el cliente')).toHaveCount(1);
+  });
+
+  test('editar: volver al módulo que tenía muestra y conserva su submódulo; otro módulo lo quita', async ({ page }) => {
+    const [t] = TICKETS();
+    const m = await mockSoporte(page, [{ ...t, submodulo: { id: '00000000-0000-4000-8000-000000000032', nombre: 'Descargas' } }]);
+    await loginAs(page, agente());
+    await page.goto(`${FICHA}/100042`);
+    const cuerpo = () => m.pedidos.filter((p) => p.ruta.endsWith('/clasificacion')).at(-1)!.cuerpo;
+    const editar = page.getByRole('dialog', { name: 'Editar datos' });
+    const elegido = (rotulo: string) => editar.getByLabel(rotulo, { exact: true }).locator('option:checked');
+    await page.getByRole('button', { name: 'Editar' }).click();
+    await editar.getByLabel('Módulo', { exact: true }).selectOption({ label: 'Pagos' });
+    await expect(elegido('Submódulo')).toHaveText('Sin submódulo');
+    await editar.getByLabel('Módulo', { exact: true }).selectOption({ label: 'Documentos' });
+    await expect(elegido('Submódulo')).toHaveText('Descargas');
+    await editar.getByLabel('Prioridad').selectOption({ label: 'Baja' });
+    await editar.getByRole('button', { name: 'Guardar' }).click();
+    await expect(editar).toHaveCount(0);
+    expect(cuerpo()).toEqual({ version: 1, prioridad: 'baja' });
+
+    await page.getByRole('button', { name: 'Editar' }).click();
+    await editar.getByLabel('Módulo', { exact: true }).selectOption({ label: 'Pagos' });
+    await editar.getByRole('button', { name: 'Guardar' }).click();
+    await expect(editar).toHaveCount(0);
+    expect(cuerpo()).toEqual({ version: 2, moduloId: '00000000-0000-4000-8000-000000000033' });
+  });
+
+  test('se guarda pero la recarga falla: la nota a medio escribir sigue ahí, lo dice y se puede actualizar', async ({ page }) => {
+    const m = await mockSoporte(page);
+    const { id } = m.tickets.find((x) => x.numero === 100045)!;
+    await loginAs(page, agente());
+    await page.goto(`${FICHA}/100045`);
+    await expect(bitacora(page)).toBeVisible();
+    const nota = page.getByLabel('Nota interna', { exact: true });
+    await nota.fill('A medio escribir.');
+    m.fallar.set(id, (r) => r.fulfill(jsonSoporte({ error: 'x' }, 500)));
+    await page.getByTestId('adjuntar-ticket').setInputFiles({ name: 'evidencia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await toast(page, 'Agregaste el archivo.');
+    const aviso = page.getByRole('alert').filter({ hasText: 'Se guardó, pero no pudimos actualizar el ticket.' });
+    await expect(aviso).toBeInViewport();
+    await expect(nota).toHaveValue('A medio escribir.');
+
+    // Otra acción con la recarga aún caída: guarda, y la siguiente no choca con la propia.
+    await page.getByRole('button', { name: 'Cambiar estado' }).click();
+    const estado = page.getByRole('dialog', { name: 'Cambiar estado' });
+    await estado.getByLabel('¿Qué estamos esperando?').selectOption({ label: 'Una entrega de Tecnología' });
+    await estado.getByRole('button', { name: 'Cambiar estado' }).click();
+    await expect(estado).toHaveCount(0);
+    await expect(nota).toHaveValue('A medio escribir.');
+
+    m.fallar.clear();
+    await aviso.getByRole('button', { name: 'Actualizar' }).click();
+    await expect(aviso).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Descargar evidencia.pdf' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retomar' })).toBeVisible();
+    await expect(nota).toHaveValue('A medio escribir.');
+    await page.getByRole('button', { name: 'Retomar' }).click();
+    await toast(page, 'Retomaste el ticket 100045.');
+    expect(m.pedidos.filter((p) => p.ruta.endsWith('/estado')).map((p) => p.cuerpo.version)).toEqual([3, 4]);
+  });
+
+  test('si otra persona ya lo resolvió, pedir la vista del correo lo dice y conserva lo escrito', async ({ page }) => {
+    const m = await mockSoporte(page);
+    await loginAs(page, agente());
+    await page.goto(`${FICHA}/100045`);
+    await expect(bitacora(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Escribir al cliente' }).click();
+    const modal = page.getByRole('dialog', { name: 'Escribirle a Laura Peña Ficticia' });
+    await modal.getByRole('textbox', { name: 'El avance' }).fill('Un avance que costó escribir.');
+    m.cambioAjeno(100045, { estado: 'resuelto' }, { tipo: 'resuelto', texto: 'Ya quedó.' });
+    m.fallar.set('/respuestas/vista', (r) => r.fulfill(jsonSoporte({ error: 'x', codigo: 'ticket_resuelto' }, 409)));
+    await modal.getByRole('button', { name: 'Ver el correo' }).click();
+    await expect(modal.getByText('Julián Ejemplo cambió este ticket mientras lo tenías abierto.')).toBeInViewport();
+    await expect(modal.getByText(/^Ahora está resuelto: reábrelo/)).toBeVisible();
+    await expect(page.getByText(/Inténtalo de nuevo/)).toHaveCount(0);
+    await expect(modal.getByRole('textbox', { name: 'El avance' })).toHaveValue('Un avance que costó escribir.');
+    await expect(modal.getByRole('button', { name: 'Enviar avance a Laura' })).toBeDisabled();
+  });
+
+  test('un número más grande que cualquier ticket dice que no existe, sin pedirlo ni ofrecer reintento', async ({ page }) => {
+    const m = await mockSoporte(page);
+    await loginAs(page, agente());
+    await page.goto(`${FICHA}/2147483648`);
+    await expect(page.getByText(/^No encontramos este ticket/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
+    expect(m.pedidos.some((p) => p.ruta.startsWith('/numero/'))).toBe(false);
+  });
 });
 
 test.describe('Soporte — permisos', () => {
@@ -468,6 +578,19 @@ test.describe('Soporte — permisos', () => {
     await page.getByRole('dialog').getByRole('button', { name: /Agregar más datos/ }).click();
     await expect(page.getByRole('dialog').getByLabel(/^Módulo/)).toBeVisible();
     await expect(page.getByRole('dialog').getByLabel(/^Responsable/)).toHaveCount(0);
+
+    // Puede adjuntar aunque no pueda escribir notas.
+    await page.goto(`${FICHA}/100045`);
+    await expect(page.getByRole('button', { name: 'Adjuntar', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Nota interna', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Guardar nota interna' })).toHaveCount(0);
+    await page.getByTestId('adjuntar-ticket').setInputFiles({ name: 'evidencia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await toast(page, 'Agregaste el archivo. Solo lo ve el equipo.');
+    await expect(page.getByRole('list', { name: 'Archivos que agregó el equipo' }).getByRole('button', { name: 'Descargar evidencia.pdf' })).toBeVisible();
+    // En un ticket resuelto ya no se agregan archivos.
+    await page.goto(`${FICHA}/100040`);
+    await expect(bitacora(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adjuntar', exact: true })).toHaveCount(0);
   });
 
   test('sin la función no hay entrada en el menú y la dirección directa no entra', async ({ page }) => {

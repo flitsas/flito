@@ -1101,7 +1101,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_tickets",
     "etiqueta": "Soporte",
     "resumen": "Atienda en un solo lugar los tickets de soporte de todos los sistemas, desde que llegan hasta que se resuelven.",
-    "version": "1.0",
+    "version": "1.1",
     "fecha": "2026-12-30",
     "palabrasClave": [
       "soporte",
@@ -1164,6 +1164,11 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
         "texto": "En la página del ticket, baje a Bitácora. Escriba la nota y pulse Guardar nota interna. La nota interna solo la lee el equipo. Lo que usted escribe en Escribir al cliente sí le llega a la persona que reportó. Son dos lugares distintos y una nota nunca se copia al mensaje."
       },
       {
+        "ancla": "agregar-un-archivo",
+        "titulo": "Agregar un archivo",
+        "texto": "En Bitácora, pulse Adjuntar. Elija un PDF, JPG o PNG de hasta 10 MB. Cada ticket admite 5 archivos. El archivo solo lo ve el equipo: no le llega al cliente."
+      },
+      {
         "ancla": "escribir-al-cliente",
         "titulo": "Escribir al cliente",
         "texto": "En Quién lo reportó, pulse Escribir al cliente. Elija Contarle un avance o Darle la solución. Escriba el mensaje. Trate a la persona de usted y no incluya datos internos. Pulse Ver el correo para leerlo como le va a llegar. Envíe el mensaje. Darle la solución también deja el ticket en Resuelto. Un mensaje enviado al cliente no se puede deshacer ni borrar. Léalo antes de enviarlo."
@@ -1176,7 +1181,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "estados",
         "titulo": "Estados",
-        "texto": "Cargando: verá filas grises mientras llegan los tickets. Error: «No pudimos cargar los tickets.» Pulse Reintentar. Vacío: «Todavía no hay tickets.» Llegan solos desde los sistemas conectados. Sin resultados: «Ningún ticket coincide con lo que buscas.» Pulse Quitar filtros. Lleno: los tickets en bloques, primero los que nadie ha tomado. El ticket cambió: si otra persona lo cambió mientras usted lo tenía abierto, FLITO le muestra los datos nuevos y conserva lo que escribió. El correo no salió: la página del ticket lo dice junto a los datos de la persona, con el motivo."
+        "texto": "Cargando: verá filas grises mientras llegan los tickets. Error: «No pudimos cargar los tickets.» Pulse Reintentar. Vacío: «Todavía no hay tickets.» Llegan solos desde los sistemas conectados. Sin resultados: «Ningún ticket coincide con lo que buscas.» Pulse Quitar filtros. Lleno: los tickets en bloques, primero los que nadie ha tomado. El ticket cambió: si otra persona lo cambió mientras usted lo tenía abierto, FLITO le muestra los datos nuevos y conserva lo que escribió. El correo no salió: la página del ticket lo dice junto a los datos de la persona, con el motivo. En la Bitácora, cada mensaje al cliente dice qué pasó con su correo: Lo recibió el cliente: el correo salió. Está por salir: el correo está en espera de envío. No le ha llegado al cliente: hubo un problema con el envío. No salió por correo: el mensaje quedó escrito en el ticket, pero no se envió."
       },
       {
         "ancla": "que-no-hace",
