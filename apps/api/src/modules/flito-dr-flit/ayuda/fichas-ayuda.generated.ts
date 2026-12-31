@@ -1097,6 +1097,95 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     ]
   },
   {
+    "clave": "flito_tickets",
+    "permiso": "flito_tickets",
+    "etiqueta": "Soporte",
+    "resumen": "Atienda en un solo lugar los tickets de soporte de todos los sistemas, desde que llegan hasta que se resuelven.",
+    "version": "1.0",
+    "fecha": "2026-12-30",
+    "palabrasClave": [
+      "soporte",
+      "ticket",
+      "caso",
+      "tomar ticket",
+      "asignar responsable",
+      "nota interna",
+      "escribir al cliente",
+      "reabrir"
+    ],
+    "consultas": [
+      "cómo tomo un ticket",
+      "cómo asigno un ticket a otra persona",
+      "cómo creo un ticket",
+      "cómo le escribo al cliente",
+      "quién puede leer una nota interna",
+      "cómo resuelvo o reabro un ticket",
+      "por qué no le llegó el correo al cliente"
+    ],
+    "secciones": [
+      {
+        "ancla": "que-es",
+        "titulo": "Qué es",
+        "texto": "La bandeja de Soporte reúne los tickets que llegan desde los sistemas conectados y los que crea el equipo. Cada ticket tiene su propia página, con lo que reportó la persona, sus datos y todo lo que ha pasado con él."
+      },
+      {
+        "ancla": "para-quien",
+        "titulo": "Para quién",
+        "texto": "Administrador y quien tenga acceso a Soporte. Quien no tenga el permiso no verá la entrada en el menú. Según su permiso, usted puede solo ver, o también crear, atender y resolver tickets. Los botones que no le corresponden no aparecen."
+      },
+      {
+        "ancla": "como-se-entra",
+        "titulo": "Cómo se entra",
+        "texto": "En la barra de navegación, pulse Operaciones y el ítem Soporte. En tableta o teléfono use el menú lateral. Con Ctrl + K (Command + K en Mac) puede escribir «soporte» o «ticket». Los avisos de la campana sobre un ticket también lo llevan a su página."
+      },
+      {
+        "ancla": "pasos",
+        "titulo": "Pasos",
+        "texto": ""
+      },
+      {
+        "ancla": "encontrar-un-ticket",
+        "titulo": "Encontrar un ticket",
+        "texto": "Mire primero el bloque Nadie los ha tomado: dice cuánto lleva esperando el más antiguo. Toque Nuevo, En gestión, En espera o Resuelto para ver solo ese estado. Tóquelo otra vez para quitar el filtro. Elija Todos, Sin asignar o Míos. Busque por número, título, persona o placa, o abra Filtros para elegir sistema, área o prioridad. Los tickets resueltos no salen en la lista general. Toque Resuelto para ver los de los últimos 30 días."
+      },
+      {
+        "ancla": "tomar-o-asignar",
+        "titulo": "Tomar o asignar",
+        "texto": "Pulse Tomar en la fila, o Tomar ticket en su página. El ticket queda a su nombre y pasa a En gestión. Para dárselo a otra persona pulse Asignar (o Reasignar si ya tiene responsable). Busque a la persona por nombre o área y elíjala. Si no tiene cuenta en FLITO, recibe un correo con un enlace propio. Si quiere, escriba un mensaje para esa persona. Queda como nota interna. Pulse el botón Asignar a con el nombre de la persona."
+      },
+      {
+        "ancla": "crear-un-ticket",
+        "titulo": "Crear un ticket",
+        "texto": "Pulse Crear ticket. Elija el Sistema y escriba el Título y el Detalle. Escriba el nombre y el correo de quien reporta, o marque Lo reporto yo. En Agregar más datos puede indicar módulo, tipo, prioridad, área, responsable, trámite y archivos (PDF, JPG o PNG, hasta 5 de 10 MB). Pulse Crear ticket. FLITO le muestra el número."
+      },
+      {
+        "ancla": "dejar-una-nota-interna",
+        "titulo": "Dejar una nota interna",
+        "texto": "En la página del ticket, baje a Bitácora. Escriba la nota y pulse Guardar nota interna. La nota interna solo la lee el equipo. Lo que usted escribe en Escribir al cliente sí le llega a la persona que reportó. Son dos lugares distintos y una nota nunca se copia al mensaje."
+      },
+      {
+        "ancla": "escribir-al-cliente",
+        "titulo": "Escribir al cliente",
+        "texto": "En Quién lo reportó, pulse Escribir al cliente. Elija Contarle un avance o Darle la solución. Escriba el mensaje. Trate a la persona de usted y no incluya datos internos. Pulse Ver el correo para leerlo como le va a llegar. Envíe el mensaje. Darle la solución también deja el ticket en Resuelto. Un mensaje enviado al cliente no se puede deshacer ni borrar. Léalo antes de enviarlo."
+      },
+      {
+        "ancla": "poner-en-espera-corregir-datos-y-reabrir",
+        "titulo": "Poner en espera, corregir datos y reabrir",
+        "texto": "Pulse Cambiar estado, elija En espera e indique qué están esperando. Para seguir, pulse Retomar. En Datos, pulse Editar para corregir área, tipo, prioridad, módulo, cliente o trámite. Lo que escribió la persona no se edita. Si un ticket resuelto necesita más trabajo, pulse Reabrir y escriba el motivo. Al cliente no le llega ningún correo por eso."
+      },
+      {
+        "ancla": "estados",
+        "titulo": "Estados",
+        "texto": "Cargando: verá filas grises mientras llegan los tickets. Error: «No pudimos cargar los tickets.» Pulse Reintentar. Vacío: «Todavía no hay tickets.» Llegan solos desde los sistemas conectados. Sin resultados: «Ningún ticket coincide con lo que buscas.» Pulse Quitar filtros. Lleno: los tickets en bloques, primero los que nadie ha tomado. El ticket cambió: si otra persona lo cambió mientras usted lo tenía abierto, FLITO le muestra los datos nuevos y conserva lo que escribió. El correo no salió: la página del ticket lo dice junto a los datos de la persona, con el motivo."
+      },
+      {
+        "ancla": "que-no-hace",
+        "titulo": "Qué no hace",
+        "texto": "No recibe respuestas del cliente a esos correos. No borra tickets ni notas. Una nota equivocada se corrige con otra. No analiza los archivos que llegan de afuera. Ábralos solo si los esperaba. No cambia el sistema de un ticket ya creado."
+      }
+    ]
+  },
+  {
     "clave": "transito_organismos",
     "permiso": "transito_organismos",
     "etiqueta": "Organismos de tránsito",

@@ -76,17 +76,18 @@ export function textoAviso(a: AvisoUsuarioDto): TextoAviso {
         titulo: `${cia}${n ? `${docs(n)} ${tiene(n)}` : 'Hay documentos con'} alerta por días en FLIT`,
         cuerpo: 'Programe su entrega en «En FLIT».',
       };
-    // Épica #15202: tickets de soporte. Los textos definitivos llegan con sus pantallas (PR 4).
-    case 'ticket_asignado': return { titulo: `Le asignaron ${elTicket(a)}`, cuerpo: 'Ábralo para ver qué pasó.' };
-    case 'ticket_cambio': return { titulo: `Hay novedades en ${elTicket(a)}`, cuerpo: 'Ábralo para ver qué cambió.' };
-    case 'ticket_respuesta': return { titulo: `Respondieron en ${elTicket(a)}`, cuerpo: 'Ábralo para leer la respuesta.' };
-    case 'ticket_vencido': return { titulo: `Venció ${elTicket(a)}`, cuerpo: 'Ábralo para atenderlo.' };
+    // Épica #15202: tickets de soporte (UX §5). Hablan de tú, como todo Soporte. El aviso solo trae el número: por eso no
+    // dice el nombre de quien respondió.
+    case 'ticket_asignado': return { titulo: `Te asignaron ${elTicket(a)}`, cuerpo: 'Ábrelo para ver qué pasó.' };
+    case 'ticket_cambio': return { titulo: `Hay novedades en ${elTicket(a)}`, cuerpo: 'Ábrelo para ver qué cambió.' };
+    case 'ticket_respuesta': return { titulo: `Respondieron en ${elTicket(a)}`, cuerpo: 'Ábrelo para leer la respuesta.' };
+    case 'ticket_vencido': return { titulo: `Venció ${elTicket(a)}`, cuerpo: 'Ábrelo para atenderlo.' };
     case 'tickets_nuevos':
       return n === 1
-        ? { titulo: 'Llegó 1 ticket nuevo', cuerpo: 'Revíselo en Soporte.' }
-        : { titulo: n ? `Llegaron ${n} tickets nuevos` : 'Llegaron tickets nuevos', cuerpo: 'Revíselos en Soporte.' };
+        ? { titulo: 'Llegó 1 ticket nuevo', cuerpo: 'Revísalo en Soporte.' }
+        : { titulo: n ? `Llegaron ${n} tickets nuevos` : 'Llegaron tickets nuevos', cuerpo: 'Revísalos en Soporte.' };
     case 'incidente_detectado':
-      return { titulo: n ? `FLITO agrupó ${n} tickets en un incidente` : 'FLITO agrupó varios tickets en un incidente', cuerpo: 'Revíselo en Soporte.' };
+      return { titulo: n ? `FLITO agrupó ${n} tickets en un incidente` : 'FLITO agrupó varios tickets en un incidente', cuerpo: 'Revísalo en Soporte.' };
     case 'solicitud_retirada': {
       const concepto = a.concepto === 'impuesto' ? 'impuesto' : 'SOAT';
       return {

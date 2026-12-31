@@ -117,6 +117,7 @@ export default function CampanaAvisos({ abierto, onAlternar, onCerrar }: {
   const verRuta = hasFuncion('logistica.ruta.ver');
   const esMensajero = verRuta && !['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar'].some((f) => hasFuncion(f));
   const esCoordinador = !esMensajero && tipoEnlace === 'proveedor';
+  const soloSoporte = hasFuncion('tickets.consola.ver') && !verRuta && !['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar'].some((f) => hasFuncion(f));
 
   /** El anuncio para el lector de pantalla solo sale cuando el número SUBE, nunca en la primera carga. */
   const fijarConteo = useCallback((n: number, anunciar = true) => {
@@ -233,7 +234,9 @@ export default function CampanaAvisos({ abierto, onAlternar, onCerrar }: {
   const total = Math.max(noVistos ?? 0, sinVer.length);
   const mas = total - visibles.length;
   const etiqueta = noVistos == null ? 'Avisos' : noVistos === 0 ? 'Avisos, ninguno sin ver' : `Avisos, ${noVistos} sin ver`;
-  const vacioDetalle = esMensajero
+  const vacioDetalle = soloSoporte
+    ? 'Aquí te avisamos cuando llegue un ticket, te asignen uno o cambie uno tuyo.'
+    : esMensajero
     ? 'Aquí le avisamos cuando le asignen una parada o una entrega.'
     : esCoordinador
       ? 'Aquí le avisamos lo de su proveedor: OT cerradas, novedades de la ruta y llegadas a FLIT.'
@@ -306,7 +309,7 @@ export default function CampanaAvisos({ abierto, onAlternar, onCerrar }: {
 
       {bitacora && (
         <Suspense fallback={null}>
-          <BitacoraAvisos esMensajero={esMensajero} restoreFocusRef={botonRef} onCerrar={() => setBitacora(false)} onIr={ir}
+          <BitacoraAvisos esMensajero={esMensajero} soloSoporte={soloSoporte} restoreFocusRef={botonRef} onCerrar={() => setBitacora(false)} onIr={ir}
             onVisto={(a) => enviarVistos([a.id])} />
         </Suspense>
       )}

@@ -35,6 +35,7 @@ export type ClaveAyuda =
   | 'flito_bitacora'
   | 'flito_logistica'
   | 'flito_logistica_ruta'
+  | 'flito_tickets'
   | 'flito_comparendos'
   | 'clients'
   | 'flito_bolsas'
@@ -119,6 +120,8 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   // ataría la ayuda de una pantalla al permiso de OTRA (ADR-0008 §4).
   { clave: 'soat', grupo: 'gestion', etiqueta: 'SOAT', to: '/flito/soat', permiso: 'flito_soat' },
   { clave: 'flito_impuestos', grupo: 'gestion', etiqueta: 'Impuestos', to: '/flito/impuestos', permiso: 'flito_impuestos' },
+  // Épica #15202 (ADR-0069): la bandeja y la ficha del ticket son una sola ficha de ayuda.
+  { clave: 'flito_tickets', grupo: 'gestion', etiqueta: 'Soporte', to: '/flito/soporte', permiso: 'flito_tickets' },
   // HU #13775 — grupo Tránsito, entre Gestión y Finanzas (docs/ux/flito-ayuda-transito.md).
   { clave: 'transito_organismos', grupo: 'transito', etiqueta: 'Organismos de tránsito', to: '/transito/organismos', permiso: 'transito_organismos' },
   { clave: 'finanzas_reporte_costos', grupo: 'finanzas', etiqueta: 'Reporte de costos', to: '/finanzas/reporte-costos', permiso: 'finanzas_reporte_costos' },

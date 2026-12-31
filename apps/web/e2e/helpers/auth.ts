@@ -370,6 +370,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     ...SENSIBLES_13423,
     // HU #12872: lo que la web pregunta ahora por función donde antes miraba `role === 'admin'`.
     ...ADMIN_12872,
+    // Épica #15202: la consola de Soporte (sembradas a `admin`). Aquí, las de las pantallas que existen.
+    'tickets.consola.ver', 'tickets.consola.crear', 'tickets.gestion.operar', 'tickets.gestion.resolver',
   ],
   // HU #13421 (0226): lo que la migración siembra a los roles PESV; el conductor no recibe ninguna.
   lider_pesv: [

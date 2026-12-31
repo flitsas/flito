@@ -22,6 +22,8 @@ const FlitoRuta = lazy(() => import('./pages/FlitoRuta'));
 const FlitoBolsas = lazy(() => import('./pages/FlitoBolsas'));
 const FlitoTarifas = lazy(() => import('./pages/FlitoTarifas'));
 const FlitoEnvios = lazy(() => import('./pages/FlitoEnvios'));
+const FlitoSoporte = lazy(() => import('./pages/FlitoSoporte'));
+const FlitoSoporteTicket = lazy(() => import('./pages/FlitoSoporteTicket'));
 const FlitoEnviosConfig = lazy(() => import('./pages/FlitoEnviosConfig'));
 // Épica #14911 (ADR-0061): ficha «Cliente 360» de Operaciones (selector + ficha; en la URL solo el id del cliente).
 const FlitoClientes360 = lazy(() => import('./pages/FlitoClientes360'));
@@ -295,6 +297,9 @@ function AppRoutes() {
         <Route path="/flito/comprobantes/outlook" element={<ProtectedRoute page="flito_comprobantes_outlook"><Lazy><FlitoComprobantesOutlook /></Lazy></ProtectedRoute>} />
         {/* Épica #15149 (ADR-0067): catálogo de Drives de secretarías (Google / OneDrive). Sin OAuth: carpeta + Probar acceso. */}
         <Route path="/flito/drives-secretarias" element={<ProtectedRoute page="flito_drives_secretarias"><Lazy><FlitoDrivesSecretarias /></Lazy></ProtectedRoute>} />
+        {/* Épica #15202 (ADR-0069): Soporte. La dirección del ticket lleva su número (lo que citan los correos y la campana), nunca datos de la persona. */}
+        <Route path="/flito/soporte" element={<ProtectedRoute page="flito_tickets"><FuncionGate funcion="tickets.consola.ver" page="flito_tickets"><Lazy><FlitoSoporte /></Lazy></FuncionGate></ProtectedRoute>} />
+        <Route path="/flito/soporte/tickets/:numero" element={<ProtectedRoute page="flito_tickets"><FuncionGate funcion="tickets.consola.ver" page="flito_tickets"><Lazy><FlitoSoporteTicket /></Lazy></FuncionGate></ProtectedRoute>} />
         <Route path="/flito/derechos" element={<ProtectedRoute page="flito_derechos"><Lazy><FlitoDerechos /></Lazy></ProtectedRoute>} />
         <Route path="/flito/revisiones" element={<ProtectedRoute page="flito_revisiones"><Lazy><FlitoRevisiones /></Lazy></ProtectedRoute>} />
         <Route path="/flito/bitacora" element={<ProtectedRoute page="flito_bitacora"><Lazy><FlitoBitacora /></Lazy></ProtectedRoute>} />

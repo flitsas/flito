@@ -116,6 +116,8 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   // sea el nombre de su rol: lo decide el cuadro de permisos (Épica #13411).
   { page: 'flito_soat',     to: '/flito/soat',                   section: 'operaciones',       funcion: ['soat.cola.ver', 'soat.solicitud.crear'], keywords: 'flito soat cola adquisicion factura poliza gestor proveedor pagado operaciones contingencia cliente solicitud' },
   { page: 'flito_impuestos', to: '/flito/impuestos',            section: 'operaciones',       funcion: 'impuestos.cola.ver', keywords: 'flito impuesto organismo recibo factura venta gestion pagado conciliacion operaciones contingencia' },
+  // Soporte (Épica #15202, ADR-0069): los tickets de todos los sistemas. La página sola no basta: pide ver la consola.
+  { page: 'flito_tickets', to: '/flito/soporte',                 section: 'operaciones',       funcion: 'tickets.consola.ver', keywords: 'soporte ticket tickets ayuda caso reporte incidencia falla error cliente responsable asignar' },
   { page: 'finanzas_reporte_costos', to: '/finanzas/reporte-costos', section: 'financiera',  keywords: 'finanzas contabilidad facturacion cobros costos reporte soat impuesto gmf derecho tramite logistica digital total' },
   // Gastos diarios (HU #12624): cuánto salió de caja por día y por categoría, contado el día del
   // pago. Va justo tras el reporte porque es su lectura de caja, no su consolidado.

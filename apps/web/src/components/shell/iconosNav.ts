@@ -49,6 +49,7 @@ const META_RUTA: Record<string, MetaRuta> = {
   '/flito/logistica': { icono: 'ruta' },
   '/flito/ruta': { icono: 'marcador' },
   '/flito/soat': { icono: 'vencido' },
+  '/flito/soporte': { icono: 'log-mensajes', descripcion: 'Tickets de todos los sistemas' },
   '/flito/impuestos': { icono: 'pesos' },
   // Kyverum · Tránsito (Organismos STT vive en Administración; su URL no cambia)
   '/transito': { icono: 'radicacion', descripcion: 'Bandeja de tránsito' },

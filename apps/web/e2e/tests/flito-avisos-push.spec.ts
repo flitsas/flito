@@ -170,7 +170,7 @@ test.describe('Épica #15021 · campana de avisos', () => {
     expect(busquedas.filter((q) => q !== '')).toEqual([`?antes=${CURSOR}`]);
   });
 
-  test('la compañía y quien no tiene funciones de logística no ven la campana ni sondean el conteo', async ({ page }) => {
+  test('la compañía y quien no tiene funciones de logística ni de soporte no ven la campana ni sondean el conteo', async ({ page }) => {
     const conteos: string[] = [];
     page.on('request', (r) => { if (r.url().includes('/api/flito/avisos/conteo')) conteos.push(r.url()); });
     const compania: UsuarioFixture = { ...OPERACIONES_USER, id: 41, name: 'Compañía Demo', tipoEnlace: 'compania' };
@@ -179,7 +179,7 @@ test.describe('Épica #15021 · campana de avisos', () => {
     await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
     await expect(campana(page)).toHaveCount(0);
 
-    await loginAs(page, OPERACIONES_USER, { funciones: funcionesDe(OPERACIONES_USER) });
+    await loginAs(page, OPERACIONES_USER, { funciones: funcionesDe(OPERACIONES_USER).filter((f) => !f.startsWith('tickets.')) });
     await page.goto('/flito/logistica');
     await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
     await expect(campana(page)).toHaveCount(0);

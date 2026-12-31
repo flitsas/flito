@@ -28,9 +28,9 @@ interface FlitTopbarProps {
 type MenuId = 'usuario' | 'avisos' | null;
 
 // Épica #15021, bloque 5 (§9.2 del delta): la campana va perezosa y solo se monta para quien puede recibir avisos de
-// logística (spec §9.1; la compañía no). Así no toca el entry de /login ni engorda la barra de quien no la ve.
+// logística (spec §9.1; la compañía no) o de tickets de soporte (Épica #15202). Así no toca el entry de /login ni engorda la barra de quien no la ve.
 const CampanaAvisos = lazy(() => import('./CampanaAvisos'));
-const FUNCIONES_CAMPANA = ['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar', 'logistica.ruta.ver'];
+const FUNCIONES_CAMPANA = ['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar', 'logistica.ruta.ver', 'tickets.consola.ver'];
 
 function iniciales(nombre: string | undefined): string {
   const partes = (nombre ?? '').trim().split(/\s+/).filter(Boolean);
