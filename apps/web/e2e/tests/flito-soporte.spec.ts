@@ -504,6 +504,14 @@ test.describe('Soporte — ficha del ticket', () => {
     await estado.getByRole('button', { name: 'Cambiar estado' }).click();
     await expect(estado).toHaveCount(0);
     await expect(nota).toHaveValue('A medio escribir.');
+    // Sin haber podido leer el ticket, la segunda acción lleva la versión que devolvió la primera: con la vieja sería un 409.
+    await page.getByRole('button', { name: 'Editar' }).click();
+    const editar = page.getByRole('dialog', { name: 'Editar datos' });
+    await editar.getByLabel('Prioridad').selectOption({ label: 'Alta' });
+    await editar.getByRole('button', { name: 'Guardar' }).click();
+    await expect(editar).toHaveCount(0);
+    expect(m.pedidos.filter((p) => p.ruta.endsWith('/clasificacion')).map((p) => p.cuerpo)).toEqual([{ version: 4, prioridad: 'alta' }]);
+    await expect(nota).toHaveValue('A medio escribir.');
 
     m.fallar.clear();
     await aviso.getByRole('button', { name: 'Actualizar' }).click();
@@ -513,7 +521,7 @@ test.describe('Soporte — ficha del ticket', () => {
     await expect(nota).toHaveValue('A medio escribir.');
     await page.getByRole('button', { name: 'Retomar' }).click();
     await toast(page, 'Retomaste el ticket 100045.');
-    expect(m.pedidos.filter((p) => p.ruta.endsWith('/estado')).map((p) => p.cuerpo.version)).toEqual([3, 4]);
+    expect(m.pedidos.filter((p) => p.ruta.endsWith('/estado')).map((p) => p.cuerpo.version)).toEqual([3, 5]);
   });
 
   test('si otra persona ya lo resolvió, pedir la vista del correo lo dice y conserva lo escrito', async ({ page }) => {
