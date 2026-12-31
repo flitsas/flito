@@ -47,8 +47,10 @@ function porDia(avisos: AvisoUsuarioDto[], ahora: Date): Array<{ clave: string; 
   return grupos;
 }
 
-export default function BitacoraAvisos({ esMensajero, restoreFocusRef, onCerrar, onIr, onVisto }: {
+export default function BitacoraAvisos({ esMensajero, soloSoporte, restoreFocusRef, onCerrar, onIr, onVisto }: {
   esMensajero: boolean;
+  /** Solo recibe avisos de tickets (Épica #15202). */
+  soloSoporte: boolean;
   restoreFocusRef: RefObject<HTMLElement | null>;
   onCerrar: () => void;
   onIr: (a: AvisoUsuarioDto) => void;
@@ -105,7 +107,7 @@ export default function BitacoraAvisos({ esMensajero, restoreFocusRef, onCerrar,
       )}
       {fase === 'listo' && avisos.length === 0 && (
         <Vacio icono="campana" texto="No tiene avisos de los últimos 90 días."
-          detalle={esMensajero
+          detalle={soloSoporte ? 'Aquí quedan los avisos de tus tickets, vistos o no.' : esMensajero
             ? 'Aquí quedan los avisos de las paradas y entregas que le asignen.'
             : 'Aquí quedan los avisos de sus recogidas, llegadas a FLIT y entregas, vistos o no.'} />
       )}

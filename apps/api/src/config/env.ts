@@ -81,6 +81,14 @@ const envSchema = z.object({
   // (si hay registro, manda el registro). Apagado si falta. Transform explícito: z.coerce.boolean vería "false" como true.
   ENVIO_SOPORTES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
   ENVIO_SOPORTES_TICK_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(60_000),
+  // Épica #15202: latido de los tickets de soporte (cola de correos y aviso agrupado de tickets nuevos). Apagado si falta.
+  TICKETS_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  // A qué dominios pueden escribir los correos de tickets, separados por comas. Sin valor, a nadie; `*` solo, a todos (PDN). Los
+  // ambientes comparten servidor SMTP: así una prueba no le escribe a un cliente real.
+  TICKETS_CORREO_DOMINIOS_PRUEBA: z.string().optional().transform((v): '*' | string[] => {
+    const dominios = (v ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+    return dominios.length === 1 && dominios[0] === '*' ? '*' : dominios.filter((d) => d !== '*');
+  }),
   // Épica #15021 (ADR-0062 (f) W1): web push con VAPID. Las tres son OPCIONALES y no se validan aquí a propósito:
   // sin las tres, o con una mal escrita, el push queda APAGADO (clave pública `null`, el log de arranque lo dice) y
   // la campana sigue igual; nunca tumban el arranque. `WEB_PUSH_SUBJECT`: `mailto:` o URL https. Nunca se loguean.

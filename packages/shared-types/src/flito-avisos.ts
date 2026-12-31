@@ -9,8 +9,10 @@
 // personal de 90 días. También solo referencias (`refTipo` + `refId`, organismo, compañía, cantidad): los nombres del
 // organismo y de la compañía se resuelven con JOIN al leer; ninguno lleva datos del titular.
 //
-// `AvisoUsuarioDto` es una UNIÓN discriminada por `tipo` con la MISMA forma en sus dos variantes: cada clave está en
-// las dos (con `null` donde no aplica), así que quien lea `concepto`, `motivo`, `idFlit` o `placa` sin estrechar
+// Épica #15202 (§8.4): avisos de TICKETS de soporte. Solo el número, que se resuelve con JOIN al leer: ni el título ni quién reportó.
+//
+// `AvisoUsuarioDto` es una UNIÓN discriminada por `tipo`. Las claves comunes están en todas las variantes (con `null` donde no
+// aplica; `numero` solo está en la de tickets), así que quien lea `concepto`, `motivo`, `idFlit` o `placa` sin estrechar
 // sigue compilando, y quien estreche por `tipo` obtiene los tipos exactos.
 //
 // API (`/api/flito/avisos`, `authMiddleware`, sin función ni `requireRole`, solo los del usuario del token; las
@@ -47,7 +49,13 @@ export const TIPOS_AVISO_LOGISTICA = [
 ] as const;
 export type TipoAvisoLogistica = (typeof TIPOS_AVISO_LOGISTICA)[number];
 
-export const TIPOS_AVISO_USUARIO = ['solicitud_retirada', ...TIPOS_AVISO_LOGISTICA] as const;
+/** Épica #15202. `ticket_vencido` e `incidente_detectado` se emiten desde el PR 6. Mismo CHECK (0401). */
+export const TIPOS_AVISO_TICKET = [
+  'ticket_asignado', 'ticket_cambio', 'ticket_respuesta', 'ticket_vencido', 'tickets_nuevos', 'incidente_detectado',
+] as const;
+export type TipoAvisoTicket = (typeof TIPOS_AVISO_TICKET)[number];
+
+export const TIPOS_AVISO_USUARIO = ['solicitud_retirada', ...TIPOS_AVISO_LOGISTICA, ...TIPOS_AVISO_TICKET] as const;
 export type TipoAvisoUsuario = (typeof TIPOS_AVISO_USUARIO)[number];
 
 export const CONCEPTOS_AVISO_USUARIO = ['soat', 'impuesto'] as const;
@@ -151,7 +159,25 @@ export interface AvisoLogisticaDto extends AvisoUsuarioComunDto {
   cantidad: number | null;
 }
 
-export type AvisoUsuarioDto = AvisoSolicitudRetiradaDto | AvisoLogisticaDto;
+/** Épica #15202: aviso de tickets. */
+export interface AvisoTicketDto extends AvisoUsuarioComunDto {
+  tipo: TipoAvisoTicket;
+  concepto: null;
+  motivo: null;
+  idFlit: null;
+  placa: null;
+  /** `null` en `tickets_nuevos` cuando son varios. */
+  refTipo: 'ticket' | 'incidente' | null;
+  refId: string | null;
+  /** El número del ticket (JOIN al leer). */
+  numero: number | null;
+  organismoNombre: null;
+  companiaNombre: null;
+  /** Cuántos llegaron, en `tickets_nuevos`. */
+  cantidad: number | null;
+}
+
+export type AvisoUsuarioDto = AvisoSolicitudRetiradaDto | AvisoLogisticaDto | AvisoTicketDto;
 
 export interface AvisosUsuarioRespuesta {
   avisos: AvisoUsuarioDto[];

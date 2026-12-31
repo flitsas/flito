@@ -16,6 +16,8 @@ export interface DestinoAviso { ruta: string; texto: string }
 const docs = (n: number) => (n === 1 ? '1 documento' : `${n} documentos`);
 const tiene = (n: number) => (n === 1 ? 'tiene' : 'tienen');
 
+const elTicket = (a: AvisoUsuarioDto) => ('numero' in a && a.numero ? `el ticket ${a.numero}` : 'un ticket');
+
 /** Texto de la campana y del panel «Avisos» (§11). */
 export function textoAviso(a: AvisoUsuarioDto): TextoAviso {
   const n = a.cantidad;
@@ -74,6 +76,18 @@ export function textoAviso(a: AvisoUsuarioDto): TextoAviso {
         titulo: `${cia}${n ? `${docs(n)} ${tiene(n)}` : 'Hay documentos con'} alerta por días en FLIT`,
         cuerpo: 'Programe su entrega en «En FLIT».',
       };
+    // Épica #15202: tickets de soporte (UX §5). Hablan de tú, como todo Soporte. El aviso solo trae el número: por eso no
+    // dice el nombre de quien respondió.
+    case 'ticket_asignado': return { titulo: `Te asignaron ${elTicket(a)}`, cuerpo: 'Ábrelo para ver qué pasó.' };
+    case 'ticket_cambio': return { titulo: `Hay novedades en ${elTicket(a)}`, cuerpo: 'Ábrelo para ver qué cambió.' };
+    case 'ticket_respuesta': return { titulo: `Respondieron en ${elTicket(a)}`, cuerpo: 'Ábrelo para leer la respuesta.' };
+    case 'ticket_vencido': return { titulo: `Venció ${elTicket(a)}`, cuerpo: 'Ábrelo para atenderlo.' };
+    case 'tickets_nuevos':
+      return n === 1
+        ? { titulo: 'Llegó 1 ticket nuevo', cuerpo: 'Revísalo en Soporte.' }
+        : { titulo: n ? `Llegaron ${n} tickets nuevos` : 'Llegaron tickets nuevos', cuerpo: 'Revísalos en Soporte.' };
+    case 'incidente_detectado':
+      return { titulo: n ? `FLITO agrupó ${n} tickets en un incidente` : 'FLITO agrupó varios tickets en un incidente', cuerpo: 'Revísalo en Soporte.' };
     case 'solicitud_retirada': {
       const concepto = a.concepto === 'impuesto' ? 'impuesto' : 'SOAT';
       return {
@@ -107,6 +121,7 @@ export function destinoAviso(a: AvisoUsuarioDto): DestinoAviso {
       ? { ruta: '/flito/impuestos', texto: 'Cola de impuestos' }
       : { ruta: '/flito/soat', texto: 'Cola de SOAT' };
   }
+  if ('numero' in a) return { ruta: a.numero ? `/flito/soporte/tickets/${a.numero}` : '/flito/soporte', texto: 'Soporte' };
   const ruta: string | undefined = (RUTA_AVISO_LOGISTICA as Readonly<Record<string, string>>)[a.tipo];
   if (!ruta) return { ruta: RUTA_CONSOLA_LOGISTICA, texto: 'Logística' };
   return { ruta, texto: NOMBRE_DESTINO[ruta] ?? 'Logística' };
@@ -124,6 +139,12 @@ const ICONO_AVISO: Record<TipoAvisoUsuario, NombreIcono> = {
   alerta_ot_abierta: 'alerta',
   alerta_en_flit: 'alerta',
   solicitud_retirada: 'devolucion',
+  ticket_asignado: 'campana',
+  ticket_cambio: 'campana',
+  ticket_respuesta: 'campana',
+  ticket_vencido: 'alerta',
+  tickets_nuevos: 'campana',
+  incidente_detectado: 'alerta',
 };
 
 export function iconoAviso(a: AvisoUsuarioDto): NombreIcono {

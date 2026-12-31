@@ -16,6 +16,11 @@ export const REDACT_PATHS: readonly string[] = [
   // Doble factor (Épica #14706, ADR-0059 D9): código, clave Base32, desafío, URI/QR y códigos de respaldo.
   'codigo', 'clave', 'desafio', 'otpauthUri', 'qrDataUrl', 'codigosRespaldo',
   '*.codigo', '*.clave', '*.desafio', '*.otpauthUri', '*.qrDataUrl', '*.codigosRespaldo',
+  // Tickets de soporte (Épica #15202): segunda barrera. `*.x` cubre un solo nivel.
+  'secreto', 'correo', 'detalle', 'mensajePublico', 'notaInterna',
+  '*.secreto', '*.correo', '*.detalle', '*.mensajePublico', '*.notaInterna',
+  // Su enlace para el asignado (§9.4): el token en el cuerpo y en su cabecera, y lo que responde.
+  'token', 'mensaje', '*.mensaje', '["x-ticket-token"]', '*["x-ticket-token"]', '*.headers["x-ticket-token"]',
 ];
 
 // Logger estructurado centralizado (ISO 27001 A.8.15 — registro de eventos).

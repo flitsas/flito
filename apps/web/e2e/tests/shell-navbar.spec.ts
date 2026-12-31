@@ -147,7 +147,7 @@ test.describe('Shell · FlitNavBar (dock de escritorio)', () => {
     await expect(admin.getByRole('link').last()).toHaveAttribute('href', '/transito/organismos');
   });
 
-  test('la barra superior: marca, buscador, tema y usuario; sin Notificaciones ni Productos de FLIT', async ({ page }) => {
+  test('la barra superior: marca, buscador, tema, avisos de soporte y usuario; sin Notificaciones ni Productos de FLIT', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
     await mockApi(page);
     await page.goto('/');
@@ -155,10 +155,12 @@ test.describe('Shell · FlitNavBar (dock de escritorio)', () => {
     await expect(barra.getByRole('link', { name: 'FLITO, ir al inicio' })).toBeVisible();
     await expect(barra.getByRole('button', { name: /^Buscar o ir a sección/ })).toBeVisible();
     await expect(barra.getByRole('button', { name: 'Tema oscuro' })).toBeVisible();
+    // Épica #15202: quien atiende soporte también tiene la campana.
+    await expect(barra.getByRole('button', { name: /^Avisos/ })).toBeVisible();
     await expect(barra.getByRole('button', { name: /^Menú de usuario/ })).toBeVisible();
     await expect(barra.getByRole('button', { name: /Notificaciones/ })).toHaveCount(0);
     await expect(barra.getByRole('button', { name: /Productos de FLIT/ })).toHaveCount(0);
-    await expect(barra.getByRole('button')).toHaveCount(3);
+    await expect(barra.getByRole('button')).toHaveCount(4);
   });
 
   test('aria-controls solo apunta a un panel que existe (axe aria-valid-attr-value)', async ({ page }) => {

@@ -317,6 +317,55 @@ export const drflitCasosLimiter = rateLimit({
 });
 
 /**
+ * Épica #15202 (§6.4): «Pedir soporte», 5 por hora y usuario. Cuenta toda solicitud que llega aquí, también la que se corta antes de la
+ * respuesta: el ticket se crea igual. La ruta valida el cuerpo ANTES, para que uno mal formado no gaste cupo.
+ */
+export const ticketsSolicitudesLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('tickets-solicitudes:'),
+  handler: frenoConRastro('tickets-solicitudes'),
+  message: { error: 'Ya envió varias solicitudes en la última hora. Espere un rato e intente de nuevo.', codigo: 'limite_superado' },
+  store: makeStore('rl:tickets-solicitudes:'),
+});
+
+/**
+ * Épica #15202 (§6.3): autenticaciones fallidas de la API de tickets, 20 por minuto e IP. `autenticarSistema` lo llama SOLO cuando la
+ * credencial no sirve: así una válida nunca se frena por los fallos de otro que salga por la misma IP, ni un pico de creaciones
+ * válidas consume este cupo mientras está en curso (con `skipSuccessfulRequests` sí lo haría: suma al entrar y resta al responder).
+ */
+export const ticketsFallidosLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `tickets-fallidos-${ipKeyGenerator(req.ip ?? '')}`,
+  handler: frenoConRastro('tickets-fallidos'),
+  message: { error: 'Demasiadas solicitudes. Espere un momento e intente de nuevo.', codigo: 'limite_superado' },
+  store: makeStore('rl:tickets-fallidos:'),
+});
+
+/**
+ * Épica #15202 (§6.3): tope por minuto de una operación de la API de tickets, por SISTEMA. Con dos credenciales vigentes no se
+ * duplica. Va después de `autenticarSistema` y antes de leer el cuerpo.
+ */
+export function limitePorSistema(operacion: string, tope: (s: { limitePorMinuto: number }) => number) {
+  const nombre = `tickets-${operacion}`;
+  return rateLimit({
+    windowMs: 60 * 1000,
+    max: (req) => tope(req.sistemaTickets!),
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `${nombre}-${req.sistemaTickets!.sistemaId}`,
+    handler: frenoConRastro(nombre),
+    message: { error: 'Demasiadas solicitudes. Espere un momento e intente de nuevo.', codigo: 'limite_superado' },
+    store: makeStore(`rl:${nombre}:`),
+  });
+}
+
+/**
  * Épica #14596, bloque 5 (D7) — reintento manual del detector de adquirido
  * (`POST /api/flito/sync/detector-adquirido/reintento`). 4 por hora y usuario: cada uno dispara
  * consultas al RUNT bajo demanda. Calcado de {@link drflitCasosLimiter}: cuenta SOLO los 2xx (un 409
@@ -1052,3 +1101,23 @@ export const derechosLoteLimiter = rateLimit({
   message: { error: 'Lanzó «Procesar todo» muchas veces seguidas. Espere unos minutos e intente de nuevo.' },
   store: makeStore('rl:derechos-lote:'),
 });
+
+/**
+ * Épica #15202 (§9.2): el enlace del asignado, por IP y por minuto. Cuentan todo pedido bien formado, sirva o no su token: aquí no hay
+ * sesión y el límite es también el freno a quien prueba tokens. Sin `skipFailedRequests`: cortar la conexión devolvería el cupo.
+ */
+const limiteEnlaceTicket = (que: string, max: number) => rateLimit({
+  windowMs: 60 * 1000,
+  max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica(`tickets-enlace-${que}:`),
+  handler: frenoConRastro(`tickets-enlace-${que}`),
+  message: { error: 'Demasiadas solicitudes. Espere un momento e intente de nuevo.', codigo: 'limite_superado' },
+  store: makeStore(`rl:tickets-enlace-${que}:`),
+});
+export const ticketsEnlaceConsultarLimiter = limiteEnlaceTicket('consultar', 30);
+export const ticketsEnlaceResponderLimiter = limiteEnlaceTicket('responder', 5);
+export const ticketsEnlaceAdjuntarLimiter = limiteEnlaceTicket('adjuntar', 5);
+export const ticketsEnlaceDescargarLimiter = limiteEnlaceTicket('descargar', 20);
+export const ticketsEnlaceRenovarLimiter = limiteEnlaceTicket('renovar', 5);

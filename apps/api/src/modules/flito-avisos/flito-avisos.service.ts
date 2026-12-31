@@ -22,6 +22,8 @@
 //         `pii_access_log` (lo registra la ruta, que es quien responde): `solicitud_retirada` sigue exenta (placa y
 //         radicado, ADR-0049 §8); una página con avisos de logística CON compañía se registra (regla 16 de AGENTS.md:
 //         con un cliente persona natural, `clients.name` es su nombre). Este servicio solo devuelve la página.
+//         Épica #15202: un aviso de tickets lleva el ticket, su número (JOIN al leer) y la cantidad; nada de quien reportó,
+//         así que tampoco se registra.
 // RN-AV6  (Épica #15021) Historial: la bitácora personal de los últimos `DIAS_HISTORIAL_AVISOS` días, vistos y no
 //         vistos, `MAX_AVISOS_HISTORIAL` por página, del más reciente al más antiguo (desempate por id). El cursor es
 //         el id del último aviso de la página anterior; un cursor ajeno o inexistente devuelve una página vacía (no
@@ -37,10 +39,10 @@ import { and, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from '
 import {
   DIAS_HISTORIAL_AVISOS, MAX_AVISOS_HISTORIAL, MAX_AVISOS_USUARIO,
   type AvisoUsuarioDto, type AvisosUsuarioRespuesta, type ConteoAvisosRespuesta, type HistorialAvisosRespuesta,
-  type MotivoDescarte, type RefTipoAviso, type TipoAvisoLogistica, type TipoAvisoUsuario,
+  TIPOS_AVISO_TICKET, type MotivoDescarte, type RefTipoAviso, type TipoAvisoLogistica, type TipoAvisoTicket, type TipoAvisoUsuario,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { clients, flitoAvisosUsuario, flitoTramites, organismosTransitoConfig } from '../../db/schema.js';
+import { clients, flitoAvisosUsuario, flitoTickets, flitoTramites, organismosTransitoConfig } from '../../db/schema.js';
 
 const A = flitoAvisosUsuario;
 
@@ -69,11 +71,12 @@ function consultaAvisos() {
     id: A.id, tipo: A.tipo, concepto: A.concepto, motivo: A.motivo, creadoEn: A.creadoEn, vistoEn: A.vistoEn,
     idFlit: flitoTramites.idFlit, placa: PLACA,
     refTipo: A.refTipo, refId: A.refId, cantidad: A.cantidad,
-    organismoNombre: ORGANISMO_NOMBRE, companiaNombre: clients.name,
+    organismoNombre: ORGANISMO_NOMBRE, companiaNombre: clients.name, numero: flitoTickets.numero,
   }).from(A)
     .leftJoin(flitoTramites, eq(flitoTramites.id, A.tramiteId))
     .leftJoin(organismosTransitoConfig, eq(organismosTransitoConfig.codigo, A.organismoCodigo))
     .leftJoin(clients, eq(clients.id, A.companiaId))
+    .leftJoin(flitoTickets, and(eq(A.refTipo, 'ticket'), eq(flitoTickets.id, A.refId)))
     .$dynamic();
 }
 
@@ -90,6 +93,13 @@ export function avisoADto(f: FilaAviso): AvisoUsuarioDto {
       concepto: f.concepto!, motivo: f.motivo! as MotivoDescarte,
       idFlit: f.idFlit ?? null, placa: f.placa ?? null,
       refTipo: null, refId: null, organismoNombre: null, companiaNombre: null, cantidad: null,
+    };
+  }
+  if ((TIPOS_AVISO_TICKET as readonly string[]).includes(f.tipo)) {
+    return {
+      id: f.id, tipo: f.tipo as TipoAvisoTicket, creadoEn, vistoEn,
+      concepto: null, motivo: null, idFlit: null, placa: null, organismoNombre: null, companiaNombre: null,
+      refTipo: (f.refTipo ?? null) as 'ticket' | 'incidente' | null, refId: f.refId ?? null, numero: f.numero ?? null, cantidad: f.cantidad ?? null,
     };
   }
   return {
