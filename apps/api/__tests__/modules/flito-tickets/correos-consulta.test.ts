@@ -203,6 +203,18 @@ describe('qué pasó con el correo de cada mensaje al cliente', () => {
     expect(cliente).toMatchObject({ estado: 'enviado', codigo: null });
     expect(mensajes.find((m) => m.eventoId === pendiente)).toMatchObject({ estado: 'esperando', codigo: 'envio_apagado' });
   });
+  it('uno anterior que sigue en la cola está por salir, aunque el último ya haya salido', async () => {
+    const { id } = e.ticket();
+    const uno = await avance(id, true);
+    atrasar();
+    const dos = await avance(id, true);
+    Object.assign(mundo.filas(t.flitoTicketCorreos).find((c) => c.eventoId === dos)!, { estado: 'enviado', enviadoEn: new Date() });
+    const fecha = expect.any(String);
+    expect((await leer(id)).mensajes).toEqual([
+      { eventoId: dos, plantilla: 'avance', estado: 'enviado', codigo: null, fecha },
+      { eventoId: uno, plantilla: 'avance', estado: 'esperando', codigo: null, fecha },
+    ]);
+  });
   it('si un mensaje tuviera dos correos, vale el más reciente', async () => {
     const { id } = e.ticket();
     const eventoId = await avance(id, true);
