@@ -607,11 +607,37 @@ describe.skipIf(!URL_BASE)('lo que muestra la ficha', () => {
     await drenar();
     const { correos } = await S.leerTicket({ id: t.id });
     expect(correos).toEqual({
+      mensajes: [],
       cliente: { plantilla: 'creado', estado: 'no_salio', codigo: 'dominio_no_permitido', fecha: expect.any(String) },
       responsable: { plantilla: 'asignado', estado: 'esperando', codigo: 'error_envio', fecha: expect.any(String) },
     });
     correo.configurado = false;
     expect((await ficha(t.id)).responsable).toEqual(['asignado', 'esperando', 'envio_apagado']);
+  }));
+
+  it('cada mensaje al cliente dice qué pasó con su correo, con el `id` que trae la bitácora; el que no lo pidió no está', () => conMundo(async ({ tx, crear, ana, version }) => {
+    const t = await crear();
+    await drenar();
+    const responder = async (mensajePublico: string, avisarCliente?: boolean) =>
+      G.responderTicket(t.id, { version: await version(t), mensajePublico, avisarCliente }, ana);
+    await responder('Uno', true);
+    await tx`UPDATE flito_ticket_correos SET intentos = ${Q.INTENTOS_MAX - 1} WHERE estado = 'pendiente'`;
+    correo.enviar.mockResolvedValueOnce({ ok: false, code: 'error_smtp', error: '550 persona@cliente.co' });
+    await drenar();
+    await envejecer(tx);
+    await responder('Dos', true);
+    await drenar();
+    await envejecer(tx);
+    await responder('Tres');
+    await G.resolverTicket(t.id, { version: await version(t), mensajePublico: 'Cuatro' }, ana);
+
+    const { correos } = await S.leerTicket({ id: t.id });
+    const textos = new Map((await S.leerBitacora(t.id, 0, 200)).eventos.map((x) => [x.id, x.texto]));
+    expect(correos.mensajes.map((m) => [textos.get(m.eventoId), m.plantilla, m.estado, m.codigo])).toEqual([
+      ['Cuatro', 'resuelto', 'esperando', null], ['Dos', 'avance', 'enviado', null], ['Uno', 'avance', 'no_salio', 'error_envio'],
+    ]);
+    expect(correos.cliente).toMatchObject({ plantilla: 'resuelto', estado: 'esperando' });
+    expect(JSON.stringify(correos)).not.toMatch(/@|550/);
   }));
 
   it('la vista previa es el correo que sale después y no deja nada escrito', () => conMundo(async ({ tx, crear, ana }) => {

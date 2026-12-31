@@ -175,6 +175,8 @@ export interface TicketCorreoDto {
   /** Cuándo salió; si no salió, el último intento; si espera, desde cuándo. */
   fecha: string;
 }
+/** El correo de un mensaje al cliente. `eventoId`: el `id` de ese mensaje en la bitácora. */
+export interface TicketCorreoMensajeDto extends TicketCorreoDto { plantilla: 'avance' | 'resuelto'; eventoId: string }
 /** `revocado` es también el que dejó de servir porque la persona cambió de correo: en los dos casos hay que reenviarlo. */
 export interface TicketEnlaceEstadoDto {
   estado: 'sin_enviar' | 'vigente' | 'vencido' | 'revocado';
@@ -184,8 +186,11 @@ export interface TicketEnlaceEstadoDto {
 
 export interface TicketDetalleDto extends TicketFilaDto {
   responsable: (TicketResponsableDto & { acceso: TicketAcceso }) | null;
-  /** El último a quien reportó y el último al responsable actual. NULL si no se le ha escrito. */
-  correos: { cliente: TicketCorreoDto | null; responsable: TicketCorreoDto | null };
+  /**
+   * `cliente` y `responsable`: el último a quien reportó y el último al responsable actual; NULL si no se le ha escrito. `mensajes`: uno por
+   * cada mensaje al cliente que pidió correo, del más reciente al más antiguo. El mensaje que no está ahí no se envió por correo.
+   */
+  correos: { cliente: TicketCorreoDto | null; responsable: TicketCorreoDto | null; mensajes: TicketCorreoMensajeDto[] };
   /** NULL si no hace falta: sin responsable o inactivo, entra con su cuenta, o el ticket está resuelto. */
   enlace: TicketEnlaceEstadoDto | null;
   estadoPublico: TicketEstadoPublico;

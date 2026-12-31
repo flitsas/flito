@@ -5,10 +5,11 @@
 // RN-TCK-69 · La pantalla no promete un correo que no va a llegar: si no hay dirección, no se escribe a ese dominio o falta configurar el
 //   envío, se dice antes de pedirlo y también mientras espera en la cola.
 // RN-TCK-70 · De un correo se muestran su estado, un código propio y la fecha. Nunca la dirección ni lo que respondió el servidor de correo.
+// RN-TCK-72 · Cada mensaje al cliente dice qué pasó con SU correo. El que no pidió correo no aparece: no se puede dar por recibido.
 import { and, desc, eq, or } from 'drizzle-orm';
 import type {
-  TicketAcceso, TicketCorreoCodigo, TicketCorreoDto, TicketCorreoImpedimento, TicketCorreoVistaDto, TicketDetalleDto, TicketEnlaceEstadoDto,
-  TicketEstado, VistaCorreoTicketBody,
+  TicketAcceso, TicketCorreoCodigo, TicketCorreoDto, TicketCorreoImpedimento, TicketCorreoMensajeDto, TicketCorreoVistaDto, TicketDetalleDto,
+  TicketEnlaceEstadoDto, TicketEstado, VistaCorreoTicketBody,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoTicketCorreos } from '../../db/schema.js';
@@ -55,27 +56,36 @@ function codigoPublico(codigo: string | null): TicketCorreoCodigo | null {
 
 export interface DuenosDelCorreo { id: string; reportanteCorreo: string | null; asignableId: string | null; responsableCorreo: string | null }
 
-/** El último a cada uno. La dirección que se compara es la de hoy: es a la que saldría. */
+/** El último a cada uno y el de cada mensaje al cliente. La dirección que se compara es la de hoy: es a la que saldría. */
 export async function correosDelTicket(t: DuenosDelCorreo): Promise<TicketDetalleDto['correos']> {
   const filas = await db.select({
     plantilla: c.plantilla, destinatario: c.destinatario, estado: c.estado, codigo: c.ultimoCodigo, creadoEn: c.creadoEn, tomadoEn: c.tomadoEn,
-    enviadoEn: c.enviadoEn,
+    enviadoEn: c.enviadoEn, eventoId: c.eventoId,
   }).from(c).where(and(eq(c.ticketId, t.id), or(eq(c.destinatario, 'cliente'), t.asignableId ? eq(c.asignableId, t.asignableId) : undefined)))
     .orderBy(desc(c.creadoEn), desc(c.id));
   const cliente = filas.find((f) => f.destinatario === 'cliente');
   const responsable = filas.find((f) => f.destinatario === 'asignado');
-  const espera = [cliente, responsable].some((f) => f?.estado === 'pendiente');
-  const listo = espera && await remitenteListo() !== null;
+  const listo = filas.some((f) => f.estado === 'pendiente') && await remitenteListo() !== null;
 
-  const aDto = (f: typeof cliente, para: string | null): TicketCorreoDto | null => {
-    if (!f) return null;
+  const aDto = (f: (typeof filas)[number], para: string | null): TicketCorreoDto => {
     const { plantilla, estado } = f;
     const codigo = codigoPublico(f.codigo);
     if (estado === 'pendiente') return { plantilla, estado: 'esperando', codigo: impedimento(para, listo) ?? codigo, fecha: f.creadoEn.toISOString() };
     if (estado === 'enviado') return { plantilla, estado, codigo: null, fecha: f.enviadoEn!.toISOString() };
     return { plantilla, estado: 'no_salio', codigo, fecha: (f.tomadoEn ?? f.creadoEn).toISOString() };
   };
-  return { cliente: aDto(cliente, t.reportanteCorreo), responsable: aDto(responsable, t.responsableCorreo) };
+  // La clave de la cola (`<plantilla>:<evento>`) ya deja uno por mensaje; si hubiera más, vale el más reciente, que viene primero.
+  const mensajes = new Map<string, TicketCorreoMensajeDto>();
+  for (const f of filas) {
+    const { plantilla, eventoId } = f;
+    if (f.destinatario !== 'cliente' || (plantilla !== 'avance' && plantilla !== 'resuelto') || !eventoId || mensajes.has(eventoId)) continue;
+    mensajes.set(eventoId, { ...aDto(f, t.reportanteCorreo), plantilla, eventoId });
+  }
+  return {
+    cliente: cliente ? aDto(cliente, t.reportanteCorreo) : null,
+    responsable: responsable ? aDto(responsable, t.responsableCorreo) : null,
+    mensajes: [...mensajes.values()],
+  };
 }
 
 export interface DuenoDelEnlace {

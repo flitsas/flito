@@ -312,7 +312,7 @@ describe('rastro', () => {
     await llamar(todo, 'post', '/buscar', { texto: MARCA });
     expect(h.pii.mock.calls[0]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: null, accion: 'search', motivo: 'Bandeja · 2 filas' });
     await llamar(todo, 'get', `/${ID}`);
-    expect(h.pii.mock.calls[1]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'read' });
+    expect(h.pii.mock.calls[1]![1]).toMatchObject({ resourceTipo: 'flito_ticket', resourceId: 100042, accion: 'read', camposAccedidos: expect.arrayContaining(['reportante_correo', 'responsable']) });
   });
 });
 

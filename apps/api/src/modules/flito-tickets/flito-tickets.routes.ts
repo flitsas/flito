@@ -55,7 +55,7 @@ const auditar = (req: Request, accion: string, t: TicketMutadoDto) =>
 
 const registrarLectura = (req: Request, t: TicketDetalleDto) => logPiiAccess(req, {
   resourceTipo: 'flito_ticket', resourceId: t.numero, accion: 'read', motivo: 'Detalle del ticket',
-  camposAccedidos: ['titulo', 'detalle', 'reportante_nombre', 'reportante_correo', 'reportante_telefono', 'referencias'],
+  camposAccedidos: ['titulo', 'detalle', 'reportante_nombre', 'reportante_correo', 'reportante_telefono', 'referencias', 'responsable'],
 });
 
 // ── Selectores ───────────────────────────────────────────────────────────────────────────────────────────────────────

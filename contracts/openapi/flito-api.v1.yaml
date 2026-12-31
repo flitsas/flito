@@ -80688,7 +80688,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-a379542d73"
+                "$ref": "#/components/schemas/Forma-458b60601d"
         "400":
           description: Petición inválida.
           content:
@@ -90279,7 +90279,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-a379542d73"
+                "$ref": "#/components/schemas/Forma-458b60601d"
         "400":
           description: Petición inválida.
           content:
@@ -176957,6 +176957,380 @@ components:
         - creados
         - aprobados
         - enCursoHoy
+    Forma-458b60601d:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        responsable:
+          anyOf:
+            - allOf:
+                - type: object
+                  properties:
+                    id:
+                      type: string
+                    nombre:
+                      type:
+                        - string
+                        - "null"
+                    activo:
+                      type: boolean
+                  required:
+                    - id
+                    - nombre
+                    - activo
+                - type: object
+                  properties:
+                    acceso:
+                      type: string
+                      enum:
+                        - con_acceso
+                        - sin_acceso
+                        - sin_cuenta
+                  required:
+                    - acceso
+            - type: "null"
+        correos:
+          type: object
+          properties:
+            cliente:
+              type:
+                - object
+                - "null"
+              properties:
+                plantilla:
+                  type: string
+                  enum:
+                    - asignado
+                    - resuelto
+                    - cambio
+                    - creado
+                    - avance
+                    - renovacion
+                estado:
+                  type: string
+                  enum:
+                    - enviado
+                    - esperando
+                    - no_salio
+                codigo:
+                  type:
+                    - string
+                    - "null"
+                  enum:
+                    - error_envio
+                    - sin_correo
+                    - dominio_no_permitido
+                    - envio_apagado
+                    - tope_direccion
+                    - ya_no_aplica
+                    - otro_responsable
+                    - responsable_inactivo
+                    - sin_enlace
+                    - sin_texto
+                    - error_interno
+                    - sin_confirmar
+                    - null
+                fecha:
+                  type: string
+              required:
+                - plantilla
+                - estado
+                - codigo
+                - fecha
+            responsable:
+              type:
+                - object
+                - "null"
+              properties:
+                plantilla:
+                  type: string
+                  enum:
+                    - asignado
+                    - resuelto
+                    - cambio
+                    - creado
+                    - avance
+                    - renovacion
+                estado:
+                  type: string
+                  enum:
+                    - enviado
+                    - esperando
+                    - no_salio
+                codigo:
+                  type:
+                    - string
+                    - "null"
+                  enum:
+                    - error_envio
+                    - sin_correo
+                    - dominio_no_permitido
+                    - envio_apagado
+                    - tope_direccion
+                    - ya_no_aplica
+                    - otro_responsable
+                    - responsable_inactivo
+                    - sin_enlace
+                    - sin_texto
+                    - error_interno
+                    - sin_confirmar
+                    - null
+                fecha:
+                  type: string
+              required:
+                - plantilla
+                - estado
+                - codigo
+                - fecha
+            mensajes:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Forma-fc7c26f9fc"
+          required:
+            - cliente
+            - responsable
+            - mensajes
+        enlace:
+          type:
+            - object
+            - "null"
+          properties:
+            estado:
+              type: string
+              enum:
+                - vigente
+                - vencido
+                - revocado
+                - sin_enviar
+            venceEn:
+              type:
+                - string
+                - "null"
+          required:
+            - estado
+            - venceEn
+        estadoPublico:
+          type: string
+          enum:
+            - resuelto
+            - en_gestion
+            - recibido
+        detalle:
+          type:
+            - string
+            - "null"
+        reportante:
+          type: object
+          properties:
+            nombre:
+              type:
+                - string
+                - "null"
+            correo:
+              type:
+                - string
+                - "null"
+            telefono:
+              type:
+                - string
+                - "null"
+          required:
+            - nombre
+            - correo
+            - telefono
+        origen:
+          type: object
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        canal:
+          type: string
+          enum:
+            - flito
+            - api
+            - consola
+        compania:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        moduloRecibido:
+          type:
+            - string
+            - "null"
+        submoduloRecibido:
+          type:
+            - string
+            - "null"
+        referencias:
+          type: array
+          items:
+            type: object
+            properties:
+              tipo:
+                type: string
+                enum:
+                  - otro
+                  - tramite
+              valor:
+                type: string
+            required:
+              - tipo
+              - valor
+        ciclo:
+          type: number
+        adjuntos:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-51dbde87f8"
+        anonimizado:
+          type: boolean
+        id:
+          type: string
+        numero:
+          type: number
+        titulo:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - en_espera
+            - resuelto
+            - nuevo
+            - en_gestion
+        motivoEspera:
+          type:
+            - string
+            - "null"
+          enum:
+            - otro
+            - cliente
+            - tercero
+            - tecnologia
+            - null
+        prioridad:
+          type: string
+        bloque:
+          type: string
+          enum:
+            - en_curso
+            - en_espera
+            - resuelto
+            - sin_tomar
+        sistema:
+          type: object
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        modulo:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        submodulo:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        tipo:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        area:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        version:
+          type: number
+        creadoEn:
+          type: string
+        actualizadoEn:
+          type: string
+        resueltoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - responsable
+        - correos
+        - enlace
+        - estadoPublico
+        - detalle
+        - reportante
+        - origen
+        - canal
+        - compania
+        - moduloRecibido
+        - submoduloRecibido
+        - referencias
+        - ciclo
+        - adjuntos
+        - anonimizado
+        - id
+        - numero
+        - titulo
+        - estado
+        - motivoEspera
+        - prioridad
+        - bloque
+        - sistema
+        - modulo
+        - submodulo
+        - tipo
+        - area
+        - version
+        - creadoEn
+        - actualizadoEn
+        - resueltoEn
     Forma-45e9dc9384:
       description: Forma que comparten varias operaciones.
       type: object
@@ -183143,375 +183517,6 @@ components:
         - tramitesTotal
         - tramitesEnCurso
         - reversa
-    Forma-a379542d73:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        responsable:
-          anyOf:
-            - allOf:
-                - type: object
-                  properties:
-                    id:
-                      type: string
-                    nombre:
-                      type:
-                        - string
-                        - "null"
-                    activo:
-                      type: boolean
-                  required:
-                    - id
-                    - nombre
-                    - activo
-                - type: object
-                  properties:
-                    acceso:
-                      type: string
-                      enum:
-                        - con_acceso
-                        - sin_acceso
-                        - sin_cuenta
-                  required:
-                    - acceso
-            - type: "null"
-        correos:
-          type: object
-          properties:
-            cliente:
-              type:
-                - object
-                - "null"
-              properties:
-                plantilla:
-                  type: string
-                  enum:
-                    - asignado
-                    - resuelto
-                    - cambio
-                    - creado
-                    - avance
-                    - renovacion
-                estado:
-                  type: string
-                  enum:
-                    - enviado
-                    - esperando
-                    - no_salio
-                codigo:
-                  type:
-                    - string
-                    - "null"
-                  enum:
-                    - error_envio
-                    - sin_correo
-                    - dominio_no_permitido
-                    - envio_apagado
-                    - tope_direccion
-                    - ya_no_aplica
-                    - otro_responsable
-                    - responsable_inactivo
-                    - sin_enlace
-                    - sin_texto
-                    - error_interno
-                    - sin_confirmar
-                    - null
-                fecha:
-                  type: string
-              required:
-                - plantilla
-                - estado
-                - codigo
-                - fecha
-            responsable:
-              type:
-                - object
-                - "null"
-              properties:
-                plantilla:
-                  type: string
-                  enum:
-                    - asignado
-                    - resuelto
-                    - cambio
-                    - creado
-                    - avance
-                    - renovacion
-                estado:
-                  type: string
-                  enum:
-                    - enviado
-                    - esperando
-                    - no_salio
-                codigo:
-                  type:
-                    - string
-                    - "null"
-                  enum:
-                    - error_envio
-                    - sin_correo
-                    - dominio_no_permitido
-                    - envio_apagado
-                    - tope_direccion
-                    - ya_no_aplica
-                    - otro_responsable
-                    - responsable_inactivo
-                    - sin_enlace
-                    - sin_texto
-                    - error_interno
-                    - sin_confirmar
-                    - null
-                fecha:
-                  type: string
-              required:
-                - plantilla
-                - estado
-                - codigo
-                - fecha
-          required:
-            - cliente
-            - responsable
-        enlace:
-          type:
-            - object
-            - "null"
-          properties:
-            estado:
-              type: string
-              enum:
-                - vigente
-                - vencido
-                - revocado
-                - sin_enviar
-            venceEn:
-              type:
-                - string
-                - "null"
-          required:
-            - estado
-            - venceEn
-        estadoPublico:
-          type: string
-          enum:
-            - resuelto
-            - en_gestion
-            - recibido
-        detalle:
-          type:
-            - string
-            - "null"
-        reportante:
-          type: object
-          properties:
-            nombre:
-              type:
-                - string
-                - "null"
-            correo:
-              type:
-                - string
-                - "null"
-            telefono:
-              type:
-                - string
-                - "null"
-          required:
-            - nombre
-            - correo
-            - telefono
-        origen:
-          type: object
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        canal:
-          type: string
-          enum:
-            - flito
-            - api
-            - consola
-        compania:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: number
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        moduloRecibido:
-          type:
-            - string
-            - "null"
-        submoduloRecibido:
-          type:
-            - string
-            - "null"
-        referencias:
-          type: array
-          items:
-            type: object
-            properties:
-              tipo:
-                type: string
-                enum:
-                  - otro
-                  - tramite
-              valor:
-                type: string
-            required:
-              - tipo
-              - valor
-        ciclo:
-          type: number
-        adjuntos:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-51dbde87f8"
-        anonimizado:
-          type: boolean
-        id:
-          type: string
-        numero:
-          type: number
-        titulo:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - en_espera
-            - resuelto
-            - nuevo
-            - en_gestion
-        motivoEspera:
-          type:
-            - string
-            - "null"
-          enum:
-            - otro
-            - cliente
-            - tercero
-            - tecnologia
-            - null
-        prioridad:
-          type: string
-        bloque:
-          type: string
-          enum:
-            - en_curso
-            - en_espera
-            - resuelto
-            - sin_tomar
-        sistema:
-          type: object
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        modulo:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        submodulo:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        tipo:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        area:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            nombre:
-              type: string
-          required:
-            - id
-            - nombre
-        version:
-          type: number
-        creadoEn:
-          type: string
-        actualizadoEn:
-          type: string
-        resueltoEn:
-          type:
-            - string
-            - "null"
-      required:
-        - responsable
-        - correos
-        - enlace
-        - estadoPublico
-        - detalle
-        - reportante
-        - origen
-        - canal
-        - compania
-        - moduloRecibido
-        - submoduloRecibido
-        - referencias
-        - ciclo
-        - adjuntos
-        - anonimizado
-        - id
-        - numero
-        - titulo
-        - estado
-        - motivoEspera
-        - prioridad
-        - bloque
-        - sistema
-        - modulo
-        - submodulo
-        - tipo
-        - area
-        - version
-        - creadoEn
-        - actualizadoEn
-        - resueltoEn
     Forma-a66c2ea435:
       description: Forma que comparten varias operaciones.
       type: object
@@ -189752,6 +189757,49 @@ components:
         - optimisticV
         - createdAt
         - updatedAt
+    Forma-fc7c26f9fc:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        plantilla:
+          type: string
+          enum:
+            - resuelto
+            - avance
+        eventoId:
+          type: string
+        estado:
+          type: string
+          enum:
+            - enviado
+            - esperando
+            - no_salio
+        codigo:
+          type:
+            - string
+            - "null"
+          enum:
+            - error_envio
+            - sin_correo
+            - dominio_no_permitido
+            - envio_apagado
+            - tope_direccion
+            - ya_no_aplica
+            - otro_responsable
+            - responsable_inactivo
+            - sin_enlace
+            - sin_texto
+            - error_interno
+            - sin_confirmar
+            - null
+        fecha:
+          type: string
+      required:
+        - plantilla
+        - eventoId
+        - estado
+        - codigo
+        - fecha
     Forma-fcb55c0d84:
       description: Forma que comparten varias operaciones.
       type: object

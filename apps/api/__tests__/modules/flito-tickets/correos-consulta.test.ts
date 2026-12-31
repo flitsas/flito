@@ -87,13 +87,13 @@ describe('qué pasó con los correos', () => {
 
   it('sin ninguno, NULL; con varios, el último de cada uno, y solo los de ese ticket y del responsable actual', async () => {
     const { id } = e.ticket();
-    expect(await leer(id, e.oscar)).toEqual({ cliente: null, responsable: null });
+    expect(await leer(id, e.oscar)).toEqual({ cliente: null, responsable: null, mensajes: [] });
     e.correo(id, { plantilla: 'avance', estado: 'enviado', creadoEn: hace(20), enviadoEn: hace(19) });
     e.correo(id, { plantilla: 'creado', estado: 'enviado', creadoEn: hace(60), enviadoEn: hace(59) });
     e.correo(e.ticket().id, { plantilla: 'resuelto', estado: 'enviado', creadoEn: hace(1), enviadoEn: hace(1) });
     alAsignado(id, e.oscar, { estado: 'enviado', creadoEn: hace(30), enviadoEn: hace(29) });
     alAsignado(id, e.pia, { estado: 'error', ultimoCodigo: 'error_smtp', creadoEn: hace(5) });
-    expect(await leer(id, e.oscar)).toEqual({
+    expect(await leer(id, e.oscar)).toMatchObject({
       cliente: { plantilla: 'avance', estado: 'enviado', codigo: null, fecha: hace(19).toISOString() },
       responsable: { plantilla: 'asignado', estado: 'enviado', codigo: null, fecha: hace(29).toISOString() },
     });
@@ -143,6 +143,72 @@ describe('qué pasó con los correos', () => {
     const dto = await leer(id, e.oscar);
     expect(dto.responsable!.codigo).toBe('error_envio');
     expect(JSON.stringify(dto)).not.toMatch(/@|550/);
+  });
+});
+
+describe('qué pasó con el correo de cada mensaje al cliente', () => {
+  const leer = async (id: string) => C.correosDelTicket({ id, reportanteCorreo: PARA, asignableId: null, responsableCorreo: null });
+  const version = (id: string) => mundo.filas(t.flitoTickets).find((x) => x.id === id)!.version as number;
+  /** Responde y devuelve el `id` de su evento en la bitácora. */
+  const avance = async (id: string, avisarCliente?: boolean) => {
+    await G.responderTicket(id, { version: version(id), mensajePublico: MENSAJE, avisarCliente }, ANA);
+    return mundo.filas(t.flitoTicketEventos).filter((x) => x.ticketId === id && x.tipo === 'respuesta_publica').at(-1)!.id as string;
+  };
+  const atrasar = () => { for (const c of mundo.filas(t.flitoTicketCorreos)) c.creadoEn = new Date((c.creadoEn as Date).getTime() - 60_000); };
+
+  it('dos avances, el primero fallido y el segundo enviado: cada uno con lo suyo, y «cliente» sigue siendo el último', async () => {
+    const { id } = e.ticket();
+    const uno = await avance(id, true);
+    Object.assign(mundo.filas(t.flitoTicketCorreos)[0]!, { intentos: Q.INTENTOS_MAX - 1 });
+    h.enviar.mockResolvedValueOnce({ ok: false, code: 'error_smtp', error: `550 ${PARA}` });
+    await Q.drenarCorreos('prueba');
+    atrasar();
+    const dos = await avance(id, true);
+    await Q.drenarCorreos('prueba');
+    const correos = await leer(id);
+    const fecha = expect.any(String);
+    expect(correos.mensajes).toEqual([
+      { eventoId: dos, plantilla: 'avance', estado: 'enviado', codigo: null, fecha }, { eventoId: uno, plantilla: 'avance', estado: 'no_salio', codigo: 'error_envio', fecha },
+    ]);
+    expect(correos.cliente).toEqual({ plantilla: 'avance', estado: 'enviado', codigo: null, fecha });
+    expect(JSON.stringify(correos)).not.toMatch(/@|550/);
+  });
+  it('el que no pidió correo no aparece, aunque otro sí haya salido; «Creado» tampoco: no es un mensaje', async () => {
+    const { id } = e.ticket();
+    e.correo(id, { eventoId: 'evento-creado', estado: 'enviado', enviadoEn: new Date() });
+    await avance(id);
+    await avance(id, false);
+    const conCorreo = await avance(id, true);
+    await Q.drenarCorreos('prueba');
+    expect((await leer(id)).mensajes.map((m) => m.eventoId)).toEqual([conCorreo]);
+  });
+  it('un dominio al que no se escribe: en todos, también al resolver, antes y después de pasar por la cola', async () => {
+    env.TICKETS_CORREO_DOMINIOS_PRUEBA = ['flit.test'];
+    const { id } = e.ticket();
+    await avance(id, true);
+    await avance(id, true);
+    await G.resolverTicket(id, { version: version(id), mensajePublico: MENSAJE }, ANA);
+    const ver = async () => (await leer(id)).mensajes.map((m) => `${m.plantilla} ${m.estado} ${m.codigo}`).sort();
+    expect(await ver()).toEqual(['avance', 'avance', 'resuelto'].map((p) => `${p} esperando dominio_no_permitido`));
+    await Q.drenarCorreos('prueba');
+    expect(await ver()).toEqual(['avance', 'avance', 'resuelto'].map((p) => `${p} no_salio dominio_no_permitido`));
+  });
+  it.each(APAGAR)('pendiente con el envío apagado, %s: también lo dice uno que no es el último', async (_n, apagar) => {
+    const { id } = e.ticket();
+    const pendiente = await avance(id, true);
+    atrasar();
+    e.correo(id, { plantilla: 'avance', eventoId: 'otro', estado: 'enviado', enviadoEn: new Date() });
+    apagar();
+    const { cliente, mensajes } = await leer(id);
+    expect(cliente).toMatchObject({ estado: 'enviado', codigo: null });
+    expect(mensajes.find((m) => m.eventoId === pendiente)).toMatchObject({ estado: 'esperando', codigo: 'envio_apagado' });
+  });
+  it('si un mensaje tuviera dos correos, vale el más reciente', async () => {
+    const { id } = e.ticket();
+    const eventoId = await avance(id, true);
+    atrasar();
+    e.correo(id, { plantilla: 'avance', eventoId, estado: 'enviado', enviadoEn: new Date() });
+    expect((await leer(id)).mensajes).toMatchObject([{ eventoId, estado: 'enviado' }]);
   });
 });
 
