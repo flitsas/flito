@@ -181,7 +181,7 @@ export default function ModalCrearTicket({ opciones, falloOpciones, onReintentar
             <div role="group" aria-labelledby="quien-reporta">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3">
                 <p id="quien-reporta" className="m-0 text-sm font-semibold">¿Quién lo reporta?</p>
-                <button type="button" className="btn ghost sm !h-7 !min-h-0 !px-0" onClick={() => { void reportoYo(); }}>Lo reporto yo</button>
+                <button type="button" className="btn ghost sm" onClick={() => { void reportoYo(); }}>Lo reporto yo</button>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Campo rotulo="Nombre" error={errores.nombre}>
